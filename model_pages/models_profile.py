@@ -49,7 +49,7 @@ def layout(model_slug=None, **kwargs):
                                     [
                                     html.Div(
                                         html.I(className="fa-solid fa-lock", style={"fontSize": "18px", "color": "#ffffff"}),
-                                        style={"width": "44px", "height": "44px", "borderRadius": "50%", "backgroundColor": "rgba(255, 46, 126, 0.9)",
+                                        style={"width": "45px", "height": "45px", "borderRadius": "50%", "backgroundColor": "rgba(255, 46, 126, 0.9)",
                                             "display": "flex", "alignItems": "center", "justifyContent": "center", "margin": "0 auto 8px auto",
                                             "boxShadow": "0 4px 15px rgba(255, 46, 126, 0.5)"}),
                                     html.Span("Unlock VIP", className="fw-bold text-white d-block", style={"fontSize": "13px", "letterSpacing": "0.5px"}),
@@ -58,7 +58,7 @@ def layout(model_slug=None, **kwargs):
                                 ),
                             ],
                             href=model["fanvue"], target="_blank", rel="noopener noreferrer",
-                            style={"position": "relative", "display": "inline-block", "width": "165px", "height": "220px", "overflow": "hidden", "borderRadius": "14px",
+                            style={"position": "relative", "display": "inline-block", "width": "200px", "height": "150px", "overflow": "hidden", "borderRadius": "14px",
                                 "border": "1px solid rgba(255, 46, 126, 0.45)", "boxShadow": "0 12px 24px rgba(0, 0, 0, 0.6)", "cursor": "pointer", "textDecoration": "none"},
                         )
                         for vid in model["video_thumbs"]
