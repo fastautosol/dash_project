@@ -51,7 +51,7 @@ def layout(model_slug=None, **kwargs):
             )
         ]
 
-    # --- LOCKED VIP FILMSTRIP (Uses .filmstrip-effect & .filmstrip-item from style.css) ---
+    # --- LOCKED VIP TEASER CARDS (Blurred preview -> Fanvue) ---
     locked_cards = None
     if model.get("video_thumbs"):
         locked_cards = html.Div(
@@ -126,23 +126,22 @@ def layout(model_slug=None, **kwargs):
                             href=model["fanvue"],
                             target="_blank",
                             rel="noopener noreferrer",
-                            className="filmstrip-item",
                             style={
                                 "position": "relative",
                                 "display": "inline-block",
                                 "width": "165px",
                                 "height": "220px",
                                 "overflow": "hidden",
-                                "borderRadius": "8px",
+                                "borderRadius": "14px",
                                 "border": "1px solid rgba(255, 46, 126, 0.45)",
-                                "boxShadow": "0 10px 20px rgba(0, 0, 0, 0.6)",
+                                "boxShadow": "0 12px 24px rgba(0, 0, 0, 0.6)",
                                 "cursor": "pointer",
                                 "textDecoration": "none",
                             },
                         )
                         for vid in model["video_thumbs"]
                     ],
-                    className="d-flex justify-content-center gap-3 flex-wrap filmstrip-effect",
+                    className="d-flex justify-content-center gap-3 flex-wrap mb-5",
                 ),
             ]
         )
@@ -208,7 +207,7 @@ def layout(model_slug=None, **kwargs):
                 className="text-center pt-4 pb-4",
             ),
 
-            # --- LOCKED CONTENT FILMSTRIP ---
+            # --- LOCKED CONTENT TEASER STRIP ---
             locked_cards,
 
             # --- FREE PREVIEW GALLERY ---
