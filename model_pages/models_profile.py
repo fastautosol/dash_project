@@ -12,28 +12,20 @@ def layout(model_slug=None, **kwargs):
 
     if model is None:
         return dbc.Container(
-            [
-                html.H3("Model not found", className="text-light text-center mt-5"),
-            ],
-            className="py-3",
-        )
+            [ html.H3("Model not found", className="text-light text-center mt-5")], className="py-3")
 
     if model["photos"]:
         thumbnails = [
             dbc.Col(
                 html.Img(
-                    src=photo,
-                    id={"type": "model-thumb", "model": model_slug, "index": i},
-                    n_clicks=0,
+                    src=photo, id={"type": "model-thumb", "model": model_slug, "index": i}, n_clicks=0,
                     style={"width": "100%", "aspectRatio": "3 / 4", "objectFit": "cover", "objectPosition": "top", "borderRadius": "12px",
                         "cursor": "pointer", "border": "1px solid rgba(255, 255, 255, 0.12)", "boxShadow": "0 14px 28px rgba(0, 0, 0, 0.65)"},
                 ), xs=6, sm=4, md=2, className="mb-3")
             for i, photo in enumerate(model["photos"])
         ]
     else:
-        thumbnails = [
-            dbc.Col(html.P("No photos uploaded yet", className="text-muted text-center py-5"), width=12)
-        ]
+        thumbnails = [dbc.Col(html.P("No photos uploaded yet", className="text-muted text-center py-5"), width=12)]
 
     # --- LOCKED VIP TEASER CARDS (Blurred preview -> Fanvue) ---
     locked_cards = None
@@ -42,9 +34,8 @@ def layout(model_slug=None, **kwargs):
             [
                 html.Div(
                     [
-                        html.I(className="fa-solid fa-fire text-warning me-2"),
-                        html.Span("PRIVATE & UNCENSORED DROPS (VIP ONLY)", className="text-uppercase fw-bold small",
-                            style={"letterSpacing": "1px", "color": "#cbd5e1"}),
+                    html.I(className="fa-solid fa-fire text-warning me-2"),
+                    html.Span("PRIVATE & UNCENSORED DROPS (VIP ONLY)", className="text-uppercase fw-bold small",style={"letterSpacing": "1px", "color": "#cbd5e1"}),
                     ], className="text-center mb-3",
                 ),
                 html.Div(
@@ -68,21 +59,9 @@ def layout(model_slug=None, **kwargs):
                                         "textAlign": "center", "width": "90%", "pointerEvents": "none"},
                                 ),
                             ],
-                            href=model["fanvue"],
-                            target="_blank",
-                            rel="noopener noreferrer",
-                            style={
-                                "position": "relative",
-                                "display": "inline-block",
-                                "width": "165px",
-                                "height": "220px",
-                                "overflow": "hidden",
-                                "borderRadius": "14px",
-                                "border": "1px solid rgba(255, 46, 126, 0.45)",
-                                "boxShadow": "0 12px 24px rgba(0, 0, 0, 0.6)",
-                                "cursor": "pointer",
-                                "textDecoration": "none",
-                            },
+                            href=model["fanvue"], target="_blank", rel="noopener noreferrer",
+                            style={"position": "relative", "display": "inline-block", "width": "165px", "height": "220px", "overflow": "hidden", "borderRadius": "14px",
+                                "border": "1px solid rgba(255, 46, 126, 0.45)", "boxShadow": "0 12px 24px rgba(0, 0, 0, 0.6)", "cursor": "pointer", "textDecoration": "none"},
                         )
                         for vid in model["video_thumbs"]
                     ],
@@ -130,11 +109,7 @@ def layout(model_slug=None, **kwargs):
                             target="_blank",
                             rel="noopener noreferrer",
                             className="btn btn-lg fw-bold text-white",
-                            style={
-                                "width": "100%",
-                                "maxWidth": "440px",
-                                "padding": "15px 24px",
-                                "borderRadius": "14px",
+                            style={"width": "100%", "maxWidth": "440px", "padding": "15px 24px", "borderRadius": "14px",
                                 "background": "linear-gradient(135deg, #ff2e7e 0%, #ff5e3a 100%)",
                                 "border": "none",
                                 "boxShadow": "0 10px 25px rgba(255, 46, 126, 0.45)",
@@ -143,11 +118,7 @@ def layout(model_slug=None, **kwargs):
                         ),
                         className="text-center px-2",
                     ),
-                    html.P(
-                        "Free to follow • Instant access to private gallery",
-                        className="mt-2 mb-0 small",
-                        style={"color": "#64748b"},
-                    ),
+                    html.P("Free to follow • Instant access to private gallery", className="mt-2 mb-0 small", style={"color": "#64748b"}),
                 ],
                 className="text-center pt-4 pb-4",
             ),
@@ -157,11 +128,7 @@ def layout(model_slug=None, **kwargs):
 
             # --- FREE PREVIEW GALLERY ---
             html.Div(
-                html.Span(
-                    "FREE PUBLIC PREVIEW",
-                    className="text-uppercase fw-bold small",
-                    style={"letterSpacing": "1px", "color": "#64748b"},
-                ),
+                html.Span("FREE PUBLIC PREVIEW", className="text-uppercase fw-bold small", style={"letterSpacing": "1px", "color": "#64748b"}),
                 className="text-center mb-3",
             ),
             dbc.Row(thumbnails, className="g-3 justify-content-center"),
@@ -173,60 +140,36 @@ def layout(model_slug=None, **kwargs):
                     dbc.ModalBody(
                         [
                             html.Img(
-                                id={"type": "model-modal-img", "model": model_slug},
-                                style={
-                                    "width": "100%",
-                                    "maxHeight": "75vh",
-                                    "objectFit": "contain",
-                                    "borderRadius": "10px",
-                                },
-                            ),
+                                id={"type": "model-modal-img", "model": model_slug}, style={"width": "100%", "maxHeight": "75vh","objectFit": "contain", "borderRadius": "10px"}),
                             html.Hr(),
                             html.Div(
                                 [
-                                    html.I(className="fa-solid fa-heart text-danger me-2"),
-                                    html.Span("12.5K Likes", className="fw-bold"),
-                                ],
-                                className="mb-2",
+                                html.I(className="fa-solid fa-heart text-danger me-2"), html.Span("12.5K Likes", className="fw-bold"),
+                                ], className="mb-2",
                             ),
                             html.Div(
                                 [
-                                    html.Strong(model["name"], className="text-info me-2"),
-                                    html.Span(id={"type": "model-modal-caption", "model": model_slug}),
-                                ],
-                                className="mb-3",
+                                html.Strong(model["name"], className="text-info me-2"), html.Span(id={"type": "model-modal-caption", "model": model_slug}),
+                                ], className="mb-3",
                             ),
                             html.Div(
                                 [
                                     dbc.Badge("#lifestyle", color="secondary", className="me-1"),
                                     dbc.Badge("#travel", color="secondary", className="me-1"),
                                     dbc.Badge("#vip", color="danger"),
-                                ],
-                                className="mb-3",
+                                ], className="mb-3",
                             ),
                             html.A(
                                 [
-                                    html.I(className="fa-solid fa-lock-open me-2"),
-                                    "See Uncensored & Full Sets on Fanvue →",
+                                html.I(className="fa-solid fa-lock-open me-2"), "See Uncensored & Full Sets on Fanvue →",
                                 ],
-                                href=model["fanvue"],
-                                target="_blank",
-                                rel="noopener noreferrer",
-                                className="btn w-100 fw-bold text-white",
-                                style={
-                                    "background": "linear-gradient(135deg, #ff2e7e 0%, #ff5e3a 100%)",
-                                    "border": "none",
-                                    "padding": "12px",
-                                    "borderRadius": "10px",
-                                },
+                                href=model["fanvue"], target="_blank", rel="noopener noreferrer", className="btn w-100 fw-bold text-white",
+                                style={ "background": "linear-gradient(135deg, #ff2e7e 0%, #ff5e3a 100%)", "border": "none", "padding": "12px", "borderRadius": "10px"},
                             ),
                         ]
                     ),
                 ],
-                id={"type": "model-modal", "model": model_slug},
-                size="lg",
-                is_open=False,
-                centered=True,
+                id={"type": "model-modal", "model": model_slug}, size="lg", is_open=False, centered=True,
             ),
         ],
         fluid=True,
