@@ -1,4 +1,5 @@
 # 2026.11.29  18.00
+import random
 import dash
 from dash import html, callback, Input, Output, State, MATCH, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
