@@ -25,30 +25,14 @@ def layout(model_slug=None, **kwargs):
                     src=photo,
                     id={"type": "model-thumb", "model": model_slug, "index": i},
                     n_clicks=0,
-                    style={
-                        "width": "100%",
-                        "aspectRatio": "3 / 4",
-                        "objectFit": "cover",
-                        "objectPosition": "top",
-                        "borderRadius": "12px",
-                        "cursor": "pointer",
-                        "border": "1px solid rgba(255, 255, 255, 0.12)",
-                        "boxShadow": "0 14px 28px rgba(0, 0, 0, 0.65)",
-                    },
-                ),
-                xs=6,
-                sm=4,
-                md=2,
-                className="mb-3",
-            )
+                    style={"width": "100%", "aspectRatio": "3 / 4", "objectFit": "cover", "objectPosition": "top", "borderRadius": "12px",
+                        "cursor": "pointer", "border": "1px solid rgba(255, 255, 255, 0.12)", "boxShadow": "0 14px 28px rgba(0, 0, 0, 0.65)"},
+                ), xs=6, sm=4, md=2, className="mb-3")
             for i, photo in enumerate(model["photos"])
         ]
     else:
         thumbnails = [
-            dbc.Col(
-                html.P("No photos uploaded yet", className="text-muted text-center py-5"),
-                width=12,
-            )
+            dbc.Col(html.P("No photos uploaded yet", className="text-muted text-center py-5"), width=12)
         ]
 
     # --- LOCKED VIP TEASER CARDS (Blurred preview -> Fanvue) ---
@@ -59,68 +43,29 @@ def layout(model_slug=None, **kwargs):
                 html.Div(
                     [
                         html.I(className="fa-solid fa-fire text-warning me-2"),
-                        html.Span(
-                            "PRIVATE & UNCENSORED DROPS (VIP ONLY)",
-                            className="text-uppercase fw-bold small",
-                            style={"letterSpacing": "1px", "color": "#cbd5e1"},
-                        ),
-                    ],
-                    className="text-center mb-3",
+                        html.Span("PRIVATE & UNCENSORED DROPS (VIP ONLY)", className="text-uppercase fw-bold small",
+                            style={"letterSpacing": "1px", "color": "#cbd5e1"}),
+                    ], className="text-center mb-3",
                 ),
                 html.Div(
                     [
-                        html.A(
-                            [
-                                html.Img(
-                                    src=vid,
-                                    style={
-                                        "width": "100%",
-                                        "height": "100%",
-                                        "objectFit": "cover",
-                                        "objectPosition": "top",
-                                        "filter": "blur(9px) brightness(0.65)",
-                                        "transform": "scale(1.12)",
-                                        "display": "block",
-                                    },
-                                ),
+                    html.A(
+                        [
+                        html.Img(
+                            src=vid, style={"width": "100%", "height": "100%", "objectFit": "cover", "objectPosition": "top",
+                                "filter": "blur(9px) brightness(0.65)", "transform": "scale(1.12)", "display": "block"}),
                                 html.Div(
                                     [
-                                        html.Div(
-                                            html.I(
-                                                className="fa-solid fa-lock",
-                                                style={"fontSize": "18px", "color": "#ffffff"},
-                                            ),
-                                            style={
-                                                "width": "44px",
-                                                "height": "44px",
-                                                "borderRadius": "50%",
-                                                "backgroundColor": "rgba(255, 46, 126, 0.9)",
-                                                "display": "flex",
-                                                "alignItems": "center",
-                                                "justifyContent": "center",
-                                                "margin": "0 auto 8px auto",
-                                                "boxShadow": "0 4px 15px rgba(255, 46, 126, 0.5)",
-                                            },
-                                        ),
-                                        html.Span(
-                                            "Unlock VIP",
-                                            className="fw-bold text-white d-block",
-                                            style={"fontSize": "13px", "letterSpacing": "0.5px"},
-                                        ),
-                                        html.Span(
-                                            "Exclusive Video",
-                                            style={"fontSize": "11px", "color": "#cbd5e1"},
-                                        ),
-                                    ],
-                                    style={
-                                        "position": "absolute",
-                                        "top": "50%",
-                                        "left": "50%",
-                                        "transform": "translate(-50%, -50%)",
-                                        "textAlign": "center",
-                                        "width": "90%",
-                                        "pointerEvents": "none",
-                                    },
+                                    html.Div(
+                                        html.I(className="fa-solid fa-lock", style={"fontSize": "18px", "color": "#ffffff"}),
+                                        style={"width": "44px", "height": "44px", "borderRadius": "50%", "backgroundColor": "rgba(255, 46, 126, 0.9)",
+                                            "display": "flex", "alignItems": "center", "justifyContent": "center", "margin": "0 auto 8px auto",
+                                            "boxShadow": "0 4px 15px rgba(255, 46, 126, 0.5)"}),
+                                        html.Span("Unlock VIP", className="fw-bold text-white d-block", style={"fontSize": "13px", "letterSpacing": "0.5px"}),
+                                        html.Span("Exclusive Video", style={"fontSize": "11px", "color": "#cbd5e1"}),
+                                    ], 
+                                    style={"position": "absolute", "top": "50%", "left": "50%", "transform": "translate(-50%, -50%)",
+                                        "textAlign": "center", "width": "90%", "pointerEvents": "none"},
                                 ),
                             ],
                             href=model["fanvue"],
