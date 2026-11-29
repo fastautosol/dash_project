@@ -44,7 +44,7 @@ def layout(model_slug=None, **kwargs):
                         [
                         html.Img(
                             src=vid, style={"width": "100%", "height": "100%", "objectFit": "cover", "objectPosition": "top",
-                                "filter": "blur(9px) brightness(0.65)", "transform": "scale(1.12)", "display": "block"}),
+                                "filter": "blur(5px) brightness(0.7)", "transform": "scale(1.1)", "display": "block"}),
                                 html.Div(
                                     [
                                     html.Div(
