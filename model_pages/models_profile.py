@@ -168,6 +168,6 @@ def open_photo_modal(n_clicks_list, thumb_ids):
     model = MODELS_BY_SLUG[model_slug]
     photo = model["photos"][index]
     caption = model.get("caption", "Enjoying another beautiful day and creating unforgettable memories.")
-    likes = f"{random.uniform(5.0, 15.0):.1f}K Likes"
+    likes = f"{random.uniform(5.0, 9.0):.1f}K Likes"
 
     return True, photo, caption, likes
