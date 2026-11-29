@@ -114,7 +114,8 @@ def layout(model_slug=None, **kwargs):
                             html.Hr(),
                             html.Div(
                                 [
-                                html.I(className="fa-solid fa-heart text-danger me-2"), html.Span("12.5K Likes", className="fw-bold"),
+                                html.I(className="fa-solid fa-heart text-danger me-2"), 
+                                    html.Span(id={"type": "model-modal-likes", "model": model_slug}, className="fw-bold"),
                                 ], className="mb-2",
                             ),
                             html.Div(
@@ -151,6 +152,7 @@ def layout(model_slug=None, **kwargs):
     Output({"type": "model-modal", "model": MATCH}, "is_open"),
     Output({"type": "model-modal-img", "model": MATCH}, "src"),
     Output({"type": "model-modal-caption", "model": MATCH}, "children"),
+    Output({"type": "model-modal-likes", "model": MATCH}, "children"),
     Input({"type": "model-thumb", "model": MATCH, "index": ALL}, "n_clicks"),
     State({"type": "model-thumb", "model": MATCH, "index": ALL}, "id"),
     prevent_initial_call=True,
@@ -158,12 +160,13 @@ def layout(model_slug=None, **kwargs):
 def open_photo_modal(n_clicks_list, thumb_ids):
     triggered = ctx.triggered_id
     if not triggered or not any(n_clicks_list):
-        return no_update, no_update, no_update
+        return no_update, no_update, no_update, no_update
 
     model_slug = triggered["model"]
     index = triggered["index"]
     model = MODELS_BY_SLUG[model_slug]
     photo = model["photos"][index]
     caption = model.get("caption", "Enjoying another beautiful day and creating unforgettable memories.")
+    likes = f"{random.uniform(5.0, 15.0):.1f}K Likes"
 
-    return True, photo, caption
+    return True, photo, caption, likes
