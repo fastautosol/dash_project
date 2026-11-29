@@ -6,7 +6,6 @@ from model_pages.models import MODELS_BY_SLUG
 
 dash.register_page(__name__, path_template="/model/<model_slug>", name="Model Profile")
 
-
 def layout(model_slug=None, **kwargs):
     model = MODELS_BY_SLUG.get(model_slug)
 
@@ -73,45 +72,21 @@ def layout(model_slug=None, **kwargs):
             # --- HERO HEADER & PRIMARY CTA ---
             html.Div(
                 [
-                    html.Span(
-                        "PRIVATE CREATOR PAGE",
-                        className="badge rounded-pill mb-2",
-                        style={
-                            "backgroundColor": "rgba(255, 46, 126, 0.15)",
-                            "color": "#ff4d94",
-                            "border": "1px solid rgba(255, 46, 126, 0.4)",
-                            "fontSize": "11px",
-                            "letterSpacing": "1px",
-                            "padding": "6px 12px",
-                        },
-                    ),
                     html.H1(
-                        model["name"],
-                        className="text-light fw-bold mb-1 name-header",
-                        style={"fontSize": "2.2rem"},
-                    ),
+                        model["name"], className="text-light fw-bold mb-1 name-header", style={"fontSize": "2.2rem"}),
                     html.P(
-                        "Exclusive uncut photos, private videos & daily VIP messages",
-                        className="mb-4 mx-auto",
-                        style={"color": "#94a3b8", "maxWidth": "460px", "fontSize": "15px"},
-                    ),
+                        "Exclusive photos, private videos & daily VIP messages", className="mb-4 mx-auto",
+                        style={"color": "#94a3b8", "maxWidth": "460px", "fontSize": "15px"}),
                     html.Div(
                         html.A(
                             [
-                                html.I(className="fa-solid fa-lock-open me-2"),
-                                f"Unlock {model['name']}'s VIP Fanvue",
-                                html.I(className="fa-solid fa-arrow-right ms-2"),
-                            ],
-                            href=model["fanvue"],
-                            id="fanvue-link-btn",
-                            target="_blank",
-                            rel="noopener noreferrer",
-                            className="btn btn-lg fw-bold text-white",
+                            html.I(className="fa-solid fa-lock-open me-2"), f"Unlock {model['name']}'s VIP Fanvue", 
+                            html.I(className="fa-solid fa-arrow-right ms-2"),
+                            ], href=model["fanvue"], id="fanvue-link-btn", target="_blank", rel="noopener noreferrer", className="btn btn-lg fw-bold text-white",
                             style={"width": "100%", "maxWidth": "440px", "padding": "15px 24px", "borderRadius": "14px",
                                 "background": "linear-gradient(135deg, #ff2e7e 0%, #ff5e3a 100%)", "border": "none",
                                 "boxShadow": "0 10px 25px rgba(255, 46, 126, 0.45)", "fontSize": "17px"},
-                        ),
-                        className="text-center px-2",
+                        ), className="text-center px-2",
                     ),
                     html.P("Free to follow • Instant access to private gallery", className="mt-2 mb-0 small", style={"color": "#64748b"}),
                 ],
