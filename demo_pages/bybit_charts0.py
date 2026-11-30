@@ -110,7 +110,10 @@ layout = dbc.Container(
                 ], style=CARD_STYLE), xs=12, sm=6, md=3, lg=3, xl=3)
         for sym in SYMBOLS], className="g-3 mb-3"),
 
-    ], fluid=True, style={"backgroundColor": "--bs-body-bg", "minHeight": "100vh", "paddingBottom": "10px"})
+    ], fluid=True, style={"backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent",
+	"minHeight": "100vh", "paddingBottom": "10px"})
+
+						
 
 # ─────────────────────────────────────────────────────────────
 # CALLBACKS (EGYETLEN POLARS BEOLVASÁSSAL)
