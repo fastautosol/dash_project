@@ -148,7 +148,7 @@ clientside_callback(
         return window.LWCharts0(data, indicators);
     }
     """,
-    Output("lwc-render-trigger", "children"),
-    Input("lwc-store", "data"),
-    Input("indicator-selector", "value"),
+    Output("lwc-render-trigger0", "children"),
+    Input("lwc-store0", "data"),
+    Input("indicator-selector0", "value"),
 )
