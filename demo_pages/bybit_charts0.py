@@ -79,7 +79,7 @@ def process_symbol_candles_polars(df_symbol_pl):
 # REGISTER PAGE & LAYOUT
 # ─────────────────────────────────────────────────────────────
 
-dash.register_page(__name__, path="/", name="Bybit Charts O", order=0, assets_folder="demo_assets")
+dash.register_page(__name__, name="Bybit Charts O", order=0, assets_folder="demo_assets")
 
 layout = dbc.Container(
     [
