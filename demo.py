@@ -1,4 +1,4 @@
-# 2026.11.27  12.00
+# 2026.11.30  12.00
 import dash
 from dash import html, dcc
 import dash_bootstrap_components as dbc
@@ -95,7 +95,7 @@ def health():
     return {"status": "ok"}
 
 # ----- 6. Mount Dash, after layout is set and assets are mounted -----
-server.mount("/app_assets", StaticFiles(directory="app_assets"), name="app_assets")
+server.mount("/demo_assets", StaticFiles(directory="demo_assets"), name="demo_assets")
 server.mount("/", WSGIMiddleware(app.server))
 
 #app.include_router(finance_router, prefix="/ingest/finance", tags=["Ingest"])
