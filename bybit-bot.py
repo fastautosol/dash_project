@@ -1,4 +1,4 @@
-# 2026.11.26  18.00
+# 2026.11.30 — Egységesített Bybit adatgyűjtő (5m Tickers via dlt + 1m REST OHLCV Upsert)
 import asyncio
 import math
 import time
@@ -23,13 +23,23 @@ DB_USER = os.getenv("DB_USER", "sql_admin")
 DB_PASS = os.getenv("DB_PASSWORD", "sql_pass")
 DB_URL  = f"postgresql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-MIN_LEVERAGE       = 20.0
-MIN_TURNOVER       = 500_000.0  # USDT / 24h
-POLL_INTERVAL      = 300
-MARKET_REFRESH_SEC = 3600
-CLEANUP_HOURS      = 120
-T_TICKER           = "bybit_tickers"
+MIN_LEVERAGE          = 20.0
+MIN_TURNOVER          = 500_000.0   # USDT / 24h (linear párokra)
+TICKER_INTERVAL       = 300         # 5 perc (screener + silver)
+CANDLE_INTERVAL       = 60          # 1 perc (REST OHLCV frissítés)
+MARKET_REFRESH_SEC    = 3600        # 1 óra (piaci univerzum frissítése)
+CLEANUP_HOURS_TICKERS = 120         # 5 nap ticker történet
+CLEANUP_HOURS_CANDLES = 48          # 48 óra (576 db 5m gyertya)
 
+BACKFILL_LIMIT        = 300
+INCREMENTAL_LIMIT     = 3
+OHLCV_CONCURRENCY     = 12          # Bybit limit (600 req/5s) alatti párhuzamosítás
+
+T_TICKER              = "bybit_tickers"
+T_CANDLE              = "bronze.bybit_candles"
+
+# Spot tokenized részvények (ha valamelyik elérhető linear perpként >=20x-szal, automatikusan azt preferálja)
+SPOT_XSTOCK_SYMBOLS = ["AAPLX/USDT", "TSLAX/USDT", "NVDAX/USDT", "AMZNX/USDT", "COINX/USDT", "CRCLX/USDT", "METAX/USDT", "HOODX/USDT", "GOOGLX/USDT"]
 
 def _f(value, default=None):
     try:
@@ -55,13 +65,75 @@ def _classify_asset_type(info: dict) -> str:
 
 
 # =========================================================
-# 2. PIACI UNIVERZUM SZŰRÉSE (>= MIN_LEVERAGE USDT PERPETUAL)
+# 2. SHARED RUNTIME STATE
 # =========================================================
-async def fetch_eligible_markets(exchange) -> dict[str, dict]:
-    markets = await exchange.load_markets(reload=True)
-    eligible = {}
+class BotState:
+    def __init__(self) -> None:
+        self.eligible_markets: dict[str, dict] = {}      # key: "BTC/USDT" -> meta
+        self.active_markets: dict[str, dict] = {}        # likvid (>=500k) + spot xStocks
+        self.backfilled_symbols: set[str] = set()        # már 300 gyertyával visszatöltött párok
+        self.last_candle_sig: dict[tuple[str, int], tuple[float, float]] = {}
+        self.db_lock = asyncio.Lock()
+        self.ready_event = asyncio.Event()
 
-    for ccxt_sym, m in markets.items():
+state = BotState()
+
+# =========================================================
+# 3. DB SCHEMA & NATIVE CANDLE UPSERT
+# =========================================================
+def ensure_candle_table(pipeline) -> None:
+    with pipeline.sql_client() as client:
+        client.execute_sql("CREATE SCHEMA IF NOT EXISTS bronze;")
+        client.execute_sql(f"""
+            CREATE TABLE IF NOT EXISTS {T_CANDLE} (
+                symbol      VARCHAR NOT NULL,
+                timestamp   TIMESTAMPTZ NOT NULL,
+                asset_type  VARCHAR NOT NULL,
+                market_type VARCHAR NOT NULL,
+                open        DOUBLE PRECISION NOT NULL,
+                high        DOUBLE PRECISION NOT NULL,
+                low         DOUBLE PRECISION NOT NULL,
+                close       DOUBLE PRECISION NOT NULL,
+                volume      DOUBLE PRECISION NOT NULL,
+                PRIMARY KEY (symbol, timestamp)
+            );
+        """)
+        client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_bronze_candles_ts ON {T_CANDLE} (timestamp);")
+        client.native_connection.commit()
+
+
+def upsert_candles_sync(pipeline, rows: list[tuple]) -> None:
+    if not rows:
+        return
+    sql = f"""
+        INSERT INTO {T_CANDLE}
+            (symbol, timestamp, asset_type, market_type, open, high, low, close, volume)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (symbol, timestamp) DO UPDATE SET
+            asset_type  = EXCLUDED.asset_type,
+            market_type = EXCLUDED.market_type,
+            open        = EXCLUDED.open,
+            high        = EXCLUDED.high,
+            low         = EXCLUDED.low,
+            close       = EXCLUDED.close,
+            volume      = EXCLUDED.volume;
+    """
+    with pipeline.sql_client() as client:
+        with client.native_connection.cursor() as cur:
+            cur.executemany(sql, rows)
+        client.native_connection.commit()
+
+
+# =========================================================
+# 4. PIACI UNIVERZUM SZŰRÉSE (LINEAR >= 20x + SPOT XSTOCKS)
+# =========================================================
+async def fetch_eligible_markets(ex_linear, ex_spot) -> dict[str, dict]:
+    linear_markets, spot_markets = await asyncio.gather(ex_linear.load_markets(reload=True), ex_spot.load_markets(reload=True))
+
+    eligible: dict[str, dict] = {}
+
+    # 1. Linear USDT perpetualok (crypto + tradfi perp)
+    for ccxt_sym, m in linear_markets.items():
         if (not m or not m.get("swap") or m.get("quote") != "USDT" or m.get("settle") != "USDT" or m.get("active") is False):
             continue
 
@@ -70,51 +142,88 @@ async def fetch_eligible_markets(exchange) -> dict[str, dict]:
         if lev < MIN_LEVERAGE:
             continue
 
-        eligible[ccxt_sym] = {"symbol": f"{m['base']}/{m['quote']}", "asset_type": _classify_asset_type(info), "max_leverage": lev}
+        norm_sym = f"{m['base']}/{m['quote']}"
+        eligible[norm_sym] = {
+            "symbol":       norm_sym,
+            "ccxt_symbol":  ccxt_sym,
+            "asset_type":   _classify_asset_type(info),
+            "market_type":  "linear",
+            "max_leverage": lev}
+
+    # 2. Spot xStocks (csak ha még nincs benn linear perpként)
+    for spot_sym in SPOT_XSTOCK_SYMBOLS:
+        if spot_sym in eligible:
+            continue
+        m = spot_markets.get(spot_sym)
+        if m and m.get("active") is not False:
+            eligible[spot_sym] = {
+                "symbol":       spot_sym,
+                "ccxt_symbol":  spot_sym,
+                "asset_type":   "tradfi",
+                "market_type":  "spot",
+                "max_leverage": 1.0}
 
     return eligible
 
 
 # =========================================================
-# 3. EGY CIKLUS: összes linear ticker lekérése és szűrése
+# 5. TICKER & SILVER CIKLUS (5 PERCENKÉNT)
 # =========================================================
-async def run_cycle(exchange, pipeline, eligible_markets: dict[str, dict]) -> int:
-    step_ms = POLL_INTERVAL * 1000
-    now_ms = int(time.time() * 1000)
-    target_ms = (now_ms // step_ms) * step_ms
+async def run_ticker_cycle(ex_linear, ex_spot, pipeline) -> int:
+    step_ms = TICKER_INTERVAL * 1000
+    target_ms = (int(time.time() * 1000) // step_ms) * step_ms
     ts = _dt(target_ms)
 
-    tickers = await exchange.fetch_tickers(params={"category": "linear"})
+    spot_ccxt_syms = [
+        m["ccxt_symbol"] for m in state.eligible_markets.values() if m["market_type"] == "spot"
+    ]
+
+    if spot_ccxt_syms:
+        linear_tickers, spot_tickers = await asyncio.gather(
+            ex_linear.fetch_tickers(params={"category": "linear"}),
+            ex_spot.fetch_tickers(symbols=spot_ccxt_syms),
+        )
+    else:
+        linear_tickers = await ex_linear.fetch_tickers(params={"category": "linear"})
+        spot_tickers = {}
 
     recs = []
-    for ccxt_sym, meta in eligible_markets.items():
-        tk = tickers.get(ccxt_sym)
+    new_active: dict[str, dict] = {}
+
+    for norm_sym, meta in state.eligible_markets.items():
+        is_spot = meta["market_type"] == "spot"
+        tk = (spot_tickers if is_spot else linear_tickers).get(meta["ccxt_symbol"])
         if not tk:
             continue
 
         info = tk.get("info") or {}
         turnover = _f(info.get("turnover24h"), 0.0)
-        if turnover < MIN_TURNOVER:
+
+        # Spot xStocks hétvégén / piaczárás után alacsony forgalommal is aktív marad a chartokhoz
+        if not is_spot and turnover < MIN_TURNOVER:
             continue
+
+        new_active[norm_sym] = meta
 
         funding = _f(info.get("fundingRate"))
         if funding is None:
             funding = _f(info.get("lastFundingRate"))
 
         recs.append({
-            "symbol":         meta["symbol"],
+            "symbol":         norm_sym,
             "timestamp":      ts,
             "asset_type":     meta["asset_type"],
+            "market_type":    meta["market_type"],
             "max_leverage":   meta["max_leverage"],
             "close":          _f(tk.get("last")),
             "mark_price":     _f(info.get("markPrice")),
             "index_price":    _f(info.get("indexPrice")),
             "high_24h":       _f(info.get("highPrice24h")),
             "low_24h":        _f(info.get("lowPrice24h")),
-            "bid":            _f(info.get("bid1Price")),
-            "ask":            _f(info.get("ask1Price")),
-            "bid1_size":      _f(info.get("bid1Size")),
-            "ask1_size":      _f(info.get("ask1Size")),
+            "bid":            _f(info.get("bid1Price") or tk.get("bid")),
+            "ask":            _f(info.get("ask1Price") or tk.get("ask")),
+            "bid1_size":      _f(info.get("bid1Size") or tk.get("bidVolume")),
+            "ask1_size":      _f(info.get("ask1Size") or tk.get("askVolume")),
             "vwap":           _f(tk.get("vwap")),
             "turnover24h":    turnover,
             "prev_price_1h":  _f(info.get("prevPrice1h")),
@@ -124,77 +233,213 @@ async def run_cycle(exchange, pipeline, eligible_markets: dict[str, dict]) -> in
             "oi_value":       _f(info.get("openInterestValue")),
         })
 
+    # Aktív univerzum frissítése (a kiesett párok backfill jelzőjét töröljük, hogy visszatéréskor újratöltse)
+    dropped = set(state.active_markets.keys()) - set(new_active.keys())
+    state.backfilled_symbols -= dropped
+    state.active_markets = new_active
+
     if recs:
-        await asyncio.to_thread(pipeline.run, recs, table_name=T_TICKER, write_disposition="merge", primary_key=["symbol", "timestamp"])
+        async with state.db_lock:
+            await asyncio.to_thread(
+                pipeline.run,
+                recs,
+                table_name=T_TICKER,
+                write_disposition="merge",
+                primary_key=["symbol", "timestamp"],
+            )
+            await asyncio.to_thread(run_bybit_silver_transformation)
+
     return len(recs)
 
 
 # =========================================================
-# 4. CLEANUP & INDEX
+# 6. GYERTYA CIKLUS (1 PERCENKÉNT — TISZTÁN REST)
 # =========================================================
-async def cleanup(pipeline) -> None:
-    threshold = datetime.now(UTC) - timedelta(hours=CLEANUP_HOURS)
+async def _fetch_one_ohlcv(sem: asyncio.Semaphore, exchange, meta: dict, limit: int) -> tuple[str, dict, list]:
+    norm_sym = meta["symbol"]
+    async with sem:
+        try:
+            bars = await exchange.fetch_ohlcv(meta["ccxt_symbol"], timeframe="5m", limit=limit)
+            return norm_sym, meta, bars or []
+        except Exception as e:
+            log.warning("[OHLCV] %s (%s) hiba: %s", norm_sym, meta["market_type"], e)
+            return norm_sym, meta, []
+
+
+async def run_candle_cycle(ex_linear, ex_spot, pipeline) -> tuple[int, int]:
+    active_snapshot = list(state.active_markets.values())
+    if not active_snapshot:
+        return 0, 0
+
+    sem = asyncio.Semaphore(OHLCV_CONCURRENCY)
+    tasks = []
+    backfill_count = 0
+
+    for meta in active_snapshot:
+        is_backfill = meta["symbol"] not in state.backfilled_symbols
+        limit = BACKFILL_LIMIT if is_backfill else INCREMENTAL_LIMIT
+        if is_backfill:
+            backfill_count += 1
+        ex = ex_spot if meta["market_type"] == "spot" else ex_linear
+        tasks.append(_fetch_one_ohlcv(sem, ex, meta, limit))
+
+    results = await asyncio.gather(*tasks)
+
+    rows_to_upsert: list[tuple] = []
+    for norm_sym, meta, bars in results:
+        if not bars:
+            continue
+
+        for b in bars:
+            ts_ms = int(b[0])
+            o = _f(b[1])
+            h = _f(b[2])
+            l = _f(b[3])
+            c = _f(b[4])
+            v = _f(b[5], 0.0)
+            if o is None or h is None or l is None or c is None:
+                continue
+
+            sig = (c, v)
+            if state.last_candle_sig.get((norm_sym, ts_ms)) == sig:
+                continue
+
+            state.last_candle_sig[(norm_sym, ts_ms)] = sig
+            rows_to_upsert.append((
+                norm_sym,
+                _dt(ts_ms),
+                meta["asset_type"],
+                meta["market_type"],
+                o, h, l, c, v,
+            ))
+
+        state.backfilled_symbols.add(norm_sym)
+
+    if rows_to_upsert:
+        async with state.db_lock:
+            await asyncio.to_thread(upsert_candles_sync, pipeline, rows_to_upsert)
+
+    # Memória-cache tisztítása (csak az utolsó 2 óra aláírásait tartjuk meg)
+    cutoff_ms = int((time.time() - 7200) * 1000)
+    state.last_candle_sig = {
+        k: v for k, v in state.last_candle_sig.items() if k[1] >= cutoff_ms
+    }
+
+    return len(rows_to_upsert), backfill_count
+
+
+# =========================================================
+# 7. CLEANUP LOOP (ÓRÁNKÉNT)
+# =========================================================
+async def cleanup_all(pipeline) -> None:
+    t_thresh = datetime.now(UTC) - timedelta(hours=CLEANUP_HOURS_TICKERS)
+    c_thresh = datetime.now(UTC) - timedelta(hours=CLEANUP_HOURS_CANDLES)
 
     def _c():
         with pipeline.sql_client() as client:
             tname = client.make_qualified_table_name(T_TICKER)
             client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_bronze_tickers_ts ON {tname} (timestamp);")
-            client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", (threshold,))
+            client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", (t_thresh,))
+            client.execute_sql(f"DELETE FROM {T_CANDLE} WHERE timestamp < %s", (c_thresh,))
+            client.native_connection.commit()
 
     try:
-        await asyncio.to_thread(_c)
-        log.info("[CLEANUP] %dh-nál régebbi adatok törölve", CLEANUP_HOURS)
+        async with state.db_lock:
+            await asyncio.to_thread(_c)
+        log.info("[CLEANUP] Régi adatok törölve (tickers >%dh, candles >%dh)", CLEANUP_HOURS_TICKERS, CLEANUP_HOURS_CANDLES)
     except Exception:
         log.exception("[CLEANUP] failed")
 
 
 # =========================================================
-# 5. MAIN
+# 8. WORKERS & MAIN
 # =========================================================
-async def main() -> None:
-    exchange = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "linear"}})
-    pipeline = dlt.pipeline(pipeline_name="crypto_candles_bybit", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
-    pipeline.abort_packages()
-
-    eligible_markets: dict[str, dict] = {}
+async def ticker_worker(ex_linear, ex_spot, pipeline) -> None:
     last_market_refresh = 0.0
     last_cleanup = 0.0
 
-    try:
-        while True:
-            try:
-                print()
-                log.info("=" * 45)
+    while True:
+        try:
+            log.info("=" * 48)
+            if not state.eligible_markets or (time.time() - last_market_refresh >= MARKET_REFRESH_SEC):
+                try:
+                    state.eligible_markets = await fetch_eligible_markets(ex_linear, ex_spot)
+                    last_market_refresh = time.time()
+                    crypto_cnt = sum(1 for v in state.eligible_markets.values() if v["asset_type"] == "crypto")
+                    tradfi_cnt = len(state.eligible_markets) - crypto_cnt
+                    log.info(
+                        "[MARKETS] Eligible: %d (crypto=%d, tradfi=%d)",
+                        len(state.eligible_markets), crypto_cnt, tradfi_cnt,
+                    )
+                except Exception:
+                    if not state.eligible_markets:
+                        raise
+                    log.exception("[MARKETS] Frissítés sikertelen, előző lista marad aktív")
 
-                if not eligible_markets or (time.time() - last_market_refresh >= MARKET_REFRESH_SEC):
-                    try:
-                        eligible_markets = await fetch_eligible_markets(exchange)
-                        last_market_refresh = time.time()
-                        crypto_cnt = sum(1 for v in eligible_markets.values() if v["asset_type"] == "crypto")
-                        tradfi_cnt = len(eligible_markets) - crypto_cnt
-                        log.info("[MARKETS] Eligible >=%.0fx USDT swaps: %d (crypto=%d, tradfi=%d)", MIN_LEVERAGE, len(eligible_markets), crypto_cnt, tradfi_cnt)
-                    except Exception:
-                        if not eligible_markets:
-                            raise
-                        log.exception("[MARKETS] Frissítés sikertelen, előző lista marad aktív")
-
-                n = await run_cycle(exchange, pipeline, eligible_markets)
-                log.info("[CYCLE START] saved_tickers=%d (eligible=%d)", n, len(eligible_markets))
-                await asyncio.to_thread(run_bybit_silver_transformation)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("[CYCLE] failed")
+            t0 = time.perf_counter()
+            n = await run_ticker_cycle(ex_linear, ex_spot, pipeline)
+            log.info("[TICKER+SILVER] %d aktív pár mentve (%.2fs)", n, time.perf_counter() - t0)
+            state.ready_event.set()
 
             if time.time() - last_cleanup >= 3600:
-                await cleanup(pipeline)
+                await cleanup_all(pipeline)
                 last_cleanup = time.time()
 
-            delay = POLL_INTERVAL - (time.time() % POLL_INTERVAL)
-            log.info("[WAIT] Next cycle in %.1f seconds.", delay)
-            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("[TICKER_WORKER] Hiba a ciklusban")
+
+        delay = TICKER_INTERVAL - (time.time() % TICKER_INTERVAL)
+        await asyncio.sleep(delay)
+
+
+async def candle_worker(ex_linear, ex_spot, pipeline) -> None:
+    await state.ready_event.wait()
+
+    while True:
+        try:
+            t0 = time.perf_counter()
+            upserted, bf = await run_candle_cycle(ex_linear, ex_spot, pipeline)
+            log.info(
+                "[CANDLES] %d gyertya upsertelve | aktív=%d | backfill=%d (%.2fs)",
+                upserted, len(state.active_markets), bf, time.perf_counter() - t0,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("[CANDLE_WORKER] Hiba a ciklusban")
+
+        delay = CANDLE_INTERVAL - (time.time() % CANDLE_INTERVAL)
+        await asyncio.sleep(delay)
+
+
+async def main() -> None:
+    ex_linear = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "linear"}})
+    ex_spot   = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "spot"}})
+
+    pipeline = dlt.pipeline(
+        pipeline_name="crypto_candles_bybit",
+        destination=dlt.destinations.postgres(credentials=DB_URL),
+        dataset_name="bronze",
+    )
+    pipeline.abort_packages()
+    await asyncio.to_thread(ensure_candle_table, pipeline)
+
+    tasks = [
+        asyncio.create_task(ticker_worker(ex_linear, ex_spot, pipeline), name="ticker-worker"),
+        asyncio.create_task(candle_worker(ex_linear, ex_spot, pipeline), name="candle-worker"),
+    ]
+
+    try:
+        await asyncio.gather(*tasks)
+    except asyncio.CancelledError:
+        log.info("Shutdown signal received.")
     finally:
-        await exchange.close()
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(ex_linear.close(), ex_spot.close(), return_exceptions=True)
+        log.info("All connections closed.")
 
 
 if __name__ == "__main__":
