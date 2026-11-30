@@ -21,7 +21,7 @@ COPY apis/ apis/
 COPY demo_assets/ demo_assets/
 COPY demo_pages/ demo_pages/
 COPY media_pages/ media_pages/
-COPY model_assets/ model_assets/
+COPY media_assets/ media_assets/
 COPY store_assets/ store_assets/
 COPY demo.py .
 COPY media.py .
