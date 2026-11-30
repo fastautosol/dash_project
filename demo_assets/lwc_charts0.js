@@ -1,6 +1,6 @@
 // 2026.11.21  18.00
 
-window.LWCharts0 = function(data, selectedIndicators) {
+window.LWCharts = function(data, selectedIndicators) {
 
     console.log("renderMultiCharts() called");
 
