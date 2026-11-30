@@ -18,12 +18,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --python /opt/airbyte-venv/bin/python airbyte "dlt[postgres]" pyarrow
 
 COPY apis/ apis/
-COPY app_assets/ app_assets/
-COPY app_pages/ app_pages/
-COPY model_pages/ model_pages/
+COPY demo_assets/ demo_assets/
+COPY demo_pages/ demo_pages/
+COPY media_pages/ media_pages/
 COPY model_assets/ model_assets/
-COPY app.py .
-COPY home.py .
+COPY demo.py .
+COPY media.py .
 
 EXPOSE 8000
 
