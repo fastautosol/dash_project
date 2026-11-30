@@ -15,6 +15,18 @@ WARMUP_HOURS  = 12   # visszatekintés az SMA100 és RSI14 bemelegítéséhez (1
 SRC_TABLE     = "pg.bronze.bybit_tickers"
 DST_TABLE     = "pg.silver.bybit_indicators"
 
+DST_COLUMNS = """
+    symbol, timestamp, asset_type, market_type,
+    max_leverage, close, smart_close, mark_price,
+    r5, r15, r30, r1h, r24h,
+    sma50, sma100, bb_basis, bb_upper, bb_lower,
+    rsi14, vol_20, range_24h_pos, range_24h_pct,
+    spread_bps, obi_l1, vwap_dev_pct, local_premium_pct,
+    funding, oi, oi_chg_15m, oi_chg_1h,
+    vol_1h_delta, vol_1h_pct, oi_to_turnover_ratio, turnover24h,
+    calculated_at
+"""
+
 SILVER_SELECT = """
 WITH src AS (
     SELECT symbol, timestamp,
@@ -133,7 +145,7 @@ def run_bybit_silver_transformation() -> int:
         conn.execute("BEGIN")
         try:
             conn.execute(f"DELETE FROM {DST_TABLE} WHERE timestamp >= ?", [cutoff])
-            conn.execute(f"INSERT INTO {DST_TABLE} {SILVER_SELECT}", [warmup_cutoff, cutoff])
+            conn.execute(f"INSERT INTO {DST_TABLE} ({DST_COLUMNS}) {SILVER_SELECT}", [warmup_cutoff, cutoff])
             conn.execute(f"DELETE FROM {DST_TABLE} WHERE timestamp < (SELECT MIN(timestamp) FROM {SRC_TABLE})")
             conn.execute("COMMIT")
         except Exception:
