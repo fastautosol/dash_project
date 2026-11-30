@@ -79,7 +79,7 @@ def process_symbol_candles_polars(df_symbol_pl):
 # REGISTER PAGE & LAYOUT
 # ─────────────────────────────────────────────────────────────
 
-dash.register_page(__name__, path="/", name="Bybit Charts", order=0, assets_folder="app_assets")
+dash.register_page(__name__, path="/", name="Bybit Charts O", order=0, assets_folder="demo_assets")
 
 layout = dbc.Container(
     [
@@ -145,7 +145,7 @@ clientside_callback(
     """
     function(data, indicators) {
         if (!data) return "";
-        return window.LWCharts(data, indicators);
+        return window.LWCharts0(data, indicators);
     }
     """,
     Output("lwc-render-trigger", "children"),
