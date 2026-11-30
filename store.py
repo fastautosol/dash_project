@@ -7,28 +7,16 @@ import plotly.graph_objects as go
 import dash_bootstrap_components as dbc
 from dash import html, dcc, Input, Output, State, callback
 from flask import jsonify
+from fastapi import FastAPI
+from a2wsgi import WSGIMiddleware
 
 # ----- 1. APP & HEALTHCHECK SETUP -----
-app = dash.Dash(
-    __name__,
-    external_stylesheets=[dbc.themes.DARKLY, dbc.icons.FONT_AWESOME],
-    title="FastAutoSol Store | Data & AI Templates",
-    meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
-)
-server = app.server
-
-
-@server.route("/health")
-def health():
-    return jsonify({"status": "ok"}), 200
+app = dash.Dash(__name__, external_stylesheets=[dbc.themes.DARKLY, dbc.icons.FONT_AWESOME], title="FastAutoSol Store | Data & AI Templates",
+    meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
 
 
 # ----- 2. STYLES (Lufthansa Glassmorphism Theme) -----
-PAGE_STYLE = {
-    "background": "linear-gradient(135deg, #0b0d1e 0%, #141736 55%, #0d1026 100%)",
-    "minHeight": "100vh",
-    "padding": "24px 12px 48px 12px",
-}
+PAGE_STYLE = {"background": "linear-gradient(135deg, #0b0d1e 0%, #141736 55%, #0d1026 100%)", "minHeight": "100vh", "padding": "24px 12px 48px 12px"}
 
 CARD_STYLE = {
     "background": "rgba(255, 255, 255, 0.03)",
@@ -485,5 +473,10 @@ def open_product_modal(n_clicks_list, is_open):
     return True, f"{product['title']} — Technikai részletek", body, product["checkout_url"]
 
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8000, debug=False)
+server = FastAPI(title="FastAutoSol Store App")
+
+@server.get("/health")
+def health():
+    return {"status": "ok"}
+
+server.mount("/", WSGIMiddleware(app.server))
