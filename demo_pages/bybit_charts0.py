@@ -145,7 +145,7 @@ clientside_callback(
     """
     function(data, indicators) {
         if (!data) return "";
-        return window.LWCharts0(data, indicators);
+        return window.LWCharts(data, indicators);
     }
     """,
     Output("lwc-render-trigger", "children"),
