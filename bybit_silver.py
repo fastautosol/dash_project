@@ -1,4 +1,4 @@
-# 2026.11.21  12.00
+# 2026.11.30 — Egységesített Silver indikátor és screener számító motor
 import os
 import time
 import logging
@@ -17,8 +17,13 @@ DST_TABLE     = "pg.silver.bybit_indicators"
 
 SILVER_SELECT = """
 WITH src AS (
-    SELECT symbol, timestamp, COALESCE(asset_type, 'crypto') AS asset_type, max_leverage, close, mark_price, high_24h, low_24h, bid, ask, bid1_size, ask1_size, vwap, funding, oi, turnover24h, price_24h_pcnt,
-           CASE WHEN mark_price IS NOT NULL AND ABS(close - mark_price) / NULLIF(mark_price, 0) > 0.003 THEN mark_price ELSE close END AS px
+    SELECT symbol, timestamp,
+           COALESCE(asset_type, 'crypto') AS asset_type,
+           COALESCE(market_type, 'linear') AS market_type,
+           max_leverage, close, mark_price, high_24h, low_24h,
+           bid, ask, bid1_size, ask1_size, vwap, funding, oi, turnover24h, price_24h_pcnt,
+           CASE WHEN mark_price IS NOT NULL AND ABS(close - mark_price) / NULLIF(mark_price, 0) > 0.003
+                THEN mark_price ELSE close END AS px
     FROM pg.bronze.bybit_tickers
     WHERE timestamp >= ?
 ),
@@ -43,7 +48,7 @@ base AS (
         AVG(px) OVER w100 AS sma100,
         AVG(px) OVER w20  AS bb_basis,
         STDDEV_SAMP(px) OVER w20 AS bb_std,
-        STDDEV_SAMP(r5) OVER w20 AS vol_20, -- realizált 5m volatilitás (%) ATR helyett
+        STDDEV_SAMP(r5) OVER w20 AS vol_20,
         AVG(GREATEST(px_diff, 0))  OVER w14 AS avg_gain_14,
         AVG(GREATEST(-px_diff, 0)) OVER w14 AS avg_loss_14
     FROM diffs
@@ -53,7 +58,7 @@ base AS (
         w50  AS (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 49 PRECEDING AND CURRENT ROW),
         w100 AS (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 99 PRECEDING AND CURRENT ROW)
 )
-SELECT symbol, timestamp, asset_type,
+SELECT symbol, timestamp, asset_type, market_type,
     ROUND(max_leverage::numeric, 0) AS max_leverage,
     ROUND(close::numeric, 8) AS close,
     ROUND(px::numeric, 8) AS smart_close,
@@ -121,13 +126,14 @@ def run_bybit_silver_transformation() -> int:
         conn.execute("LOAD postgres;")
         conn.execute(f"ATTACH '{attach_dsn_sql}' AS pg (TYPE POSTGRES);")
         conn.execute("CREATE SCHEMA IF NOT EXISTS pg.silver;")
-        conn.execute(f"CREATE TABLE IF NOT EXISTS {DST_TABLE} AS {SILVER_SELECT} LIMIT 0", [warmup_cutoff, cutoff],)
+        conn.execute(f"CREATE TABLE IF NOT EXISTS {DST_TABLE} AS {SILVER_SELECT} LIMIT 0", [warmup_cutoff, cutoff])
+        conn.execute("ALTER TABLE pg.silver.bybit_indicators ADD COLUMN IF NOT EXISTS market_type VARCHAR;")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_silver_ind_sym_ts ON pg.silver.bybit_indicators (symbol, timestamp DESC);")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_silver_ind_ts ON pg.silver.bybit_indicators (timestamp);")
         conn.execute("BEGIN")
         try:
             conn.execute(f"DELETE FROM {DST_TABLE} WHERE timestamp >= ?", [cutoff])
-            conn.execute(f"INSERT INTO {DST_TABLE} {SILVER_SELECT}", [warmup_cutoff, cutoff],)
+            conn.execute(f"INSERT INTO {DST_TABLE} {SILVER_SELECT}", [warmup_cutoff, cutoff])
             conn.execute(f"DELETE FROM {DST_TABLE} WHERE timestamp < (SELECT MIN(timestamp) FROM {SRC_TABLE})")
             conn.execute("COMMIT")
         except Exception:
