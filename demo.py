@@ -24,7 +24,7 @@ import apis.kkv_files_api as kkv_files_api
 import apis.shopify_rag_api as shopify_rag_api
 
 # ----- 1. Initialize Dash -----
-app = dash.Dash(__name__, use_pages=True, pages_folder="app_pages", assets_folder="app_assets", suppress_callback_exceptions=True,
+app = dash.Dash(__name__, use_pages=True, pages_folder="demo_pages", assets_folder="demo_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY, "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
     external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
 
