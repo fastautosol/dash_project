@@ -118,10 +118,10 @@ layout = dbc.Container(
 # ─────────────────────────────────────────────────────────────
 
 @callback(
-    Output("lwc-store", "data"),
-    Input("page-load-trigger", "children"),
-    Input("lwc-timer", "n_intervals"),
-    Input("indicator-selector", "value"),
+    Output("lwc-store0", "data"),
+    Input("page-load-trigger0", "children"),
+    Input("lwc-timer0", "n_intervals"),
+    Input("indicator-selector0", "value"),
     prevent_initial_call=False
 )
 def load_all_charts(_, n, indicators):
