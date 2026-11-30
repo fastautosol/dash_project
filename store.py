@@ -1,22 +1,27 @@
+# 2026.11.30  12.00
 import os
 import dash
-import numpy as np
 import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
 import dash_bootstrap_components as dbc
-from dash import html, dcc, Input, Output, State, callback
-from flask import jsonify
+from dash import html, Input, Output, State, callback
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
 
-# ----- 1. APP & HEALTHCHECK SETUP -----
-app = dash.Dash(__name__, external_stylesheets=[dbc.themes.DARKLY, dbc.icons.FONT_AWESOME], title="FastAutoSol Store | Data & AI Templates",
-    meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
-
+# ----- 1. DASH APP SETUP -----
+app = dash.Dash(
+    __name__,
+    external_stylesheets=[dbc.themes.DARKLY, dbc.icons.FONT_AWESOME],
+    title="FastAutoSol Store | Data & AI Templates",
+    meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
+)
 
 # ----- 2. STYLES (Lufthansa Glassmorphism Theme) -----
-PAGE_STYLE = {"background": "linear-gradient(135deg, #0b0d1e 0%, #141736 55%, #0d1026 100%)", "minHeight": "100vh", "padding": "24px 12px 48px 12px"}
+PAGE_STYLE = {
+    "background": "linear-gradient(135deg, #0b0d1e 0%, #141736 55%, #0d1026 100%)",
+    "minHeight": "100vh",
+    "padding": "24px 12px 48px 12px",
+}
 
 CARD_STYLE = {
     "background": "rgba(255, 255, 255, 0.03)",
@@ -55,6 +60,8 @@ PRODUCTS = [
         "price": "$59",
         "billing": "egyszeri licenc",
         "stack": ["Python", "dlt", "PostgreSQL", "Dash", "Docker"],
+        "image_url": "/store_assets/shopify.png",
+        "image_bg": "#ffffff",
         "checkout_url": os.getenv("SHOPIFY_LINK_SHOPIFY_ETL", "https://checkout.fastautosol.com"),
         "demo_url": "https://demo.fastautosol.com",
         "highlights": [
@@ -82,6 +89,8 @@ PRODUCTS = [
         "price": "$49",
         "billing": "egyszeri licenc",
         "stack": ["n8n", "pgvector", "PostgreSQL", "Mistral / OpenAI"],
+        "image_url": "/store_assets/rag.png",
+        "image_bg": "#f5f5f5",
         "checkout_url": os.getenv("SHOPIFY_LINK_N8N_RAG", "https://checkout.fastautosol.com"),
         "demo_url": None,
         "highlights": [
@@ -109,6 +118,8 @@ PRODUCTS = [
         "price": "$69",
         "billing": "egyszeri forráskód",
         "stack": ["ccxt", "Dash", "Lightweight-Charts", "Python"],
+        "image_url": "/store_assets/crypto.png",
+        "image_bg": "#111318",
         "checkout_url": os.getenv("SHOPIFY_LINK_BYBIT_CHARTS", "https://checkout.fastautosol.com"),
         "demo_url": "https://demo.fastautosol.com",
         "highlights": [
@@ -127,60 +138,6 @@ PRODUCTS = [
         "deploy_time": "~5 perc",
     },
 ]
-
-
-# ----- 4. MINI PREVIEW CHARTS (Lufthansa Card Style) -----
-def build_preview_figure(product_id: str) -> go.Figure:
-    np.random.seed(42)
-    if product_id == "shopify-etl":
-        days = pd.date_range("2026-11-01", periods=14, freq="D")
-        revenue = [1420, 1680, 1510, 1890, 2240, 2610, 2390, 2150, 2480, 2790, 3120, 2980, 3450, 3820]
-        fig = px.bar(x=days, y=revenue, template="plotly_dark")
-        fig.update_traces(marker_color="#f59e0b", opacity=0.85)
-    elif product_id == "n8n-rag":
-        runs = ["Run 1", "Run 2", "Run 3", "Run 4", "Run 5", "Run 6"]
-        fig = go.Figure(
-            data=[
-                go.Bar(name="Teljes újraindexelés", x=runs, y=[1200, 1205, 1210, 1212, 1220, 1225], marker_color="rgba(148, 163, 184, 0.35)"),
-                go.Bar(name="Hash szűrt (új/módosult)", x=runs, y=[1200, 18, 12, 25, 9, 14], marker_color="#10b981"),
-            ]
-        )
-        fig.update_layout(barmode="overlay", template="plotly_dark", showlegend=False)
-    else:
-        idx = pd.date_range("2026-11-30 06:00", periods=30, freq="15min")
-        base = 94500 + np.cumsum(np.random.normal(15, 140, size=len(idx)))
-        open_p = base
-        close_p = base + np.random.normal(10, 95, size=len(idx))
-        high_p = np.maximum(open_p, close_p) + np.abs(np.random.normal(40, 30, size=len(idx)))
-        low_p = np.minimum(open_p, close_p) - np.abs(np.random.normal(40, 30, size=len(idx)))
-        ema = pd.Series(close_p).ewm(span=8).mean()
-        fig = go.Figure(
-            data=[
-                go.Candlestick(
-                    x=idx,
-                    open=open_p,
-                    high=high_p,
-                    low=low_p,
-                    close=close_p,
-                    increasing_line_color="#10b981",
-                    decreasing_line_color="#ef4444",
-                    showlegend=False,
-                ),
-                go.Scatter(x=idx, y=ema, mode="lines", line=dict(color="#f59e0b", width=1.6), showlegend=False),
-            ]
-        )
-        fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False)
-
-    fig.update_layout(
-        height=155,
-        margin=dict(l=8, r=8, t=8, b=8),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color="#cbd5e1", size=10),
-        xaxis=dict(showgrid=False, title=None),
-        yaxis=dict(showgrid=True, gridcolor="rgba(255,255,255,0.06)", title=None),
-    )
-    return fig
 
 
 def render_product_card(product: dict) -> dbc.Col:
@@ -247,16 +204,23 @@ def render_product_card(product: dict) -> dbc.Col:
                         html.P(product["subtitle"], className="text-muted small mb-2"),
                         html.Div(badges, className="mb-3 d-flex flex-wrap gap-1"),
                         html.Div(
-                            dcc.Graph(
-                                figure=build_preview_figure(product["id"]),
-                                config={"displayModeBar": False},
-                                style={"height": "155px"},
+                            html.Img(
+                                src=product["image_url"],
+                                alt=product["title"],
+                                style={
+                                    "width": "100%",
+                                    "height": "165px",
+                                    "objectFit": "contain",
+                                    "display": "block",
+                                },
                             ),
                             style={
-                                "background": "rgba(0, 0, 0, 0.22)",
+                                "background": product.get("image_bg", "rgba(0, 0, 0, 0.25)"),
                                 "borderRadius": "10px",
-                                "border": "1px solid rgba(255, 255, 255, 0.06)",
+                                "border": "1px solid rgba(255, 255, 255, 0.1)",
+                                "padding": "8px",
                                 "marginBottom": "14px",
+                                "overflow": "hidden",
                             },
                         ),
                         html.Ul(highlights, className="ps-0 mb-3"),
@@ -276,7 +240,7 @@ def render_product_card(product: dict) -> dbc.Col:
     )
 
 
-# ----- 5. LAYOUT -----
+# ----- 4. LAYOUT -----
 comparison_df = pd.DataFrame(
     [
         {
@@ -346,7 +310,7 @@ app.layout = html.Div(
             ),
             # 3 Product Cards Grid
             dbc.Row(id="store-product-grid", className="g-3 mb-4"),
-            # Bottom Comparison Table (Lufthansa Log Panel Style)
+            # Bottom Comparison Table
             html.Div(
                 [
                     html.Div(
@@ -418,7 +382,7 @@ app.layout = html.Div(
 )
 
 
-# ----- 6. CALLBACKS -----
+# ----- 5. CALLBACKS -----
 @callback(
     Output("store-product-grid", "children"),
     Input("store-category-filter", "value"),
@@ -473,10 +437,15 @@ def open_product_modal(n_clicks_list, is_open):
     return True, f"{product['title']} — Technikai részletek", body, product["checkout_url"]
 
 
+# ----- 6. FASTAPI WRAPPER (Uvicorn / ASGI) -----
+os.makedirs("store_assets", exist_ok=True)
 server = FastAPI(title="FastAutoSol Store App")
+
 
 @server.get("/health")
 def health():
     return {"status": "ok"}
 
+
+server.mount("/store_assets", StaticFiles(directory="store_assets"), name="store_assets")
 server.mount("/", WSGIMiddleware(app.server))
