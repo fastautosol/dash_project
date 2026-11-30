@@ -64,6 +64,7 @@ INDICATOR_OPTIONS = [
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"},
+    {"label": " Gann HiLo", "value": "gann_hilo"},
     {"label": " Volume Δ", "value": "volume_delta"},
     {"label": " RSI 14", "value": "rsi14"},
     {"label": " Open Interest", "value": "oi"},
@@ -120,6 +121,8 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
             pl.col("close").rolling_std(window_size=50).alias("bb_std"),
             pl.col("high").rolling_max(window_size=50).alias("dc_upper"),
             pl.col("low").rolling_min(window_size=50).alias("dc_lower"),
+            pl.col("high").rolling_mean(window_size=13).ewm_mean(span=3, adjust=False).alias("_gann_hma"),
+            pl.col("low").rolling_mean(window_size=13).ewm_mean(span=3, adjust=False).alias("_gann_lma"),
             ((pl.col("close") * pl.col("volume")).cum_sum() / pl.col("volume").cum_sum()).alias("vwap"),
             pl.when(pl.col("close") >= pl.col("open")).then(pl.col("volume")).otherwise(0.0).alias("buy_vol"),
             pl.when(pl.col("close") < pl.col("open")).then(pl.col("volume")).otherwise(0.0).alias("sell_vol"),
@@ -129,14 +132,26 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
             (pl.col("bb_middle") + (2 * pl.col("bb_std"))).alias("bb_upper"),
             (pl.col("bb_middle") - (2 * pl.col("bb_std"))).alias("bb_lower"),
             ((pl.col("dc_upper") + pl.col("dc_lower")) / 2).alias("dc_middle"),
+            pl.when(pl.col("close") > pl.col("_gann_hma").shift(1))
+            .then(1)
+            .when(pl.col("close") < pl.col("_gann_lma").shift(1))
+            .then(-1)
+            .otherwise(None)
+            .forward_fill()
+            .fill_null(1)
+            .alias("gann_dir"),
             pl.when(pl.col("_diff") > 0).then(pl.col("_diff")).otherwise(0.0).ewm_mean(alpha=1 / 14, adjust=False).alias("_avg_gain"),
             pl.when(pl.col("_diff") < 0).then(-pl.col("_diff")).otherwise(0.0).ewm_mean(alpha=1 / 14, adjust=False).alias("_avg_loss"),
         ])
         .with_columns([
+            pl.when(pl.col("gann_dir") == 1)
+            .then(pl.col("_gann_lma"))
+            .otherwise(pl.col("_gann_hma"))
+            .alias("gann_hilo"),
             pl.when(pl.col("_avg_loss") == 0)
             .then(pl.when(pl.col("_avg_gain") > 0).then(100.0).otherwise(50.0))
             .otherwise(100.0 - (100.0 / (1.0 + pl.col("_avg_gain") / pl.col("_avg_loss"))))
-            .alias("rsi14")
+            .alias("rsi14"),
         ])
     )
 
@@ -148,7 +163,8 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
 
     ind_cols = [
         "time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower",
-        "dc_upper", "dc_middle", "dc_lower", "vwap", "buy_vol", "sell_vol", "rsi14", "oi",
+        "dc_upper", "dc_middle", "dc_lower", "vwap",
+        "gann_hilo", "gann_dir", "buy_vol", "sell_vol", "rsi14", "oi",
     ]
     indicators = processed.select(ind_cols).to_dicts()
 
