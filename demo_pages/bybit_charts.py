@@ -475,7 +475,9 @@ layout = dbc.Container(
         ),
     ],
     fluid=True,
-    style={"backgroundColor": "#0b0d10", "minHeight": "100vh", "paddingBottom": "20px"},
+    style={"backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent",
+        "minHeight": "100vh", "paddingBottom": "20px"},
+    
 )
 
 
