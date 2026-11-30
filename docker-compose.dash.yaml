@@ -74,6 +74,44 @@ services:
     networks:
       - n8n-shared-net
 
+  store-dash-app:
+    image: custom-dash-app:latest
+    pull_policy: never
+    container_name: store-dash-app
+    restart: unless-stopped
+    depends_on:
+      - demo-dash-app
+    expose:
+      - "8000"
+    environment:
+      APP_MODULE: store:server
+      DB_HOST: postgresql
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-n8n}
+      DB_USER: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      SHOPIFY_LINK_SHOPIFY_ETL: ${SHOPIFY_LINK_SHOPIFY_ETL:-https://checkout.fastautosol.com}
+      SHOPIFY_LINK_N8N_RAG: ${SHOPIFY_LINK_N8N_RAG:-https://checkout.fastautosol.com}
+      SHOPIFY_LINK_BYBIT_CHARTS: ${SHOPIFY_LINK_BYBIT_CHARTS:-https://checkout.fastautosol.com}
+      PYTHONUNBUFFERED: "1"
+      TZ: ${TZ:-Europe/Berlin}
+      UVICORN_WORKERS: 1
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    mem_limit: 500m
+    cpus: 0.5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "1"
+    networks:
+      - n8n-shared-net
+
 volumes:
   airbyte-data:
 
