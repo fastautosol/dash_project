@@ -136,6 +136,33 @@ window.renderSingleLWChart = function (containerEl, chartData, selectedIndicator
         s.setData(indicators.filter((x) => x.vwap != null).map((x) => ({ time: x.time, value: x.vwap })));
     }
 
+    if (selectedIndicators.includes("gann_hilo")) {
+        const gannValid = indicators.filter((x) => x.gann_hilo != null);
+
+        const gannBull = chart.addSeries(LightweightCharts.LineSeries, {
+            color: "#26a69a",
+            lineWidth: 2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+        });
+
+        const gannBear = chart.addSeries(LightweightCharts.LineSeries, {
+            color: "#ef5350",
+            lineWidth: 2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+        });
+
+        gannBull.setData(
+            gannValid.map((x) => (x.gann_dir === 1 ? { time: x.time, value: x.gann_hilo } : { time: x.time }))
+        );
+        gannBear.setData(
+            gannValid.map((x) => (x.gann_dir === -1 ? { time: x.time, value: x.gann_hilo } : { time: x.time }))
+        );
+    }
+
     // 3. Dinamikus Sub-Pane kezelés (Volume Delta / RSI 14 / Open Interest)
     let nextPaneIndex = 1;
 
