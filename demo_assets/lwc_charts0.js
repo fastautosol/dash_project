@@ -1,6 +1,6 @@
 // 2026.11.21  18.00
 
-window.LWCharts = function(data, selectedIndicators) {
+window.LWCharts0 = function(data, selectedIndicators) {
 
     console.log("renderMultiCharts() called");
 
@@ -12,7 +12,7 @@ window.LWCharts = function(data, selectedIndicators) {
     if (!data) {console.error("No chart data"); return "No data";}
     selectedIndicators = selectedIndicators || [];
     const symbols = Object.keys(data);
-    if (!window.lwcCharts) { window.lwcCharts = {};}
+    if (!window.lwcCharts0) { window.lwcCharts0 = {};}
 
     // -------------------------------------------------
     // LOOP SYMBOLS
@@ -36,14 +36,14 @@ window.LWCharts = function(data, selectedIndicators) {
             // REMOVE OLD CHART
             // -------------------------------------------------
 
-            if (window.lwcCharts[safeId]) {
+            if (window.lwcCharts0[safeId]) {
                 try {
-                    window.lwcCharts[safeId].remove();
+                    window.lwcCharts0[safeId].remove();
                 }
                 catch(e) {
                     console.warn("Remove failed:", e);
                 }
-                window.lwcCharts[safeId] = null;
+                window.lwcCharts0[safeId] = null;
             }
             el.innerHTML = "";
 
@@ -163,7 +163,7 @@ window.LWCharts = function(data, selectedIndicators) {
             // -------------------------------------------------
 
             //chart.timeScale().fitContent();
-            window.lwcCharts[safeId] = chart;
+            window.lwcCharts0[safeId] = chart;
             console.log("Chart OK:", symbol);
 
         }
