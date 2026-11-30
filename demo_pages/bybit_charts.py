@@ -21,6 +21,14 @@ duck_conn.execute(
     f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);"
 )
 
+
+def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
+    with duck_conn.cursor() as local_conn:
+        if params is not None:
+            return local_conn.sql(sql, params=params).pl()
+        return local_conn.sql(sql).pl()
+
+
 MAX_CANDLES = 300
 DEFAULT_WATCHLIST = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "NVDAX/USDT", "TSLAX/USDT"]
 
@@ -87,7 +95,6 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
         .tail(MAX_CANDLES)
     )
 
-    # Open Interest idősor hozzáillesztése (ha elérhető a silver táblából)
     if df_oi_pl is not None and df_oi_pl.height > 0:
         oi_ts = pl.col("timestamp")
         if df_oi_pl.schema["timestamp"].time_zone is None:
@@ -191,19 +198,16 @@ def filter_and_sort_universe(
     if df_silver.height == 0:
         return df_silver
 
-    # 1. Tab szűrés
     if active_tab == "watchlist":
         wl = watchlist or []
         df = df_silver.filter(pl.col("symbol").is_in(wl))
     else:
         df = df_silver.filter(pl.col("asset_type") == active_tab)
 
-    # 2. Kereshető legördülő szűrés (ha a user konkrét párokat választott)
     if selected_symbols:
         df = df.filter(pl.col("symbol").is_in(selected_symbols))
         return df.sort(sort_col, descending=True, nulls_last=True).head(limit)
 
-    # 3. Gyors screener presetek
     if preset == "top_long":
         longs = df.filter((pl.col("r1h") > 0) & (pl.col("vwap_dev_pct").fill_null(0) >= -0.2))
         if longs.height > 0:
@@ -232,7 +236,6 @@ def filter_and_sort_universe(
             .head(limit)
         )
 
-    # Alapértelmezett: választott rendezés szerint
     return df.sort(sort_col, descending=True, nulls_last=True).head(limit)
 
 
@@ -252,7 +255,6 @@ def build_chart_card(row: dict, is_starred: bool) -> dbc.Col:
     return dbc.Col(
         html.Div(
             [
-                # Kártya fejléc: Szimbólum + Ár + Watchlist & Nagyítás gombok
                 html.Div(
                     [
                         html.Div(
@@ -307,7 +309,6 @@ def build_chart_card(row: dict, is_starred: bool) -> dbc.Col:
                     ],
                     className="d-flex justify-content-between align-items-center mb-1",
                 ),
-                # Metrika sor: 1h% | 15m% | RSI | OI 1h% | Vol
                 html.Div(
                     [
                         html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
@@ -319,7 +320,6 @@ def build_chart_card(row: dict, is_starred: bool) -> dbc.Col:
                     className="d-flex justify-content-between mb-2",
                     style={"fontSize": "0.72rem", "fontFamily": "monospace"},
                 ),
-                # Lightweight Charts konténer
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
             ],
             style=CARD_STYLE,
@@ -346,7 +346,6 @@ layout = dbc.Container(
         dcc.Store(id="watchlist-store", storage_type="local", data=DEFAULT_WATCHLIST),
         dcc.Store(id="modal-symbol-store", data=None),
 
-        # Fejléc + Piaci összefoglaló jelvények
         html.Div(
             [
                 html.Div(
@@ -370,7 +369,6 @@ layout = dbc.Container(
             className="mb-3",
         ),
 
-        # Vezérlőpult: Screener presetek + Kereshető legördülő + Rendezés + Darabszám
         dbc.Row(
             [
                 dbc.Col(
@@ -421,7 +419,6 @@ layout = dbc.Container(
             className="align-items-center mb-2 g-2",
         ),
 
-        # Indikátor kapcsolók (tisztán kliensoldalon kapcsolódnak, DB lekérdezés nélkül)
         html.Div(
             [
                 dbc.Checklist(
@@ -438,10 +435,8 @@ layout = dbc.Container(
             style={"padding": "8px 0 12px 0", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
         ),
 
-        # Dinamikus Chart Grid
         dbc.Row(id="charts-grid-container", className="g-3 mb-4"),
 
-        # Nagyított Fókusz Modal
         dbc.Modal(
             [
                 dbc.ModalHeader(
@@ -471,8 +466,6 @@ layout = dbc.Container(
 # =========================================================
 # 5. CALLBACKS
 # =========================================================
-
-# 5/A. Watchlist csillagozás (kliensoldali localStorage tárolással)
 @callback(
     Output("watchlist-store", "data"),
     Input({"type": "fav-btn", "symbol": ALL}, "n_clicks"),
@@ -495,7 +488,6 @@ def toggle_watchlist(_, current_wl):
     return wl
 
 
-# 5/B. Tab váltáskor a szimbólum-szűrő ürítése
 @callback(
     Output("symbol-filter-dropdown", "value"),
     Input("asset-tab-selector", "active_tab"),
@@ -505,7 +497,6 @@ def clear_symbol_filter_on_tab_change(_):
     return []
 
 
-# 5/C. Fő adatbetöltő & Screener Grid építő (NEM fut újra indikátor pipáláskor!)
 @callback(
     Output("charts-grid-container", "children"),
     Output("lwc-store", "data"),
@@ -525,23 +516,21 @@ def clear_symbol_filter_on_tab_change(_):
 def load_screener_and_charts(
     _, n_intervals, active_tab, preset, selected_symbols, sort_col, card_limit, watchlist, modal_symbol
 ):
-    with duck_conn.cursor() as local_conn:
-        silver_pl = local_conn.sql("""
-            SELECT DISTINCT ON (symbol)
-                symbol, timestamp, asset_type, market_type, max_leverage,
-                close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
-                rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
-                vwap_dev_pct, funding, oi, oi_chg_15m, oi_chg_1h, turnover24h
-            FROM pg.silver.bybit_indicators
-            WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-            ORDER BY symbol, timestamp DESC
-        """).pl()
+    silver_pl = _query_pl("""
+        SELECT DISTINCT ON (symbol)
+            symbol, timestamp, asset_type, market_type, max_leverage,
+            close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
+            rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
+            vwap_dev_pct, funding, oi, oi_chg_15m, oi_chg_1h, turnover24h
+        FROM pg.silver.bybit_indicators
+        WHERE timestamp >= NOW() - INTERVAL '30 minutes'
+        ORDER BY symbol, timestamp DESC
+    """)
 
     if silver_pl.height == 0:
         empty_msg = dbc.Alert("Várakozás a Bybit piaci adatokra (silver tábla még üres)...", color="warning")
         return [empty_msg], {}, [], []
 
-    # Piaci összesítő jelvények a fejlécbe
     crypto_df = silver_pl.filter(pl.col("asset_type") == "crypto")
     tradfi_df = silver_pl.filter(pl.col("asset_type") == "tradfi")
     green_cnt = crypto_df.filter(pl.col("r1h") > 0).height
@@ -553,7 +542,6 @@ def load_screener_and_charts(
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
-    # Kereshető legördülő opciók az aktív tabhoz
     if active_tab == "watchlist":
         tab_universe = silver_pl.filter(pl.col("symbol").is_in(watchlist or []))
     else:
@@ -565,7 +553,6 @@ def load_screener_and_charts(
         pct_str = f" ({r1h:+.2f}%)" if r1h is not None else ""
         dropdown_opts.append({"label": f"{r['symbol']}{pct_str}", "value": r["symbol"]})
 
-    # Szűrés & rendezés
     filtered_pl = filter_and_sort_universe(
         df_silver=silver_pl,
         active_tab=active_tab,
@@ -578,8 +565,6 @@ def load_screener_and_charts(
 
     display_rows = filtered_pl.to_dicts()
     target_symbols = [r["symbol"] for r in display_rows]
-
-    # Ha a Fókusz Modal nyitva van egy adott párra, annak is biztosítjuk az adatait
     fetch_symbols = list(dict.fromkeys(target_symbols + ([modal_symbol] if modal_symbol else [])))
 
     if not fetch_symbols:
@@ -587,29 +572,28 @@ def load_screener_and_charts(
         return [empty_tab], {}, dropdown_opts, badges
 
     placeholders = ", ".join(["?"] * len(fetch_symbols))
-    with duck_conn.cursor() as local_conn:
-        candles_pl = local_conn.execute(
-            f"""
-            SELECT symbol, timestamp, open, high, low, close, volume
-            FROM pg.bronze.bybit_candles
-            WHERE symbol IN ({placeholders})
-              AND timestamp >= NOW() - INTERVAL '26 hours'
-            ORDER BY symbol, timestamp
-            """,
-            fetch_symbols,
-        ).pl()
+    candles_pl = _query_pl(
+        f"""
+        SELECT symbol, timestamp, open, high, low, close, volume
+        FROM pg.bronze.bybit_candles
+        WHERE symbol IN ({placeholders})
+          AND timestamp >= NOW() - INTERVAL '26 hours'
+        ORDER BY symbol, timestamp
+        """,
+        fetch_symbols,
+    )
 
-        oi_pl = local_conn.execute(
-            f"""
-            SELECT symbol, timestamp, oi
-            FROM pg.silver.bybit_indicators
-            WHERE symbol IN ({placeholders})
-              AND timestamp >= NOW() - INTERVAL '26 hours'
-              AND oi IS NOT NULL
-            ORDER BY symbol, timestamp
-            """,
-            fetch_symbols,
-        ).pl()
+    oi_pl = _query_pl(
+        f"""
+        SELECT symbol, timestamp, oi
+        FROM pg.silver.bybit_indicators
+        WHERE symbol IN ({placeholders})
+          AND timestamp >= NOW() - INTERVAL '26 hours'
+          AND oi IS NOT NULL
+        ORDER BY symbol, timestamp
+        """,
+        fetch_symbols,
+    )
 
     candle_parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
     oi_parts = oi_pl.partition_by("symbol", as_dict=True) if oi_pl.height > 0 else {}
@@ -626,7 +610,6 @@ def load_screener_and_charts(
     return cards, chart_payload, dropdown_opts, badges
 
 
-# 5/D. Fókusz Modal megnyitása / bezárása és részletes metrikák megjelenítése
 @callback(
     Output("focus-modal", "is_open"),
     Output("modal-symbol-store", "data"),
@@ -640,7 +623,6 @@ def load_screener_and_charts(
 def handle_focus_modal(_, is_open, current_modal_sym):
     triggered = ctx.triggered_id
 
-    # Modal bezárása (X vagy ESC)
     if triggered == "focus-modal":
         if not is_open:
             return False, None, no_update, no_update
@@ -653,16 +635,15 @@ def handle_focus_modal(_, is_open, current_modal_sym):
         return no_update, no_update, no_update, no_update
 
     sym = triggered.get("symbol")
-    with duck_conn.cursor() as local_conn:
-        row_df = local_conn.execute(
-            """
-            SELECT * FROM pg.silver.bybit_indicators
-            WHERE symbol = ?
-            ORDER BY timestamp DESC
-            LIMIT 1
-            """,
-            [sym],
-        ).pl()
+    row_df = _query_pl(
+        """
+        SELECT * FROM pg.silver.bybit_indicators
+        WHERE symbol = ?
+        ORDER BY timestamp DESC
+        LIMIT 1
+        """,
+        [sym],
+    )
 
     if row_df.height == 0:
         return True, sym, f"{sym} — Részletes nézet", [html.Span("Nincs elérhető metrika.")]
@@ -692,7 +673,6 @@ def handle_focus_modal(_, is_open, current_modal_sym):
     return True, sym, f"{sym} ({r.get('asset_type', '').upper()} / {r.get('market_type', '').upper()})", metrics
 
 
-# 5/E. Kliensoldali chart renderelés (indikátor váltáskor is azonnal fut)
 clientside_callback(
     """
     function(payload, indicators) {
