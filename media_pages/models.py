@@ -4,7 +4,7 @@ import re
 
 PHOTO_EXT = "jpg"
 BASE_DIR = Path(__file__).resolve().parent.parent
-ASSETS_DIR = BASE_DIR / "model_assets"
+ASSETS_DIR = BASE_DIR / "media_assets"
 
 MODELS = [
     {
