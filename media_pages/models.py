@@ -1,4 +1,4 @@
-# 2026.11.29  17.00
+# 2026.11.30  18.00
 from pathlib import Path
 import re
 
@@ -54,7 +54,7 @@ def _discover_photos(model_id):
     if not model_dir.is_dir():
         return []
     files = sorted(model_dir.glob(f"img_*.{PHOTO_EXT}"))
-    return [f"/model_assets/{model_id}/{f.name}" for f in files]
+    return [f"/media_assets/{model_id}/{f.name}" for f in files]
 
 
 def _discover_videos(model_id, limit=5):
@@ -63,7 +63,7 @@ def _discover_videos(model_id, limit=5):
     if not model_dir.is_dir():
         return []
     files = sorted(model_dir.glob(f"vid_*.{PHOTO_EXT}"))
-    return [f"/model_assets/{model_id}/{f.name}" for f in files[:limit]]
+    return [f"/media_assets/{model_id}/{f.name}" for f in files[:limit]]
 
 
 for model in MODELS:
