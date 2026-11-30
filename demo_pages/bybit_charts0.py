@@ -10,7 +10,7 @@ duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
 duck_conn.execute("ATTACH 'dbname=n8n user=sql_admin password=sql_pass host=postgresql port=5432' AS pg (TYPE POSTGRES);")
 
-MAX_CANDLES = 100
+MAX_CANDLES = 150
 
 SYMBOLS = [ "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "AVAX/USDT", "HYPE/USDT", "BCH/USDT", "XRP/USDT", "SUI/USDT", "ZEN/USDT", 
             "COMP/USDT", "LINK/USDT", "NEAR/USDT", "AAVE/USDT", "LTC/USDT",  "ICP/USDT"]
