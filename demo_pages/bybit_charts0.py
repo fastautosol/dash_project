@@ -84,14 +84,14 @@ dash.register_page(__name__, name="Bybit Charts O", order=0, assets_folder="demo
 layout = dbc.Container(
     [
     html.Div([html.H2("Crypto Multi Charts", className="text-light fw-bold mb-0")], className="mb-4"),
-    html.Div(id="page-load-trigger", style={"display": "none"}),
-    html.Div(id="lwc-render-trigger", style={"display": "none"}),
-    dcc.Interval(id="lwc-timer", interval=30_000, n_intervals=0),
-    dcc.Store(id="lwc-store"),
+    html.Div(id="page-load-trigger0", style={"display": "none"}),
+    html.Div(id="lwc-render-trigger0", style={"display": "none"}),
+    dcc.Interval(id="lwc-timer0", interval=30_000, n_intervals=0),
+    dcc.Store(id="lwc-store0"),
 
     html.Div(
         [
-        dbc.Checklist(id="indicator-selector",
+        dbc.Checklist(id="indicator-selector0",
             options=[
                 {"label": " SMA50", "value": "sma50"},
                 {"label": " EMA50",  "value": "ema50"},
