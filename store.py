@@ -438,9 +438,7 @@ def open_product_modal(n_clicks_list, is_open):
 
 
 # ----- 6. FASTAPI WRAPPER (Uvicorn / ASGI) -----
-os.makedirs("store_assets", exist_ok=True)
 server = FastAPI(title="FastAutoSol Store App")
-
 
 @server.get("/health")
 def health():
