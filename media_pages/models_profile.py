@@ -1,9 +1,9 @@
-# 2026.11.29  18.00
+# 2026.11.30  12.00
 import random
 import dash
 from dash import html, callback, Input, Output, State, MATCH, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
-from model_pages.models import MODELS_BY_SLUG
+from media_pages.models import MODELS_BY_SLUG
 
 dash.register_page(__name__, path_template="/model/<model_slug>", name="Model Profile")
 
