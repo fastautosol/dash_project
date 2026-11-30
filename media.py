@@ -39,5 +39,5 @@ server = FastAPI(title="Dash Home App")
 def health():
     return {"status": "ok"}
 
-server.mount("/model_assets", StaticFiles(directory="model_assets"), name="model_assets")
+server.mount("/media_assets", StaticFiles(directory="media_assets"), name="media_assets")
 server.mount("/", WSGIMiddleware(app.server))
