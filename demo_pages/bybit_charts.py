@@ -1,4 +1,4 @@
-# 2026.11.30 — Polars + DuckDB Multi-Asset Screener & Lightweight Charts v5
+# 2026.12.01 — Polars + DuckDB Multi-Asset Screener & Lightweight Charts v5
 import os
 import polars as pl
 import duckdb
@@ -17,10 +17,7 @@ DB_PASS = os.getenv("DB_PASSWORD", "sql_pass")
 
 duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
-duck_conn.execute(
-    f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);"
-)
-
+duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
 
 def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
@@ -30,23 +27,13 @@ def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
 
 
 MAX_CANDLES = 300
-DEFAULT_WATCHLIST = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "NVDAX/USDT", "TSLAX/USDT"]
 
 CARD_STYLE = {
     "backgroundColor": "#111317",
     "borderRadius": "10px",
     "padding": "10px",
     "height": "100%",
-    "border": "1px solid #23272f",
-}
-
-PRESET_OPTIONS = [
-    {"label": "📊 Összes (Aktív)", "value": "all"},
-    {"label": "🚀 Top Longs", "value": "top_long"},
-    {"label": "🩸 Top Shorts", "value": "top_short"},
-    {"label": "⚡ Breakout / Vol", "value": "breakout"},
-    {"label": "🔥 Extrém RSI", "value": "extreme_rsi"},
-]
+    "border": "1px solid #23272f"}
 
 SORT_OPTIONS = [
     {"label": "1h Változás (%)", "value": "r1h"},
@@ -55,8 +42,7 @@ SORT_OPTIONS = [
     {"label": "OI Változás 1h (%)", "value": "oi_chg_1h"},
     {"label": "Volatilitás (20p)", "value": "vol_20"},
     {"label": "RSI (14)", "value": "rsi14"},
-    {"label": "24h Forgalom (USDT)", "value": "turnover24h"},
-]
+    {"label": "24h Forgalom (USDT)", "value": "turnover24h"}]
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
@@ -64,11 +50,7 @@ INDICATOR_OPTIONS = [
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"},
-    {"label": " Gann HiLo", "value": "gann_hilo"},
-    {"label": " Volume Δ", "value": "volume_delta"},
-    {"label": " RSI 14", "value": "rsi14"},
-    {"label": " Open Interest", "value": "oi"},
-]
+    {"label": " Open Interest", "value": "oi"}]
 
 
 # =========================================================
@@ -90,11 +72,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
             pl.col("low").cast(pl.Float64),
             pl.col("close").cast(pl.Float64),
             pl.col("volume").cast(pl.Float64),
-        ])
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-        .tail(MAX_CANDLES)
-    )
+        ]).sort("time").unique(subset=["time"], keep="last", maintain_order=True).tail(MAX_CANDLES))
 
     if df_oi_pl is not None and df_oi_pl.height > 0:
         oi_ts = pl.col("timestamp")
@@ -121,58 +99,25 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
             pl.col("close").rolling_std(window_size=50).alias("bb_std"),
             pl.col("high").rolling_max(window_size=50).alias("dc_upper"),
             pl.col("low").rolling_min(window_size=50).alias("dc_lower"),
-            pl.col("high").rolling_mean(window_size=13).ewm_mean(span=3, adjust=False).alias("_gann_hma"),
-            pl.col("low").rolling_mean(window_size=13).ewm_mean(span=3, adjust=False).alias("_gann_lma"),
             ((pl.col("close") * pl.col("volume")).cum_sum() / pl.col("volume").cum_sum()).alias("vwap"),
-            pl.when(pl.col("close") >= pl.col("open")).then(pl.col("volume")).otherwise(0.0).alias("buy_vol"),
-            pl.when(pl.col("close") < pl.col("open")).then(pl.col("volume")).otherwise(0.0).alias("sell_vol"),
-            pl.col("close").diff().alias("_diff"),
         ])
         .with_columns([
             (pl.col("bb_middle") + (2 * pl.col("bb_std"))).alias("bb_upper"),
             (pl.col("bb_middle") - (2 * pl.col("bb_std"))).alias("bb_lower"),
             ((pl.col("dc_upper") + pl.col("dc_lower")) / 2).alias("dc_middle"),
-            pl.when(pl.col("close") > pl.col("_gann_hma").shift(1))
-            .then(1)
-            .when(pl.col("close") < pl.col("_gann_lma").shift(1))
-            .then(-1)
-            .otherwise(None)
-            .forward_fill()
-            .fill_null(1)
-            .alias("gann_dir"),
-            pl.when(pl.col("_diff") > 0).then(pl.col("_diff")).otherwise(0.0).ewm_mean(alpha=1 / 14, adjust=False).alias("_avg_gain"),
-            pl.when(pl.col("_diff") < 0).then(-pl.col("_diff")).otherwise(0.0).ewm_mean(alpha=1 / 14, adjust=False).alias("_avg_loss"),
-        ])
-        .with_columns([
-            pl.when(pl.col("gann_dir") == 1)
-            .then(pl.col("_gann_lma"))
-            .otherwise(pl.col("_gann_hma"))
-            .alias("gann_hilo"),
-            pl.when(pl.col("_avg_loss") == 0)
-            .then(pl.when(pl.col("_avg_gain") > 0).then(100.0).otherwise(50.0))
-            .otherwise(100.0 - (100.0 / (1.0 + pl.col("_avg_gain") / pl.col("_avg_loss"))))
-            .alias("rsi14"),
         ])
     )
 
-    candles = (
-        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .select(["time", "open", "high", "low", "close"])
-        .to_dicts()
-    )
+    candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
 
-    ind_cols = [
-        "time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower",
-        "dc_upper", "dc_middle", "dc_lower", "vwap",
-        "gann_hilo", "gann_dir", "buy_vol", "sell_vol", "rsi14", "oi",
-    ]
+    ind_cols = ["time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap", "oi"]
     indicators = processed.select(ind_cols).to_dicts()
 
     return {"candles": candles, "indicators": indicators}
 
 
 # =========================================================
-# 3. SCREENER SZŰRÉS & KÁRTYA ÉPÍTŐ SEGÉDFÜGGVÉNYEK
+# 3. KÁRTYA ÉPÍTŐ SEGÉDFÜGGVÉNYEK
 # =========================================================
 def _fmt_pct(val) -> tuple[str, str]:
     if val is None:
@@ -202,60 +147,7 @@ def _fmt_vol(val) -> str:
     return f"${val / 1_000:.0f}K"
 
 
-def filter_and_sort_universe(
-    df_silver: pl.DataFrame,
-    active_tab: str,
-    watchlist: list[str],
-    preset: str,
-    selected_symbols: list[str] | None,
-    sort_col: str,
-    limit: int,
-) -> pl.DataFrame:
-    if df_silver.height == 0:
-        return df_silver
-
-    if active_tab == "watchlist":
-        wl = watchlist or []
-        df = df_silver.filter(pl.col("symbol").is_in(wl))
-    else:
-        df = df_silver.filter(pl.col("asset_type") == active_tab)
-
-    if selected_symbols:
-        df = df.filter(pl.col("symbol").is_in(selected_symbols))
-        return df.sort(sort_col, descending=True, nulls_last=True).head(limit)
-
-    if preset == "top_long":
-        longs = df.filter((pl.col("r1h") > 0) & (pl.col("vwap_dev_pct").fill_null(0) >= -0.2))
-        if longs.height > 0:
-            df = longs
-        return df.sort("r1h", descending=True, nulls_last=True).head(limit)
-
-    if preset == "top_short":
-        shorts = df.filter((pl.col("r1h") < 0) & (pl.col("vwap_dev_pct").fill_null(0) <= 0.2))
-        if shorts.height > 0:
-            df = shorts
-        return df.sort("r1h", descending=False, nulls_last=True).head(limit)
-
-    if preset == "breakout":
-        return (
-            df.with_columns(
-                (pl.col("vol_20").fill_null(0) + (pl.col("range_24h_pos").fill_null(0.5) - 0.5).abs() * 2).alias("_brk_score")
-            )
-            .sort("_brk_score", descending=True, nulls_last=True)
-            .head(limit)
-        )
-
-    if preset == "extreme_rsi":
-        return (
-            df.with_columns((pl.col("rsi14").fill_null(50.0) - 50.0).abs().alias("_rsi_dist"))
-            .sort("_rsi_dist", descending=True, nulls_last=True)
-            .head(limit)
-        )
-
-    return df.sort(sort_col, descending=True, nulls_last=True).head(limit)
-
-
-def build_chart_card(row: dict, is_starred: bool) -> dbc.Col:
+def build_chart_card(row: dict) -> dbc.Col:
     sym = row["symbol"]
     safe_id = sym.replace("/", "-")
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
@@ -290,20 +182,6 @@ def build_chart_card(row: dict, is_starred: bool) -> dbc.Col:
                                     _fmt_price(row.get("close")),
                                     className="text-light me-2",
                                     style={"fontFamily": "monospace", "fontSize": "0.85rem"},
-                                ),
-                                html.Button(
-                                    "★" if is_starred else "☆",
-                                    id={"type": "fav-btn", "symbol": sym},
-                                    n_clicks=0,
-                                    title="Watchlist",
-                                    style={
-                                        "background": "none",
-                                        "border": "none",
-                                        "color": "#f5a623" if is_starred else "#6c757d",
-                                        "fontSize": "1rem",
-                                        "padding": "0 4px",
-                                        "cursor": "pointer",
-                                    },
                                 ),
                                 html.Button(
                                     "⤢",
@@ -351,7 +229,7 @@ def build_chart_card(row: dict, is_starred: bool) -> dbc.Col:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/", name="Bybit Charts", order=0, assets_folder="app_assets")
+dash.register_page(__name__, path="/", name="Bybit Crypto Charts", order=0, assets_folder="app_assets")
 
 layout = dbc.Container(
     [
@@ -359,57 +237,34 @@ layout = dbc.Container(
         html.Div(id="lwc-render-trigger", style={"display": "none"}),
         dcc.Interval(id="lwc-timer", interval=30_000, n_intervals=0),
         dcc.Store(id="lwc-store"),
-        dcc.Store(id="watchlist-store", storage_type="local", data=DEFAULT_WATCHLIST),
         dcc.Store(id="modal-symbol-store", data=None),
 
+        # Főcím + Crypto összegző badge-ek
         html.Div(
             [
-                html.Div(
-                    [
-                        html.H3("Bybit Pro Multi-Screener", className="text-light fw-bold mb-0 me-3"),
-                        html.Div(id="market-summary-badges", className="d-flex gap-2 flex-wrap"),
-                    ],
-                    className="d-flex align-items-center flex-wrap gap-2",
-                ),
-                dbc.Tabs(
-                    id="asset-tab-selector",
-                    active_tab="crypto",
-                    children=[
-                        dbc.Tab(label="🔥 Crypto Perps", tab_id="crypto"),
-                        dbc.Tab(label="📈 TradFi / xStocks", tab_id="tradfi"),
-                        dbc.Tab(label="⭐ Watchlist", tab_id="watchlist"),
-                    ],
-                    className="mt-2",
-                ),
+                html.H3("Bybit Crypto Screener", className="text-light fw-bold mb-0 me-3"),
+                html.Div(id="market-summary-badges", className="d-flex gap-2 flex-wrap"),
             ],
-            className="mb-3",
+            className="d-flex align-items-center flex-wrap gap-2 mb-3",
         ),
 
+        # Indikátorok balra, Rendezés + Chart szám jobbra egy szinten
         dbc.Row(
             [
                 dbc.Col(
-                    dbc.RadioItems(
-                        id="screener-preset",
-                        options=PRESET_OPTIONS,
-                        value="all",
+                    dbc.Checklist(
+                        id="indicator-selector",
+                        options=INDICATOR_OPTIONS,
+                        value=["ema50", "vwap"],
                         inline=True,
-                        className="btn-group",
-                        inputClassName="btn-check",
-                        labelClassName="btn btn-outline-secondary btn-sm",
-                        labelCheckedClassName="active btn-success text-white",
+                        switch=True,
+                        className="text-light",
+                        style={"fontSize": "0.85rem"},
+                        input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
                     ),
-                    xs=12, lg=6, className="mb-2 mb-lg-0",
-                ),
-                dbc.Col(
-                    dcc.Dropdown(
-                        id="symbol-filter-dropdown",
-                        options=[],
-                        value=[],
-                        multi=True,
-                        placeholder="🔍 Szűrés szimbólumra (pl. BTC, SOL, NVDAX)...",
-                        style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
-                    ),
-                    xs=12, md=5, lg=3, className="mb-2 mb-md-0",
+                    xs=12,
+                    lg=7,
+                    className="mb-2 mb-lg-0",
                 ),
                 dbc.Col(
                     dcc.Dropdown(
@@ -419,7 +274,9 @@ layout = dbc.Container(
                         clearable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
-                    xs=8, md=4, lg=2,
+                    xs=7,
+                    sm=5,
+                    lg=3,
                 ),
                 dbc.Col(
                     dcc.Dropdown(
@@ -429,26 +286,13 @@ layout = dbc.Container(
                         clearable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
-                    xs=4, md=3, lg=1,
+                    xs=5,
+                    sm=3,
+                    lg=2,
                 ),
             ],
-            className="align-items-center mb-2 g-2",
-        ),
-
-        html.Div(
-            [
-                dbc.Checklist(
-                    id="indicator-selector",
-                    options=INDICATOR_OPTIONS,
-                    value=["ema50", "vwap"],
-                    inline=True,
-                    switch=True,
-                    className="text-light",
-                    style={"fontSize": "0.85rem"},
-                    input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
-                ),
-            ],
-            style={"padding": "8px 0 12px 0", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
+            className="align-items-center g-2",
+            style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
         ),
 
         dbc.Row(id="charts-grid-container", className="g-3 mb-4"),
@@ -462,7 +306,11 @@ layout = dbc.Container(
                 ),
                 dbc.ModalBody(
                     [
-                        html.Div(id="focus-modal-metrics", className="d-flex flex-wrap gap-3 mb-3 p-2 rounded", style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"}),
+                        html.Div(
+                            id="focus-modal-metrics",
+                            className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
+                            style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
+                        ),
                         html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
                     ],
                     className="bg-dark",
@@ -475,9 +323,13 @@ layout = dbc.Container(
         ),
     ],
     fluid=True,
-    style={"backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent",
-        "minHeight": "100vh", "paddingBottom": "20px"},
-    
+    style={
+        "backgroundColor": "transparent",
+        "--bs-table-bg": "transparent",
+        "--bs-table-accent-bg": "transparent",
+        "minHeight": "100vh",
+        "paddingBottom": "20px",
+    },
 )
 
 
@@ -485,109 +337,50 @@ layout = dbc.Container(
 # 5. CALLBACKS
 # =========================================================
 @callback(
-    Output("watchlist-store", "data"),
-    Input({"type": "fav-btn", "symbol": ALL}, "n_clicks"),
-    State("watchlist-store", "data"),
-    prevent_initial_call=True,
-)
-def toggle_watchlist(_, current_wl):
-    triggered = ctx.triggered_id
-    if not triggered or not isinstance(triggered, dict):
-        return no_update
-    if not any(ctx.inputs_list[0][i]["value"] for i in range(len(ctx.inputs_list[0]))):
-        return no_update
-
-    sym = triggered.get("symbol")
-    wl = list(current_wl or [])
-    if sym in wl:
-        wl.remove(sym)
-    else:
-        wl.append(sym)
-    return wl
-
-
-@callback(
-    Output("symbol-filter-dropdown", "value"),
-    Input("asset-tab-selector", "active_tab"),
-    prevent_initial_call=True,
-)
-def clear_symbol_filter_on_tab_change(_):
-    return []
-
-
-@callback(
     Output("charts-grid-container", "children"),
     Output("lwc-store", "data"),
-    Output("symbol-filter-dropdown", "options"),
     Output("market-summary-badges", "children"),
     Input("page-load-trigger", "children"),
     Input("lwc-timer", "n_intervals"),
-    Input("asset-tab-selector", "active_tab"),
-    Input("screener-preset", "value"),
-    Input("symbol-filter-dropdown", "value"),
     Input("sort-by-dropdown", "value"),
     Input("card-limit-dropdown", "value"),
-    Input("watchlist-store", "data"),
     Input("modal-symbol-store", "data"),
     prevent_initial_call=False,
 )
-def load_screener_and_charts(
-    _, n_intervals, active_tab, preset, selected_symbols, sort_col, card_limit, watchlist, modal_symbol
-):
-    silver_pl = _query_pl("""
+def load_screener_and_charts(_, n_intervals, sort_col, card_limit, modal_symbol):
+    crypto_df = _query_pl("""
         SELECT DISTINCT ON (symbol)
             symbol, timestamp, asset_type, market_type, max_leverage,
             close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
             rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
             vwap_dev_pct, funding, oi, oi_chg_15m, oi_chg_1h, turnover24h
         FROM pg.silver.bybit_indicators
-        WHERE timestamp >= NOW() - INTERVAL '30 minutes'
+        WHERE asset_type = 'crypto'
+          AND timestamp >= NOW() - INTERVAL '30 minutes'
         ORDER BY symbol, timestamp DESC
     """)
 
-    if silver_pl.height == 0:
-        empty_msg = dbc.Alert("Várakozás a Bybit piaci adatokra (silver tábla még üres)...", color="warning")
-        return [empty_msg], {}, [], []
+    if crypto_df.height == 0:
+        empty_msg = dbc.Alert("Várakozás a Bybit crypto piaci adatokra (silver tábla még üres)...", color="warning")
+        return [empty_msg], {}, []
 
-    crypto_df = silver_pl.filter(pl.col("asset_type") == "crypto")
-    tradfi_df = silver_pl.filter(pl.col("asset_type") == "tradfi")
     green_cnt = crypto_df.filter(pl.col("r1h") > 0).height
     red_cnt = crypto_df.filter(pl.col("r1h") < 0).height
 
     badges = [
         dbc.Badge(f"Crypto: {crypto_df.height}", color="secondary", className="px-2 py-1"),
-        dbc.Badge(f"TradFi/xStocks: {tradfi_df.height}", color="info", text_color="dark", className="px-2 py-1"),
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
-    if active_tab == "watchlist":
-        tab_universe = silver_pl.filter(pl.col("symbol").is_in(watchlist or []))
-    else:
-        tab_universe = silver_pl.filter(pl.col("asset_type") == active_tab)
-
-    dropdown_opts = []
-    for r in tab_universe.sort("turnover24h", descending=True, nulls_last=True).iter_rows(named=True):
-        r1h = r.get("r1h")
-        pct_str = f" ({r1h:+.2f}%)" if r1h is not None else ""
-        dropdown_opts.append({"label": f"{r['symbol']}{pct_str}", "value": r["symbol"]})
-
-    filtered_pl = filter_and_sort_universe(
-        df_silver=silver_pl,
-        active_tab=active_tab,
-        watchlist=watchlist or [],
-        preset=preset,
-        selected_symbols=selected_symbols,
-        sort_col=sort_col,
-        limit=int(card_limit or 12),
-    )
+    filtered_pl = crypto_df.sort(sort_col, descending=True, nulls_last=True).head(int(card_limit or 12))
 
     display_rows = filtered_pl.to_dicts()
     target_symbols = [r["symbol"] for r in display_rows]
     fetch_symbols = list(dict.fromkeys(target_symbols + ([modal_symbol] if modal_symbol else [])))
 
     if not fetch_symbols:
-        empty_tab = dbc.Alert("Nincs megjeleníthető instrumentum a választott szűrőkkel.", color="secondary")
-        return [empty_tab], {}, dropdown_opts, badges
+        empty_tab = dbc.Alert("Nincs megjeleníthető instrumentum.", color="secondary")
+        return [empty_tab], {}, badges
 
     placeholders = ", ".join(["?"] * len(fetch_symbols))
     candles_pl = _query_pl(
@@ -622,10 +415,9 @@ def load_screener_and_charts(
         df_o = oi_parts.get((sym,), oi_pl.clear())
         chart_payload["charts"][sym] = process_symbol_candles_polars(df_c, df_o)
 
-    wl_set = set(watchlist or [])
-    cards = [build_chart_card(row, row["symbol"] in wl_set) for row in display_rows]
+    cards = [build_chart_card(row) for row in display_rows]
 
-    return cards, chart_payload, dropdown_opts, badges
+    return cards, chart_payload, badges
 
 
 @callback(
@@ -636,8 +428,8 @@ def load_screener_and_charts(
     Input({"type": "expand-btn", "symbol": ALL}, "n_clicks"),
     Input("focus-modal", "is_open"),
     State("modal-symbol-store", "data"),
-    prevent_initial_call=True,
-)
+    prevent_initial_call=True)
+
 def handle_focus_modal(_, is_open, current_modal_sym):
     triggered = ctx.triggered_id
 
@@ -653,15 +445,7 @@ def handle_focus_modal(_, is_open, current_modal_sym):
         return no_update, no_update, no_update, no_update
 
     sym = triggered.get("symbol")
-    row_df = _query_pl(
-        """
-        SELECT * FROM pg.silver.bybit_indicators
-        WHERE symbol = ?
-        ORDER BY timestamp DESC
-        LIMIT 1
-        """,
-        [sym],
-    )
+    row_df = _query_pl("SELECT * FROM pg.silver.bybit_indicators WHERE symbol = ? ORDER BY timestamp DESC LIMIT 1", [sym])
 
     if row_df.height == 0:
         return True, sym, f"{sym} — Részletes nézet", [html.Span("Nincs elérhető metrika.")]
