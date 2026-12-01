@@ -32,6 +32,7 @@ MIN_LEVERAGE          = 25
 MIN_TURNOVER          = 1_000_000   # USDT / 24h (linear párokra)
 TICKER_INTERVAL       = 300         # 5 perc (screener + silver)
 CANDLE_INTERVAL       = 75          # 1.25 perc (REST OHLCV frissítés)
+CANDLE_OFFSET_SEC     = 10          # Eltolás az 5 perces ticker ciklushoz képest
 MARKET_REFRESH_SEC    = 3600        # 1 óra (piaci univerzum frissítése)
 CLEANUP_HOURS_TICKERS = 120         # 5 nap ticker történet
 CLEANUP_HOURS_CANDLES = 48          # 48 óra (576 db 5m gyertya)
@@ -435,7 +436,8 @@ async def candle_worker(ex_linear, ex_spot) -> None:
         except Exception:
             log.exception("[CANDLE_WORKER] Hiba a ciklusban")
 
-        delay = CANDLE_INTERVAL - (time.time() % CANDLE_INTERVAL)
+        #delay = CANDLE_INTERVAL - (time.time() % CANDLE_INTERVAL)
+        delay = CANDLE_INTERVAL - ((time.time() - CANDLE_OFFSET_SEC) % CANDLE_INTERVAL)
         await asyncio.sleep(delay)
 
 
