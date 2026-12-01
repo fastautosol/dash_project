@@ -1,4 +1,4 @@
-# 2026.12.01 — Polars + DuckDB Multi-Asset Screener & Lightweight Charts v5
+# 2026.12.01 — Lightweight Charts v5
 import os
 import polars as pl
 import duckdb
@@ -229,7 +229,7 @@ def build_chart_card(row: dict) -> dbc.Col:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/", name="Bybit Crypto Charts", order=0, assets_folder="app_assets")
+dash.register_page(__name__, path="/", name="Bybit Crypto Charts", order=0, assets_folder="demo_assets")
 
 layout = dbc.Container(
     [
