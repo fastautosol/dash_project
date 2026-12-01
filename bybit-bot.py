@@ -38,7 +38,7 @@ CLEANUP_HOURS_CANDLES = 48          # 48 óra (576 db 5m gyertya)
 
 BACKFILL_LIMIT        = 150
 INCREMENTAL_LIMIT     = 3
-OHLCV_CONCURRENCY     = 7          # Bybit limit (600 req/5s) alatti gyorsított párhuzamosítás
+OHLCV_CONCURRENCY     = 5          # Bybit limit (600 req/5s) alatti gyorsított párhuzamosítás
 
 T_TICKER              = "bybit_tickers"
 T_CANDLE              = "bronze.bybit_candles"
