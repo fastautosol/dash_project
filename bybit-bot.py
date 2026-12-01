@@ -31,7 +31,7 @@ MARKET_REFRESH_SEC    = 3600        # 1 óra (piaci univerzum frissítése)
 CLEANUP_HOURS_TICKERS = 120         # 5 nap ticker történet
 CLEANUP_HOURS_CANDLES = 48          # 48 óra (576 db 5m gyertya)
 
-BACKFILL_LIMIT        = 300
+BACKFILL_LIMIT        = 150
 INCREMENTAL_LIMIT     = 3
 OHLCV_CONCURRENCY     = 5          # Bybit limit (600 req/5s) alatti párhuzamosítás
 
