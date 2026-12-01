@@ -1,4 +1,4 @@
-# 2026.11.30 — Crypto-only WebSocket Candles Bot (limit=2 lezárt gyertya védelemmel)
+# 2026.12.01 — Crypto-only WebSocket Candles Bot
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
