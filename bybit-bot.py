@@ -25,27 +25,26 @@ PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 
 DB_URL    = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 DB_CONFIG = f"postgresql+psycopg://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
+sql_engine = create_engine(DB_CONFIG, pool_size=5, max_overflow=5, pool_pre_ping=True)
 
-sql_engine = create_engine(DB_CONFIG, pool_size=5, max_overflow=5, pool_pre_ping=True,)
-
-MIN_LEVERAGE          = 25
+MIN_LEVERAGE          = 25.0
 MIN_TURNOVER          = 1_000_000   # USDT / 24h (linear párokra)
 TICKER_INTERVAL       = 300         # 5 perc (screener + silver)
-CANDLE_INTERVAL       = 75          # 1.25 perc (REST OHLCV frissítés)
-CANDLE_OFFSET_SEC     = 10          # Eltolás az 5 perces ticker ciklushoz képest
+CANDLE_INTERVAL       = 150         # 2.5 perc (5m gyertyákhoz optimális, nem terheli túl az API-t)
+CANDLE_OFFSET_SEC     = 20          # Biztonságos eltolás az 5 perces ticker+silver ciklushoz képest
 MARKET_REFRESH_SEC    = 3600        # 1 óra (piaci univerzum frissítése)
 CLEANUP_HOURS_TICKERS = 120         # 5 nap ticker történet
 CLEANUP_HOURS_CANDLES = 48          # 48 óra (576 db 5m gyertya)
 
-BACKFILL_LIMIT        = 150
-INCREMENTAL_LIMIT     = 3
-OHLCV_CONCURRENCY     = 7          # Bybit limit (600 req/5s) alatti gyorsított párhuzamosítás
+BACKFILL_LIMIT        = 300         # 25 óra (300 db 5m gyertya)
+MIN_VALID_BACKFILL    = 280         # Ennyi gyertya alatt a DB ellenőrzés újratölti a párt
+INCREMENTAL_LIMIT     = 6           # 30 perc átfedés, hogy egy hibázott kör után se maradjon lyuk
+OHLCV_CONCURRENCY     = 5           # Burst elkerülése Bybit 10006 rate limit ellen
 
 T_TICKER              = "bybit_tickers"
 T_CANDLE              = "bronze.bybit_candles"
 
 SPOT_XSTOCK_SYMBOLS = ["AAPLX/USDT", "TSLAX/USDT", "NVDAX/USDT", "AMZNX/USDT", "COINX/USDT", "CRCLX/USDT", "METAX/USDT", "HOODX/USDT", "GOOGLX/USDT"]
-
 
 def _f(value, default=None):
     try:
@@ -87,7 +86,7 @@ state = BotState()
 
 
 # =========================================================
-# 3. DB SCHEMA & PSYCOPG3 COPY CANDLE UPSERT
+# 3. DB SCHEMA, BACKFILL ELLENŐRZÉS & PSYCOPG3 COPY UPSERT
 # =========================================================
 def ensure_candle_table() -> None:
     with sql_engine.begin() as conn:
@@ -107,6 +106,21 @@ def ensure_candle_table() -> None:
             );
         """))
         conn.execute(text(f"CREATE INDEX IF NOT EXISTS idx_bronze_candles_ts ON {T_CANDLE} (timestamp);"))
+
+
+def load_backfilled_from_db() -> set[str]:
+    with sql_engine.begin() as conn:
+        res = conn.execute(
+            text(f"""
+                SELECT symbol
+                FROM {T_CANDLE}
+                WHERE timestamp >= NOW() - INTERVAL '26 hours'
+                GROUP BY symbol
+                HAVING COUNT(*) >= :min_cnt
+            """),
+            {"min_cnt": MIN_VALID_BACKFILL},
+        )
+        return {row[0] for row in res}
 
 
 def upsert_candles_sync(rows: list[tuple]) -> None:
@@ -282,15 +296,28 @@ async def run_ticker_cycle(ex_linear, ex_spot, pipeline) -> int:
 # =========================================================
 # 6. GYERTYA CIKLUS (REST OHLCV + PSYCOPG3 COPY)
 # =========================================================
-async def _fetch_one_ohlcv(sem: asyncio.Semaphore, exchange, meta: dict, limit: int) -> tuple[str, dict, list]:
+async def _fetch_one_ohlcv(
+    sem: asyncio.Semaphore,
+    exchange,
+    meta: dict,
+    limit: int,
+) -> tuple[str, dict, list, bool]:
     norm_sym = meta["symbol"]
+    backoff_delays = [2.0, 5.0, 10.0]
+
     async with sem:
-        try:
-            bars = await exchange.fetch_ohlcv(meta["ccxt_symbol"], timeframe="5m", limit=limit)
-            return norm_sym, meta, bars or []
-        except Exception as e:
-            log.warning("[OHLCV] %s (%s) hiba: %s", norm_sym, meta["market_type"], e)
-            return norm_sym, meta, []
+        for attempt in range(len(backoff_delays) + 1):
+            try:
+                bars = await exchange.fetch_ohlcv(meta["ccxt_symbol"], timeframe="5m", limit=limit)
+                return norm_sym, meta, bars or [], True
+            except Exception as e:
+                is_rate_limit = isinstance(e, ccxt.RateLimitExceeded) or "10006" in str(e)
+                if is_rate_limit and attempt < len(backoff_delays):
+                    await asyncio.sleep(backoff_delays[attempt])
+                    continue
+                log.warning("[OHLCV] %s (%s) hiba: %s", norm_sym, meta["market_type"], e)
+                return norm_sym, meta, [], False
+    return norm_sym, meta, [], False
 
 
 async def run_candle_cycle(ex_linear, ex_spot) -> tuple[int, int]:
@@ -313,9 +340,11 @@ async def run_candle_cycle(ex_linear, ex_spot) -> tuple[int, int]:
     results = await asyncio.gather(*tasks)
 
     rows_to_upsert: list[tuple] = []
-    for norm_sym, meta, bars in results:
-        if not bars:
+    for norm_sym, meta, bars, ok in results:
+        if not ok or not bars:
             continue
+
+        is_backfill = norm_sym not in state.backfilled_symbols
 
         for b in bars:
             ts_ms = int(b[0])
@@ -328,7 +357,8 @@ async def run_candle_cycle(ex_linear, ex_spot) -> tuple[int, int]:
                 continue
 
             sig = (c, v)
-            if state.last_candle_sig.get((norm_sym, ts_ms)) == sig:
+            # Backfill során mindenképp írjuk be a sorokat, ne szűrje ki a memória cache
+            if not is_backfill and state.last_candle_sig.get((norm_sym, ts_ms)) == sig:
                 continue
 
             state.last_candle_sig[(norm_sym, ts_ms)] = sig
@@ -372,7 +402,12 @@ async def cleanup_all(pipeline) -> None:
     try:
         async with state.db_lock:
             await asyncio.to_thread(_c)
-        log.info("[CLEANUP] Régi adatok törölve (tickers >%dh, candles >%dh)", CLEANUP_HOURS_TICKERS, CLEANUP_HOURS_CANDLES)
+        # Frissítjük a DB-ben ténylegesen meglevő visszatöltött szimbólumok listáját
+        state.backfilled_symbols = await asyncio.to_thread(load_backfilled_from_db)
+        log.info(
+            "[CLEANUP] Régi adatok törölve (tickers >%dh, candles >%dh) | DB backfill kész=%d",
+            CLEANUP_HOURS_TICKERS, CLEANUP_HOURS_CANDLES, len(state.backfilled_symbols),
+        )
     except Exception:
         log.exception("[CLEANUP] failed")
 
@@ -436,14 +471,13 @@ async def candle_worker(ex_linear, ex_spot) -> None:
         except Exception:
             log.exception("[CANDLE_WORKER] Hiba a ciklusban")
 
-        #delay = CANDLE_INTERVAL - (time.time() % CANDLE_INTERVAL)
         delay = CANDLE_INTERVAL - ((time.time() - CANDLE_OFFSET_SEC) % CANDLE_INTERVAL)
         await asyncio.sleep(delay)
 
 
 async def main() -> None:
-    ex_linear = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "linear"}})
-    ex_spot   = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "spot"}})
+    ex_linear = ccxt.bybit({"enableRateLimit": True, "rateLimit": 80, "options": {"defaultType": "linear"}})
+    ex_spot   = ccxt.bybit({"enableRateLimit": True, "rateLimit": 80, "options": {"defaultType": "spot"}})
 
     pipeline = dlt.pipeline(
         pipeline_name="crypto_candles_bybit",
@@ -452,6 +486,8 @@ async def main() -> None:
     )
     pipeline.abort_packages()
     await asyncio.to_thread(ensure_candle_table)
+    state.backfilled_symbols = await asyncio.to_thread(load_backfilled_from_db)
+    log.info("[INIT] DB-ben már visszatöltött párok (>= %d gyertya): %d", MIN_VALID_BACKFILL, len(state.backfilled_symbols))
 
     tasks = [
         asyncio.create_task(ticker_worker(ex_linear, ex_spot, pipeline), name="ticker-worker"),
