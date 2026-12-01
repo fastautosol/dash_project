@@ -28,8 +28,8 @@ DB_CONFIG = f"postgresql+psycopg://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_D
 
 sql_engine = create_engine(DB_CONFIG, pool_size=5, max_overflow=5, pool_pre_ping=True,)
 
-MIN_LEVERAGE          = 20.0
-MIN_TURNOVER          = 500_000.0   # USDT / 24h (linear párokra)
+MIN_LEVERAGE          = 25
+MIN_TURNOVER          = 1_000_000   # USDT / 24h (linear párokra)
 TICKER_INTERVAL       = 300         # 5 perc (screener + silver)
 CANDLE_INTERVAL       = 75          # 1.25 perc (REST OHLCV frissítés)
 MARKET_REFRESH_SEC    = 3600        # 1 óra (piaci univerzum frissítése)
