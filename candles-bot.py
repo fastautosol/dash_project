@@ -21,8 +21,8 @@ CRYPTO_SYMBOLS = [
     "AVAX/USDT", "AXS/USDT", "LINK/USDT", "BCH/USDT", "TIA/USDT", "ZEN/USDT", "NEAR/USDT", "AAVE/USDT", "LTC/USDT", "ICP/USDT"]
 
 POLL_INTERVAL = 90      # Seconds between DB upserts
-TICKER_INTERVAL = 180     # Seconds between ticker cache refreshes (funding/OI/turnover)
-CLEANUP_HOURS = 60        # Hours of data to retain
+TICKER_INTERVAL = 180   # Seconds between ticker cache refreshes (funding/OI/turnover)
+CLEANUP_HOURS = 60      # Hours of data to retain
 
 
 def to_linear(symbol: str) -> str:
@@ -119,13 +119,14 @@ async def db_writer_loop(pipeline) -> None:
                     "ask":          _safe_float(info.get("ask1Price")),
                     "bid1_size":    _safe_float(info.get("bid1Size")),
                     "ask1_size":    _safe_float(info.get("ask1Size")),
-
                     "vwap":         _safe_float(ticker.get("vwap")) if ticker else None,
                     "turnover24h":  _safe_float(info.get("turnover24h")),
                     "prev_price_1h":  _safe_float(info.get("prevPrice1h")),
                     "price24hpcnt": _safe_float(info.get("price24hPcnt")),
                     "funding":      _safe_float(info.get("fundingRate") or info.get("lastFundingRate")),
                     "oi":           _safe_float(info.get("openInterest")),
+                    "oi_value":     _safe_float(info.get("openInterestValue")),
+
                 })
 
         # 2. Upsert to database
