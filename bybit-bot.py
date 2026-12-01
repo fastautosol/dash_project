@@ -1,4 +1,4 @@
-# 2026.11.30 — Egységesített Bybit adatgyűjtő (5m Tickers via dlt + 1m REST OHLCV Upsert)
+# 2026.12.01 — Egységesített Bybit adatgyűjtő (5m Tickers via dlt + 1m REST OHLCV Upsert)
 import asyncio
 import math
 import time
