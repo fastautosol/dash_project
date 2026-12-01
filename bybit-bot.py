@@ -26,14 +26,14 @@ DB_URL  = f"postgresql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 MIN_LEVERAGE          = 20.0
 MIN_TURNOVER          = 500_000.0   # USDT / 24h (linear párokra)
 TICKER_INTERVAL       = 300         # 5 perc (screener + silver)
-CANDLE_INTERVAL       = 60          # 1 perc (REST OHLCV frissítés)
+CANDLE_INTERVAL       = 75          # 1 perc (REST OHLCV frissítés)
 MARKET_REFRESH_SEC    = 3600        # 1 óra (piaci univerzum frissítése)
 CLEANUP_HOURS_TICKERS = 120         # 5 nap ticker történet
 CLEANUP_HOURS_CANDLES = 48          # 48 óra (576 db 5m gyertya)
 
 BACKFILL_LIMIT        = 300
 INCREMENTAL_LIMIT     = 3
-OHLCV_CONCURRENCY     = 12          # Bybit limit (600 req/5s) alatti párhuzamosítás
+OHLCV_CONCURRENCY     = 5          # Bybit limit (600 req/5s) alatti párhuzamosítás
 
 T_TICKER              = "bybit_tickers"
 T_CANDLE              = "bronze.bybit_candles"
