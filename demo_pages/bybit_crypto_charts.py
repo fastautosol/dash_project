@@ -19,6 +19,7 @@ duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
 duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
 
+
 def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
         if params is not None:
@@ -26,23 +27,26 @@ def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
         return local_conn.sql(sql).pl()
 
 
-MAX_CANDLES = 300
+MAX_CANDLES = 150
 
 CARD_STYLE = {
     "backgroundColor": "#111317",
     "borderRadius": "10px",
     "padding": "10px",
     "height": "100%",
-    "border": "1px solid #23272f"}
+    "border": "1px solid #23272f",
+}
 
 SORT_OPTIONS = [
-    {"label": "1h Változás (%)", "value": "r1h"},
-    {"label": "15m Változás (%)", "value": "r15"},
-    {"label": "24h Változás (%)", "value": "r24h"},
-    {"label": "OI Változás 1h (%)", "value": "oi_chg_1h"},
-    {"label": "Volatilitás (20p)", "value": "vol_20"},
-    {"label": "RSI (14)", "value": "rsi14"},
-    {"label": "24h Forgalom (USDT)", "value": "turnover24h"}]
+    {"label": "24h Forgalom (USDT)", "value": "turnover24h:desc"},
+    {"label": "15m Long (%)", "value": "r15:desc"},
+    {"label": "15m Short (%)", "value": "r15:asc"},
+    {"label": "1h Long (%)", "value": "r1h:desc"},
+    {"label": "1h Short (%)", "value": "r1h:asc"},
+    {"label": "24h Long (%)", "value": "r24h:desc"},
+    {"label": "24h Short (%)", "value": "r24h:asc"},
+    {"label": "OI Változás 1h (%)", "value": "oi_chg_1h:desc"},
+]
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
@@ -50,7 +54,8 @@ INDICATOR_OPTIONS = [
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"},
-    {"label": " Open Interest", "value": "oi"}]
+    {"label": " Open Interest", "value": "oi"},
+]
 
 
 # =========================================================
@@ -72,7 +77,11 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
             pl.col("low").cast(pl.Float64),
             pl.col("close").cast(pl.Float64),
             pl.col("volume").cast(pl.Float64),
-        ]).sort("time").unique(subset=["time"], keep="last", maintain_order=True).tail(MAX_CANDLES))
+        ])
+        .sort("time")
+        .unique(subset=["time"], keep="last", maintain_order=True)
+        .tail(MAX_CANDLES)
+    )
 
     if df_oi_pl is not None and df_oi_pl.height > 0:
         oi_ts = pl.col("timestamp")
@@ -108,9 +117,16 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
         ])
     )
 
-    candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
+    candles = (
+        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
+        .select(["time", "open", "high", "low", "close"])
+        .to_dicts()
+    )
 
-    ind_cols = ["time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap", "oi"]
+    ind_cols = [
+        "time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower",
+        "dc_upper", "dc_middle", "dc_lower", "vwap", "oi",
+    ]
     indicators = processed.select(ind_cols).to_dicts()
 
     return {"candles": candles, "indicators": indicators}
@@ -152,10 +168,8 @@ def build_chart_card(row: dict) -> dbc.Col:
     safe_id = sym.replace("/", "-")
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
+    r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
     oi_txt, oi_cls = _fmt_pct(row.get("oi_chg_1h"))
-    rsi_val = row.get("rsi14")
-    rsi_txt = f"{rsi_val:.0f}" if rsi_val is not None else "—"
-    rsi_cls = "text-danger" if (rsi_val and rsi_val >= 70) else ("text-info" if (rsi_val and rsi_val <= 30) else "text-light")
 
     lev = row.get("max_leverage")
     badge_txt = "SPOT" if row.get("market_type") == "spot" else f"{int(lev)}x" if lev else "PERP"
@@ -207,7 +221,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     [
                         html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
                         html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
-                        html.Span([html.Span("RSI: ", className="text-secondary"), html.Span(rsi_txt, className=rsi_cls)]),
+                        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
                         html.Span([html.Span("OI: ", className="text-secondary"), html.Span(oi_txt, className=oi_cls)]),
                         html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
                     ],
@@ -229,7 +243,7 @@ def build_chart_card(row: dict) -> dbc.Col:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/", name="Bybit Crypto Charts", order=0, assets_folder="demo_assets")
+dash.register_page(__name__, path="/", name="Bybit Crypto Charts", order=0, assets_folder="app_assets")
 
 layout = dbc.Container(
     [
@@ -239,7 +253,6 @@ layout = dbc.Container(
         dcc.Store(id="lwc-store"),
         dcc.Store(id="modal-symbol-store", data=None),
 
-        # Főcím + Crypto összegző badge-ek
         html.Div(
             [
                 html.H3("Bybit Crypto Screener", className="text-light fw-bold mb-0 me-3"),
@@ -248,7 +261,6 @@ layout = dbc.Container(
             className="d-flex align-items-center flex-wrap gap-2 mb-3",
         ),
 
-        # Indikátorok balra, Rendezés + Chart szám jobbra egy szinten
         dbc.Row(
             [
                 dbc.Col(
@@ -270,8 +282,9 @@ layout = dbc.Container(
                     dcc.Dropdown(
                         id="sort-by-dropdown",
                         options=SORT_OPTIONS,
-                        value="turnover24h",
+                        value="turnover24h:desc",
                         clearable=False,
+                        searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
                     xs=7,
@@ -284,6 +297,7 @@ layout = dbc.Container(
                         options=[{"label": f"{n} chart", "value": n} for n in [6, 9, 12, 18, 24]],
                         value=12,
                         clearable=False,
+                        searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
                     xs=5,
@@ -347,7 +361,7 @@ layout = dbc.Container(
     Input("modal-symbol-store", "data"),
     prevent_initial_call=False,
 )
-def load_screener_and_charts(_, n_intervals, sort_col, card_limit, modal_symbol):
+def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol):
     crypto_df = _query_pl("""
         SELECT DISTINCT ON (symbol)
             symbol, timestamp, asset_type, market_type, max_leverage,
@@ -372,7 +386,13 @@ def load_screener_and_charts(_, n_intervals, sort_col, card_limit, modal_symbol)
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
-    filtered_pl = crypto_df.sort(sort_col, descending=True, nulls_last=True).head(int(card_limit or 12))
+    if sort_val and ":" in sort_val:
+        sort_col, direction = sort_val.split(":", 1)
+        is_desc = direction == "desc"
+    else:
+        sort_col, is_desc = (sort_val or "turnover24h"), True
+
+    filtered_pl = crypto_df.sort(sort_col, descending=is_desc, nulls_last=True).head(int(card_limit or 12))
 
     display_rows = filtered_pl.to_dicts()
     target_symbols = [r["symbol"] for r in display_rows]
@@ -428,8 +448,8 @@ def load_screener_and_charts(_, n_intervals, sort_col, card_limit, modal_symbol)
     Input({"type": "expand-btn", "symbol": ALL}, "n_clicks"),
     Input("focus-modal", "is_open"),
     State("modal-symbol-store", "data"),
-    prevent_initial_call=True)
-
+    prevent_initial_call=True,
+)
 def handle_focus_modal(_, is_open, current_modal_sym):
     triggered = ctx.triggered_id
 
@@ -445,7 +465,15 @@ def handle_focus_modal(_, is_open, current_modal_sym):
         return no_update, no_update, no_update, no_update
 
     sym = triggered.get("symbol")
-    row_df = _query_pl("SELECT * FROM pg.silver.bybit_indicators WHERE symbol = ? ORDER BY timestamp DESC LIMIT 1", [sym])
+    row_df = _query_pl(
+        """
+        SELECT * FROM pg.silver.bybit_indicators
+        WHERE symbol = ?
+        ORDER BY timestamp DESC
+        LIMIT 1
+        """,
+        [sym],
+    )
 
     if row_df.height == 0:
         return True, sym, f"{sym} — Részletes nézet", [html.Span("Nincs elérhető metrika.")]
