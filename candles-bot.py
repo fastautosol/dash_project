@@ -20,8 +20,8 @@ CRYPTO_SYMBOLS = [
     "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT", "SUI/USDT", "HYPE/USDT", "ARB/USDT", "ETC/USDT", "COMP/USDT",
     "AVAX/USDT", "AXS/USDT", "LINK/USDT", "BCH/USDT", "TIA/USDT", "ZEN/USDT", "NEAR/USDT", "AAVE/USDT", "LTC/USDT", "ICP/USDT"]
 
-POLL_INTERVAL = 150       # Seconds between DB upserts
-TICKER_INTERVAL = 300     # Seconds between ticker cache refreshes (funding/OI/turnover)
+POLL_INTERVAL = 90      # Seconds between DB upserts
+TICKER_INTERVAL = 180     # Seconds between ticker cache refreshes (funding/OI/turnover)
 CLEANUP_HOURS = 60        # Hours of data to retain
 
 
@@ -49,7 +49,7 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.bybit, symbol: str) -> None:
     ws_symbol = to_linear(symbol)
     while True:
         try:
-            ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe="5m", limit=2)
+            ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe="3m", limit=2)
             if ohlcv:
                 sym_bars = state.ohlcv.setdefault(symbol, {})
                 for bar in ohlcv[-2:]:
