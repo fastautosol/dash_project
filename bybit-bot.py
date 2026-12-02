@@ -26,7 +26,7 @@ PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
 TIMEFRAME          = "5m"
-MIN_LEVERAGE       = 25.0
+MIN_LEVERAGE       = 20.0
 MIN_TURNOVER       = 1_000_000   # USDT / 24h (linear párokra)
 
 POLL_INTERVAL      = 75          # Másodperc a DB mentések között
