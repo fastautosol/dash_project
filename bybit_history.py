@@ -4,7 +4,6 @@ import logging
 import math
 import os
 from datetime import UTC, datetime
-
 import ccxt.async_support as ccxt
 import dlt
 
@@ -47,47 +46,24 @@ def _classify_asset_type(info: dict) -> str:
 
 
 def _get_pipeline():
-    return dlt.pipeline(
-        pipeline_name="crypto_candles_bybit_hist",
-        destination=dlt.destinations.postgres(credentials=DB_URL),
-        dataset_name=DATASET_NAME,
-    )
-
+    return dlt.pipeline(pipeline_name="crypto_candles_bybit_hist", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
 
 def _get_backfilled_symbols(pipeline) -> set[str]:
     try:
         with pipeline.sql_client() as client:
             tname = client.make_qualified_table_name(TABLE_NAME)
-            rows = client.execute_sql(
-                f"""
-                SELECT symbol
-                FROM {tname}
-                WHERE timestamp >= NOW() - INTERVAL '26 hours'
-                GROUP BY symbol
-                HAVING COUNT(*) >= %s
-                """,
-                (MIN_VALID_BACKFILL,),
-            )
+            rows = client.execute_sql(f"SELECT symbol FROM {tname} WHERE timestamp >= NOW() - INTERVAL '26 hours' GROUP BY symbol HAVING COUNT(*) >= %s",
+                (MIN_VALID_BACKFILL,))
             return {r[0] for r in rows}
     except Exception:
         return set()
 
 
 async def _discover_active_markets(ex: ccxt.bybit) -> list[dict]:
-    markets, tickers = await asyncio.gather(
-        ex.load_markets(reload=True),
-        ex.fetch_tickers(params={"category": "linear"}),
-    )
+    markets, tickers = await asyncio.gather(ex.load_markets(reload=True), ex.fetch_tickers(params={"category": "linear"}))
     active: list[dict] = []
     for ccxt_sym, m in markets.items():
-        if (
-            not m
-            or not m.get("swap")
-            or not m.get("linear")
-            or m.get("quote") != "USDT"
-            or m.get("settle") != "USDT"
-            or m.get("active") is False
-        ):
+        if (not m or not m.get("swap") or not m.get("linear") or m.get("quote") != "USDT" or m.get("settle") != "USDT" or m.get("active") is False):
             continue
 
         info = m.get("info") or {}
@@ -101,13 +77,7 @@ async def _discover_active_markets(ex: ccxt.bybit) -> list[dict]:
             continue
 
         norm_sym = f"{m['base']}/{m['quote']}"
-        active.append({
-            "symbol": norm_sym,
-            "ccxt_symbol": ccxt_sym,
-            "asset_type": _classify_asset_type(info),
-            "market_type": "linear",
-            "max_leverage": lev,
-        })
+        active.append({"symbol": norm_sym, "ccxt_symbol": ccxt_sym, "asset_type": _classify_asset_type(info), "market_type": "linear", "max_leverage": lev})
     return active
 
 
@@ -164,12 +134,7 @@ async def _async_backfill(markets: list[dict] | None = None) -> int:
                 })
 
         if records:
-            pipeline.run(
-                records,
-                table_name=TABLE_NAME,
-                write_disposition="merge",
-                primary_key=["symbol", "timestamp"],
-            )
+            pipeline.run(records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
             log.info("[BACKFILL] %d historikus gyertya mentve (%d pár)", len(records), len(missing))
 
         return len(records)
