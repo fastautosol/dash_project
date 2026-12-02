@@ -1,5 +1,4 @@
-# 2026.12.01 — Lightweight Charts v5
-# 2026.12.02 — Lightweight Charts v5 (OI mentesített)
+# 2026.12.02 — Lightweight Charts v5
 import os
 import polars as pl
 import duckdb
@@ -35,8 +34,7 @@ CARD_STYLE = {
     "borderRadius": "10px",
     "padding": "10px",
     "height": "100%",
-    "border": "1px solid #23272f",
-}
+    "border": "1px solid #23272f"}
 
 SORT_OPTIONS = [
     {"label": "24h Forgalom (USDT)", "value": "turnover24h:desc"},
@@ -45,16 +43,14 @@ SORT_OPTIONS = [
     {"label": "1h Long (%)", "value": "r1h:desc"},
     {"label": "1h Short (%)", "value": "r1h:asc"},
     {"label": "24h Long (%)", "value": "r24h:desc"},
-    {"label": "24h Short (%)", "value": "r24h:asc"},
-]
+    {"label": "24h Short (%)", "value": "r24h:asc"}]
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
     {"label": " SMA50", "value": "sma50"},
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
-    {"label": " VWAP", "value": "vwap"},
-]
+    {"label": " VWAP", "value": "vwap"}]
 
 
 # =========================================================
@@ -157,22 +153,9 @@ def build_chart_card(row: dict) -> dbc.Col:
                         html.Div(
                             [
                             html.Span(_fmt_price(row.get("close")), className="text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
-                                html.Button(
-                                    "⤢",
-                                    id={"type": "expand-btn", "symbol": sym},
-                                    n_clicks=0,
-                                    title="Nagyítás",
-                                    style={
-                                        "background": "none",
-                                        "border": "none",
-                                        "color": "#adb5bd",
-                                        "fontSize": "0.95rem",
-                                        "padding": "0 2px",
-                                        "cursor": "pointer",
-                                    },
-                                ),
-                            ],
-                            className="d-flex align-items-center",
+                            html.Button("⤢", id={"type": "expand-btn", "symbol": sym}, n_clicks=0, title="Nagyítás",
+                                style={ "background":"none", "border":"none", "color":"#adb5bd", "fontSize":"0.95rem", "padding":"0 2px", "cursor":"pointer"}),
+                            ], className="d-flex align-items-center",
                         ),
                     ],
                     className="d-flex justify-content-between align-items-center mb-1",
@@ -183,9 +166,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                         html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
                         html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
                         html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
-                    ],
-                    className="d-flex justify-content-between mb-2",
-                    style={"fontSize": "0.72rem", "fontFamily": "monospace"},
+                    ], className="d-flex justify-content-between mb-2", style={"fontSize": "0.72rem", "fontFamily": "monospace"},
                 ),
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
             ],
@@ -217,50 +198,16 @@ layout = dbc.Container(
 
         dbc.Row(
             [
+            dbc.Col(
+                dbc.Checklist(id="indicator-selector", options=INDICATOR_OPTIONS, value=["ema50", "vwap"], inline=True, switch=True, className="text-light",
+                style={"fontSize": "0.85rem"}, input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"}), xs=12, lg=7, className="mb-2 mb-lg-0"),
                 dbc.Col(
-                    dbc.Checklist(
-                        id="indicator-selector",
-                        options=INDICATOR_OPTIONS,
-                        value=["ema50", "vwap"],
-                        inline=True,
-                        switch=True,
-                        className="text-light",
-                        style={"fontSize": "0.85rem"},
-                        input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
-                    ),
-                    xs=12,
-                    lg=7,
-                    className="mb-2 mb-lg-0",
-                ),
+                    dcc.Dropdown(id="sort-by-dropdown", options=SORT_OPTIONS, value="turnover24h:desc", clearable=False, searchable=False,
+                        style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"}), xs=7, sm=5, lg=3),
                 dbc.Col(
-                    dcc.Dropdown(
-                        id="sort-by-dropdown",
-                        options=SORT_OPTIONS,
-                        value="turnover24h:desc",
-                        clearable=False,
-                        searchable=False,
-                        style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
-                    ),
-                    xs=7,
-                    sm=5,
-                    lg=3,
-                ),
-                dbc.Col(
-                    dcc.Dropdown(
-                        id="card-limit-dropdown",
-                        options=[{"label": f"{n} chart", "value": n} for n in [6, 9, 12, 18, 24]],
-                        value=12,
-                        clearable=False,
-                        searchable=False,
-                        style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
-                    ),
-                    xs=5,
-                    sm=3,
-                    lg=2,
-                ),
-            ],
-            className="align-items-center g-2",
-            style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
+                    dcc.Dropdown(id="card-limit-dropdown", options=[{"label": f"{n} chart", "value": n} for n in [6, 9, 12, 18, 24]], value=12, clearable=False,
+                        searchable=False, style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"}), xs=5, sm=3, lg=2),
+            ], className="align-items-center g-2", style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
         ),
 
         dbc.Row(id="charts-grid-container", className="g-3 mb-4"),
