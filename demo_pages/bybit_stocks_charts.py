@@ -6,7 +6,7 @@ import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
 
-from bybit_func import send_ioc_limit_order
+from demo_pages.bybit_func import send_ioc_limit_order
 
 # =========================================================
 # 1. DB CONNECTION (DUCKDB -> POSTGRES)
