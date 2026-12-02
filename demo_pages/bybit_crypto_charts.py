@@ -106,7 +106,7 @@ def _fmt_pct(val) -> tuple[str, str]:
         return "—", "text-secondary"
     sign = "+" if val > 0 else ""
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
-    return f"{sign}{val:.2f}%", color
+    return f"{sign}{val:.1f}%", color
 
 
 def _fmt_price(val) -> str:
@@ -200,7 +200,7 @@ layout = dbc.Container(
             [
             dbc.Col(
                 dbc.Checklist(id="indicator-selector", options=INDICATOR_OPTIONS, value=["ema50", "vwap"], inline=True, switch=True, className="text-light",
-                style={"fontSize": "0.85rem"}, input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"}), xs=12, lg=7, className="mb-2 mb-lg-0"),
+                    style={"fontSize": "0.85rem"}, input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"}), xs=12, lg=7, className="mb-2 mb-lg-0"),
                 dbc.Col(
                     dcc.Dropdown(id="sort-by-dropdown", options=SORT_OPTIONS, value="turnover24h:desc", clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"}), xs=7, sm=5, lg=3),
