@@ -106,23 +106,42 @@ def send_ioc_limit_order(
             params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price},
         )
 
-        order_id = order.get("id")
+        order_id = str(order.get("id") or "")
         filled = float(order.get("filled") or 0.0)
         avg_px = float(order.get("average") or 0.0)
 
-        # A Bybit V5 create_order aszinkron: lekérjük a tényleges IOC teljesülést
+        # Az IOC megbízás azonnal a lezárt megbízások (/v5/order/history) közé kerül
         if filled <= 0 and order_id:
             for _ in range(4):
-                time.sleep(1.5)
+                time.sleep(0.25)
                 try:
-                    fetched = ex.fetch_order(order_id, ccxt_sym)
-                    filled = float(fetched.get("filled") or 0.0)
-                    avg_px = float(fetched.get("average") or avg_px or 0.0)
-                    st = str(fetched.get("status") or "").lower()
-                    if filled > 0 or st in {"closed", "canceled", "cancelled", "expired", "rejected"}:
-                        break
-                except Exception as fetch_err:
-                    log.debug("[FETCH ORDER RETRY] %s (%s): %s", symbol, order_id, fetch_err)
+                    closed_orders = ex.fetch_closed_orders(ccxt_sym, limit=10)
+                    matched = next((o for o in closed_orders if str(o.get("id") or "") == order_id), None)
+                    if matched:
+                        info = matched.get("info") or {}
+                        filled = float(matched.get("filled") or info.get("cumExecQty") or 0.0)
+                        avg_px = float(matched.get("average") or info.get("avgPrice") or avg_px or 0.0)
+                        st = str(matched.get("status") or "").lower()
+                        if filled > 0 or st in {"closed", "canceled", "cancelled", "expired", "rejected"}:
+                            break
+                except Exception as hist_err:
+                    log.warning("[FETCH CLOSED ORDERS WARN] %s (%s): %s", symbol, order_id, hist_err)
+
+        # Tartalék ellenőrzés a trade execution listából (/v5/execution/list)
+        if filled <= 0 and order_id:
+            try:
+                trades = ex.fetch_my_trades(ccxt_sym, limit=10)
+                matching_trades = [
+                    t for t in trades
+                    if str(t.get("order") or (t.get("info") or {}).get("orderId") or "") == order_id
+                ]
+                if matching_trades:
+                    filled = sum(float(t.get("amount") or 0.0) for t in matching_trades)
+                    notional_sum = sum(float(t.get("amount") or 0.0) * float(t.get("price") or 0.0) for t in matching_trades)
+                    if filled > 0 and notional_sum > 0:
+                        avg_px = notional_sum / filled
+            except Exception as trade_err:
+                log.warning("[FETCH TRADES WARN] %s (%s): %s", symbol, order_id, trade_err)
 
         if filled <= 0:
             return {
@@ -157,100 +176,6 @@ def send_ioc_limit_order(
     except Exception as e:
         log.exception("[ORDER ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
-
-
-def send_ioc_limit_order000(
-    symbol: str,
-    side: str,
-    qty: float,
-    leverage: int = 50,
-    sl_pct: float = 0.01,
-    tp_pct: float = 0.01,
-    max_slippage: float = 0.0005,
-    margin_mode: str = "cross",
-) -> dict:
-    side_clean = side.lower().strip()
-    if side_clean not in {"buy", "sell"}:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Érvénytelen irány: {side}"}
-
-    if qty is None or float(qty) <= 0:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "A pozícióméretnek 0-nál nagyobbnak kell lennie."}
-
-    try:
-        ex = get_bybit_linear()
-        ccxt_sym = to_linear_symbol(symbol)
-
-        if ccxt_sym not in ex.markets:
-            ex = get_bybit_linear(reload_markets=True)
-            if ccxt_sym not in ex.markets:
-                return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"Nem kereskedhető linear pár: {ccxt_sym}"}
-
-        set_symbol_leverage(ex, ccxt_sym, int(leverage), margin_mode=margin_mode)
-
-        ob = ex.fetch_order_book(ccxt_sym, limit=1)
-        best_bid = float(ob["bids"][0][0])
-        best_ask = float(ob["asks"][0][0])
-
-        if side_clean == "buy":
-            ref_price = best_ask
-            raw_limit = best_ask * (1.0 + max_slippage)
-            raw_tp    = ref_price * (1.0 + tp_pct)
-            raw_sl    = ref_price * (1.0 - sl_pct)
-        else:
-            ref_price = best_bid
-            raw_limit = best_bid * (1.0 - max_slippage)
-            raw_tp    = ref_price * (1.0 - tp_pct)
-            raw_sl    = ref_price * (1.0 + sl_pct)
-
-        norm_qty    = float(ex.amount_to_precision(ccxt_sym, float(qty)))
-        limit_price = float(ex.price_to_precision(ccxt_sym, raw_limit))
-        tp_price    = float(ex.price_to_precision(ccxt_sym, raw_tp))
-        sl_price    = float(ex.price_to_precision(ccxt_sym, raw_sl))
-
-        order = ex.create_order(
-            symbol=ccxt_sym,
-            type="limit",
-            side=side_clean,
-            amount=norm_qty,
-            price=limit_price,
-            params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price},
-        )
-
-        filled = float(order.get("filled") or 0.0)
-        if filled <= 0:
-            return {
-                "ok": False,
-                "status": "slippage",
-                "symbol": symbol,
-                "side": side_clean,
-                "leverage": int(leverage),
-                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt).",
-            }
-
-        entry_px = float(order.get("average") or ref_price)
-        direction_lbl = "LONG" if side_clean == "buy" else "SHORT"
-        msg = f"{symbol} {direction_lbl} {filled} @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
-        log.info("[ORDER OK] %s", msg)
-
-        return {
-            "ok": True,
-            "status": "filled",
-            "symbol": symbol,
-            "ccxt_symbol": ccxt_sym,
-            "side": side_clean,
-            "leverage": int(leverage),
-            "filled": filled,
-            "entry_price": entry_px,
-            "tp_price": tp_price,
-            "sl_price": sl_price,
-            "order_id": order.get("id"),
-            "message": msg,
-        }
-
-    except Exception as e:
-        log.exception("[ORDER ERROR] %s", symbol)
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
-
 
 def close_linear_position(symbol: str) -> dict:
     """Az adott szimbólum teljes nyitott linear pozícióját zárja piaci (Market + reduceOnly) megbízással."""
