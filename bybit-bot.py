@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import ccxt.pro as ccxtpro
 import dlt
 
-from bybit_candles_hist import run_bybit_candles_backfill
+from bybit_history import run_bybit_candles_backfill
 from bybit_silver import run_bybit_silver_transformation
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
