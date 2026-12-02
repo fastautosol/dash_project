@@ -34,7 +34,7 @@ sql_engine = create_engine(
     pool_recycle=1800,
     connect_args={"connect_timeout": 5, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 5})
 
-dash.register_page(__name__, icon="fa-solid fa-film", name="TMDB Charts", order=5)
+dash.register_page(__name__, icon="fa-solid fa-film", name="TMDB Charts", order=7)
 
 # -------------------------------------------------
 # STYLE & LAYOUT
