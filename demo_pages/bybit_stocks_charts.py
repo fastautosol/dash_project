@@ -755,7 +755,7 @@ def render_execution_log_table(trade_log):
             ),
             html.Tbody(rows),
         ],
-        dark=True,
+        color="dark"
         hover=True,
         responsive=True,
         size="sm",
@@ -865,7 +865,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
             ),
             html.Tbody(pos_rows),
         ],
-        dark=True,
+        color="dark"
         hover=True,
         responsive=True,
         size="sm",
