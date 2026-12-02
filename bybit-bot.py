@@ -29,7 +29,7 @@ TIMEFRAME          = "5m"
 MIN_LEVERAGE       = 25.0
 MIN_TURNOVER       = 1_000_000   # USDT / 24h (linear párokra)
 
-POLL_INTERVAL      = 90          # Másodperc a DB mentések között
+POLL_INTERVAL      = 75          # Másodperc a DB mentések között
 TICKER_INTERVAL    = 300         # Másodperc a ticker + aktív lista frissítése között
 MARKET_REFRESH_SEC = 3600        # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
 CLEANUP_HOURS      = 48          # Megőrzött adatok hossza (óra)
