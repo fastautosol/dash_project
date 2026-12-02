@@ -10,7 +10,7 @@ import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
 
-from demo_pages.bybit_func import send_ioc_limit_order, fetch_live_trading_state
+from demo_pages.bybit_func import send_ioc_limit_order, close_linear_position, fetch_live_trading_state
 
 # =========================================================
 # 1. DB CONNECTION (DUCKDB -> POSTGRES)
@@ -691,6 +691,52 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade
 
 
 @callback(
+    Output("xs-toast-container", "children", allow_duplicate=True),
+    Output("xs-trade-log-store", "data", allow_duplicate=True),
+    Output("xs-active-levels-store", "data", allow_duplicate=True),
+    Input({"type": "xs-close-pos-btn", "symbol": ALL}, "n_clicks"),
+    State("xs-trade-log-store", "data"),
+    State("xs-active-levels-store", "data"),
+    prevent_initial_call=True,
+)
+def handle_close_position_click(_, trade_log, active_levels):
+    if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
+        return no_update, no_update, no_update
+
+    clicks = ctx.triggered[0].get("value")
+    if not clicks or clicks <= 0:
+        return no_update, no_update, no_update
+
+    if ctx.triggered_id.get("type") != "xs-close-pos-btn":
+        return no_update, no_update, no_update
+
+    symbol = ctx.triggered_id.get("symbol")
+    if not symbol:
+        return no_update, no_update, no_update
+
+    res = close_linear_position(symbol=symbol)
+
+    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
+    log_entry = {
+        "uid": int(time.time() * 1000),
+        "time": now_str,
+        "symbol": symbol,
+        "side": "CLOSE",
+        "status": res.get("status", "error"),
+        "message": res.get("message", f"{symbol}: Ismeretlen zárási hiba."),
+    }
+
+    updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
+    toast = _build_trade_toast(log_entry)
+
+    levels = dict(active_levels or {})
+    levels.pop(symbol, None)
+    levels["_last_close_ts"] = log_entry["uid"]
+
+    return toast, updated_log, levels
+
+
+@callback(
     Output("xs-trade-log-store", "data", allow_duplicate=True),
     Input("xs-clear-log-btn", "n_clicks"),
     prevent_initial_call=True,
@@ -729,7 +775,14 @@ def render_execution_log_table(trade_log):
             msg_style = {"color": "#ea868f"}
 
         side_txt = item.get("side", "—")
-        side_cls = "text-success fw-bold" if side_txt == "LONG" else ("text-danger fw-bold" if side_txt == "SHORT" else "text-secondary")
+        if side_txt == "LONG":
+            side_cls = "text-success fw-bold"
+        elif side_txt == "SHORT":
+            side_cls = "text-danger fw-bold"
+        elif side_txt == "CLOSE":
+            side_cls = "text-warning fw-bold"
+        else:
+            side_cls = "text-secondary"
 
         rows.append(
             html.Tr([
@@ -832,18 +885,34 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
 
         pos_rows.append(
-            html.Tr([
-                html.Td(p["symbol"], className="text-light fw-bold"),
-                html.Td(side_badge),
-                html.Td(f"{p['contracts']:g}", className="text-light"),
-                html.Td(lev_txt, className="text-info"),
-                html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
-                html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
-                html.Td(_fmt_price(p.get("tp_price")), className="text-success"),
-                html.Td(_fmt_price(p.get("sl_price")), className="text-danger"),
-                html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
-                html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
-            ])
+            html.Tr(
+                [
+                    html.Td(p["symbol"], className="text-light fw-bold"),
+                    html.Td(side_badge),
+                    html.Td(f"{p['contracts']:g}", className="text-light"),
+                    html.Td(lev_txt, className="text-info"),
+                    html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
+                    html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
+                    html.Td(_fmt_price(p.get("tp_price")), className="text-success"),
+                    html.Td(_fmt_price(p.get("sl_price")), className="text-danger"),
+                    html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                    html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(
+                        dbc.Button(
+                            "Close",
+                            id={"type": "xs-close-pos-btn", "symbol": p["symbol"]},
+                            color="danger",
+                            outline=True,
+                            size="sm",
+                            n_clicks=0,
+                            className="fw-bold",
+                            style={"fontSize": "0.72rem", "padding": "1px 8px"},
+                        ),
+                        className="text-end",
+                    ),
+                ],
+                className="align-middle",
+            )
         )
 
     pos_table = dbc.Table(
@@ -860,6 +929,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Stop Loss"),
                     html.Th("Kitettség"),
                     html.Th("uPnL"),
+                    html.Th("Művelet", className="text-end"),
                 ]),
                 className="text-secondary",
             ),
