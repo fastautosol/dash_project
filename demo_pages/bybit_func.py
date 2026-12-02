@@ -1,4 +1,4 @@
-# 2026.12.02 18.00 — Bybit V5 Linear modul (ccxt + Live State)
+# 2026.12.02 18.00 — Bybit V5 Linear modul (ccxt + Live State + Close Position)
 import logging
 import os
 import ccxt
@@ -142,6 +142,79 @@ def send_ioc_limit_order(
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
 
 
+def close_linear_position(symbol: str) -> dict:
+    """Az adott szimbólum teljes nyitott linear pozícióját zárja piaci (Market + reduceOnly) megbízással."""
+    try:
+        ex = get_bybit_linear()
+        ccxt_sym = to_linear_symbol(symbol)
+
+        if ccxt_sym not in ex.markets:
+            ex = get_bybit_linear(reload_markets=True)
+            if ccxt_sym not in ex.markets:
+                return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"Ismeretlen pár: {ccxt_sym}"}
+
+        raw_positions = ex.fetch_positions(symbols=[ccxt_sym], params={"category": "linear"})
+        closed_legs = []
+
+        for p in raw_positions:
+            info = p.get("info") or {}
+            contracts = abs(float(p.get("contracts") or info.get("size") or 0.0))
+            if contracts <= 0:
+                continue
+
+            raw_side = str(p.get("side") or info.get("side") or "").lower()
+            is_long = raw_side in {"buy", "long"}
+            close_side = "sell" if is_long else "buy"
+            pos_lbl = "LONG" if is_long else "SHORT"
+
+            norm_qty = float(ex.amount_to_precision(ccxt_sym, contracts))
+            order_params = {"reduceOnly": True}
+            pos_idx = info.get("positionIdx")
+            if pos_idx not in (None, "", 0, "0"):
+                order_params["positionIdx"] = int(pos_idx)
+
+            order = ex.create_order(
+                symbol=ccxt_sym,
+                type="market",
+                side=close_side,
+                amount=norm_qty,
+                params=order_params,
+            )
+
+            avg_px = order.get("average") or order.get("price") or p.get("markPrice") or info.get("markPrice")
+            px_txt = f" @ {avg_px}" if avg_px else ""
+            closed_legs.append(f"{pos_lbl} {norm_qty:g}{px_txt}")
+
+        if not closed_legs:
+            return {
+                "ok": False,
+                "status": "error",
+                "symbol": symbol,
+                "side": "CLOSE",
+                "message": f"{symbol}: Nincs nyitott pozíció a lezáráshoz.",
+            }
+
+        msg = f"{symbol} pozíció lezárva ({', '.join(closed_legs)})"
+        log.info("[CLOSE OK] %s", msg)
+        return {
+            "ok": True,
+            "status": "filled",
+            "symbol": symbol,
+            "side": "CLOSE",
+            "message": msg,
+        }
+
+    except Exception as e:
+        log.exception("[CLOSE ERROR] %s", symbol)
+        return {
+            "ok": False,
+            "status": "error",
+            "symbol": symbol,
+            "side": "CLOSE",
+            "message": f"{symbol} zárási hiba: {e}",
+        }
+
+
 def fetch_live_trading_state() -> dict:
     """Lekéri a Bybit USDT egyenleget és az aktív linear pozíciókat."""
     try:
@@ -153,7 +226,6 @@ def fetch_live_trading_state() -> dict:
         total_usdt = float(usdt.get("total") or 0.0)
         used_usdt = float(usdt.get("used") or 0.0)
 
-        # Unified Trading Account mezők kinyerése, ha elérhető
         acc_list = bal.get("info", {}).get("result", {}).get("list") or []
         if acc_list:
             acc = acc_list[0]
