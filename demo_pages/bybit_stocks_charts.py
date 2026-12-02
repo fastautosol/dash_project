@@ -1,12 +1,16 @@
-# 2026.12.02 18.00  — Lightweight Charts v5 (xStocks / TradFi >= 20x + Live IOC Execution)
+# 2026.12.02 18.00  — Lightweight Charts v5 (xStocks / TradFi)
 import os
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import polars as pl
 import duckdb
 import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
 
-from demo_pages.bybit_func import send_ioc_limit_order
+from demo_pages.bybit_func import send_ioc_limit_order, fetch_live_trading_state
 
 # =========================================================
 # 1. DB CONNECTION (DUCKDB -> POSTGRES)
@@ -32,6 +36,8 @@ def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
 MAX_CANDLES        = 150
 MIN_STOCK_LEVERAGE = 20
 MAX_STOCKS         = 30
+MAX_LOG_ENTRIES    = 25
+TZ_BUDAPEST        = ZoneInfo("Europe/Budapest")
 
 IMPORTANT_STOCK_BASES = {
     "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "META", "GOOGL",
@@ -45,6 +51,13 @@ CARD_STYLE = {
     "borderRadius": "10px",
     "padding": "10px",
     "height": "100%",
+    "border": "1px solid #23272f",
+}
+
+PANEL_STYLE = {
+    "backgroundColor": "#111317",
+    "borderRadius": "10px",
+    "padding": "14px",
     "border": "1px solid #23272f",
 }
 
@@ -148,7 +161,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
 
 
 # =========================================================
-# 3. KÁRTYA ÉPÍTŐ SEGÉDFÜGGVÉNYEK
+# 3. KÁRTYA ÉS TÁBLÁZAT ÉPÍTŐ SEGÉDFÜGGVÉNYEK
 # =========================================================
 def _fmt_pct(val) -> tuple[str, str]:
     if val is None:
@@ -176,6 +189,13 @@ def _fmt_vol(val) -> str:
     if val >= 1_000_000:
         return f"${val / 1_000_000:.1f}M"
     return f"${val / 1_000:.0f}K"
+
+
+def _fmt_usdt(val: float, signed: bool = False) -> str:
+    if signed:
+        sign = "+" if val > 0 else ""
+        return f"{sign}{val:,.2f} USDT"
+    return f"{val:,.2f} USDT"
 
 
 def build_chart_card(row: dict) -> dbc.Col:
@@ -243,7 +263,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                     style={"fontSize": "0.72rem", "fontFamily": "monospace"},
                 ),
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
-                # Kereskedési vezérlősáv: Leverage (25-50x) + Pozícióméret + LONG / SHORT
                 html.Div(
                     [
                         dbc.Select(
@@ -296,6 +315,42 @@ def build_chart_card(row: dict) -> dbc.Col:
     )
 
 
+def _build_trade_toast(entry: dict) -> dbc.Toast:
+    status = entry.get("status", "error")
+    if status == "filled":
+        header_txt = "Megbízás teljesült"
+        icon = "success"
+        border_col = "#198754"
+        text_col = "#75b798"
+    elif status == "slippage":
+        header_txt = "Slippage határ túllépve"
+        icon = "warning"
+        border_col = "#fd7e14"
+        text_col = "#fd7e14"
+    else:
+        header_txt = "Megbízási hiba"
+        icon = "danger"
+        border_col = "#dc3545"
+        text_col = "#ea868f"
+
+    return dbc.Toast(
+        html.Div(entry.get("message", ""), style={"fontFamily": "monospace", "fontSize": "0.8rem", "color": text_col}),
+        id=f"xs-toast-{entry.get('uid', int(time.time() * 1000))}",
+        header=f"{header_txt} ({entry.get('time', '')})",
+        icon=icon,
+        duration=5000,
+        is_open=True,
+        dismissable=True,
+        style={
+            "backgroundColor": "#161920",
+            "color": "#f8f9fa",
+            "border": f"1px solid {border_col}",
+            "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)",
+            "pointerEvents": "auto",
+        },
+    )
+
+
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
@@ -309,6 +364,21 @@ layout = dbc.Container(
         dcc.Store(id="xs-lwc-store"),
         dcc.Store(id="xs-modal-symbol-store", data=None),
         dcc.Store(id="xs-active-levels-store", data={}),
+        dcc.Store(id="xs-trade-log-store", data=[]),
+
+        # Lebegő Toast konténer (jobb felső sarok — nem tolja el a chartokat)
+        html.Div(
+            id="xs-toast-container",
+            style={
+                "position": "fixed",
+                "top": "16px",
+                "right": "16px",
+                "zIndex": 9999,
+                "width": "400px",
+                "maxWidth": "92vw",
+                "pointerEvents": "none",
+            },
+        ),
 
         html.Div(
             [
@@ -317,8 +387,6 @@ layout = dbc.Container(
             ],
             className="d-flex align-items-center flex-wrap gap-2 mb-3",
         ),
-
-        html.Div(id="xs-trade-feedback"),
 
         dbc.Row(
             [
@@ -370,6 +438,58 @@ layout = dbc.Container(
 
         dbc.Row(id="xs-charts-grid-container", className="g-3 mb-4"),
 
+        # =========================================================
+        # TRADING INFO PANEL (3 ELKÜLÖNÜLŐ BLOKK A CHARTOK ALATT)
+        # =========================================================
+        html.Div(
+            [
+                html.H5("Trading Info & Pozíciókezelés", className="text-light fw-bold mb-3"),
+
+                # 1. BLOKK: Számla / Kockázat összegző
+                html.Div(id="xs-account-summary-panel", className="mb-3"),
+
+                # 2. BLOKK: Aktív pozíciók és TP/SL szintek
+                html.Div(
+                    [
+                        html.Div(
+                            [
+                                html.Span("Aktív Pozíciók & TP/SL Szintek", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                html.Span("Élő Bybit V5 Linear (30 mp frissítés)", className="text-secondary", style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
+                            ],
+                            className="d-flex justify-content-between align-items-center mb-2",
+                        ),
+                        html.Div(id="xs-positions-table-panel"),
+                    ],
+                    style=PANEL_STYLE,
+                    className="mb-3",
+                ),
+
+                # 3. BLOKK: Execution Log (Megbízás napló)
+                html.Div(
+                    [
+                        html.Div(
+                            [
+                                html.Span("Execution Log (Megbízás Napló)", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                dbc.Button(
+                                    "Napló ürítése",
+                                    id="xs-clear-log-btn",
+                                    color="secondary",
+                                    outline=True,
+                                    size="sm",
+                                    n_clicks=0,
+                                    style={"fontSize": "0.72rem", "padding": "2px 8px"},
+                                ),
+                            ],
+                            className="d-flex justify-content-between align-items-center mb-2",
+                        ),
+                        html.Div(id="xs-execution-log-panel"),
+                    ],
+                    style=PANEL_STYLE,
+                ),
+            ],
+            style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
+        ),
+
         dbc.Modal(
             [
                 dbc.ModalHeader(
@@ -401,7 +521,7 @@ layout = dbc.Container(
         "--bs-table-bg": "transparent",
         "--bs-table-accent-bg": "transparent",
         "minHeight": "100vh",
-        "paddingBottom": "20px",
+        "paddingBottom": "32px",
     },
 )
 
@@ -498,7 +618,8 @@ def load_xstocks_screener_and_charts(_, n_intervals, sort_val, card_limit, modal
 
 
 @callback(
-    Output("xs-trade-feedback", "children"),
+    Output("xs-toast-container", "children"),
+    Output("xs-trade-log-store", "data"),
     Output("xs-active-levels-store", "data"),
     Input({"type": "xs-long-btn", "symbol": ALL}, "n_clicks"),
     Input({"type": "xs-short-btn", "symbol": ALL}, "n_clicks"),
@@ -506,24 +627,25 @@ def load_xstocks_screener_and_charts(_, n_intervals, sort_val, card_limit, modal
     State({"type": "xs-lev-select", "symbol": ALL}, "id"),
     State({"type": "xs-qty-input", "symbol": ALL}, "value"),
     State({"type": "xs-qty-input", "symbol": ALL}, "id"),
+    State("xs-trade-log-store", "data"),
     State("xs-active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, active_levels):
+def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade_log, active_levels):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
-        return no_update, no_update
+        return no_update, no_update, no_update
 
-    # Csak tényleges kattintásra fusson (a 30 mp-es chart újrarenderelés 0-ra állítja a gombokat)
     clicks = ctx.triggered[0].get("value")
     if not clicks or clicks <= 0:
-        return no_update, no_update
+        return no_update, no_update, no_update
 
     btn_type = ctx.triggered_id.get("type")
     symbol = ctx.triggered_id.get("symbol")
     if btn_type not in {"xs-long-btn", "xs-short-btn"} or not symbol:
-        return no_update, no_update
+        return no_update, no_update, no_update
 
     side = "buy" if btn_type == "xs-long-btn" else "sell"
+    side_lbl = "LONG" if side == "buy" else "SHORT"
 
     lev_map = {item["symbol"]: val for item, val in zip(lev_ids, lev_vals)}
     qty_map = {item["symbol"]: val for item, val in zip(qty_ids, qty_vals)}
@@ -540,31 +662,218 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, activ
         tp_pct=0.01,
     )
 
-    levels = dict(active_levels or {})
+    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
+    log_entry = {
+        "uid": int(time.time() * 1000),
+        "time": now_str,
+        "symbol": symbol,
+        "side": side_lbl,
+        "leverage": leverage,
+        "status": res.get("status", "error"),
+        "message": res.get("message", "Ismeretlen hiba a megbízás során."),
+    }
+
+    updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
+    toast = _build_trade_toast(log_entry)
+
     if res.get("ok"):
+        levels = dict(active_levels or {})
         levels[symbol] = {
             "side": res["side"],
             "entry": res["entry_price"],
             "tp": res["tp_price"],
             "sl": res["sl_price"],
+            "updated_at": log_entry["uid"],
         }
-        alert = dbc.Alert(
-            res["message"],
-            color="success",
-            dismissable=True,
-            className="py-2 mb-3 fw-semibold",
-            style={"fontFamily": "monospace", "fontSize": "0.82rem"},
-        )
-        return alert, levels
+        return toast, updated_log, levels
 
-    alert = dbc.Alert(
-        res.get("message", "Ismeretlen hiba a megbízás során."),
-        color="danger",
-        dismissable=True,
-        className="py-2 mb-3",
-        style={"fontFamily": "monospace", "fontSize": "0.82rem"},
+    return toast, updated_log, no_update
+
+
+@callback(
+    Output("xs-trade-log-store", "data", allow_duplicate=True),
+    Input("xs-clear-log-btn", "n_clicks"),
+    prevent_initial_call=True,
+)
+def clear_execution_log(n_clicks):
+    if not n_clicks:
+        return no_update
+    return []
+
+
+@callback(
+    Output("xs-execution-log-panel", "children"),
+    Input("xs-trade-log-store", "data"),
+    prevent_initial_call=False,
+)
+def render_execution_log_table(trade_log):
+    entries = trade_log or []
+    if not entries:
+        return html.Div(
+            "Még nincs rögzített megbízási esemény ebben a munkamenetben.",
+            className="text-secondary",
+            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        )
+
+    rows = []
+    for item in entries:
+        st = item.get("status", "error")
+        if st == "filled":
+            badge = dbc.Badge("TELJESÜLT", color="success", className="px-2")
+            msg_style = {"color": "#75b798"}
+        elif st == "slippage":
+            badge = dbc.Badge("SLIPPAGE", style={"backgroundColor": "#fd7e14", "color": "#111"}, className="px-2")
+            msg_style = {"color": "#fd7e14"}
+        else:
+            badge = dbc.Badge("HIBA", color="danger", className="px-2")
+            msg_style = {"color": "#ea868f"}
+
+        side_txt = item.get("side", "—")
+        side_cls = "text-success fw-bold" if side_txt == "LONG" else ("text-danger fw-bold" if side_txt == "SHORT" else "text-secondary")
+
+        rows.append(
+            html.Tr([
+                html.Td(item.get("time", "—"), className="text-secondary"),
+                html.Td(item.get("symbol", "—"), className="text-light fw-bold"),
+                html.Td(side_txt, className=side_cls),
+                html.Td(badge),
+                html.Td(item.get("message", "—"), style=msg_style),
+            ])
+        )
+
+    return dbc.Table(
+        [
+            html.Thead(
+                html.Tr([
+                    html.Th("Időpont"),
+                    html.Th("Szimbólum"),
+                    html.Th("Irány"),
+                    html.Th("Státusz"),
+                    html.Th("Részletek"),
+                ]),
+                className="text-secondary",
+            ),
+            html.Tbody(rows),
+        ],
+        dark=True,
+        hover=True,
+        responsive=True,
+        size="sm",
+        className="mb-0",
+        style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
-    return alert, no_update
+
+
+@callback(
+    Output("xs-account-summary-panel", "children"),
+    Output("xs-positions-table-panel", "children"),
+    Input("xs-page-load-trigger", "children"),
+    Input("xs-lwc-timer", "n_intervals"),
+    Input("xs-active-levels-store", "data"),
+    prevent_initial_call=False,
+)
+def refresh_live_account_and_positions(_, n_intervals, active_levels):
+    state = fetch_live_trading_state()
+    summary = state.get("summary", {})
+    positions = state.get("positions", [])
+
+    upnl_val = float(summary.get("total_upnl") or 0.0)
+    upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
+
+    kpi_items = [
+        ("Elérhető USDT", _fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
+        ("Teljes Equity", _fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
+        ("Lekötött Margin", _fmt_usdt(summary.get("used_usdt", 0.0)), "text-warning"),
+        ("Nyitott Kitettség", _fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
+        ("Nem Realizált PnL", _fmt_usdt(upnl_val, signed=True), upnl_cls),
+    ]
+
+    kpi_cards = dbc.Row(
+        [
+            dbc.Col(
+                html.Div(
+                    [
+                        html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
+                        html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                    ],
+                    style=PANEL_STYLE,
+                ),
+                xs=6,
+                sm=4,
+                lg=True,
+            )
+            for title, val_str, val_cls in kpi_items
+        ],
+        className="g-2",
+    )
+
+    if not state.get("ok"):
+        pos_view = html.Div(
+            f"Bybit API kapcsolat nem elérhető: {state.get('error', 'ismeretlen hiba')}",
+            className="text-warning",
+            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        )
+        return kpi_cards, pos_view
+
+    if not positions:
+        pos_view = html.Div(
+            "Nincs nyitott linear pozíció.",
+            className="text-secondary",
+            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        )
+        return kpi_cards, pos_view
+
+    pos_rows = []
+    for p in positions:
+        is_long = p["side"] == "LONG"
+        side_badge = dbc.Badge("LONG", color="success") if is_long else dbc.Badge("SHORT", color="danger")
+        p_upnl = float(p.get("upnl") or 0.0)
+        p_upnl_cls = "text-success fw-bold" if p_upnl > 0 else ("text-danger fw-bold" if p_upnl < 0 else "text-secondary")
+        lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
+
+        pos_rows.append(
+            html.Tr([
+                html.Td(p["symbol"], className="text-light fw-bold"),
+                html.Td(side_badge),
+                html.Td(f"{p['contracts']:g}", className="text-light"),
+                html.Td(lev_txt, className="text-info"),
+                html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
+                html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
+                html.Td(_fmt_price(p.get("tp_price")), className="text-success"),
+                html.Td(_fmt_price(p.get("sl_price")), className="text-danger"),
+                html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+            ])
+        )
+
+    pos_table = dbc.Table(
+        [
+            html.Thead(
+                html.Tr([
+                    html.Th("Szimbólum"),
+                    html.Th("Irány"),
+                    html.Th("Méret"),
+                    html.Th("Tőkeáttét"),
+                    html.Th("Belépőár"),
+                    html.Th("Mark ár"),
+                    html.Th("Take Profit"),
+                    html.Th("Stop Loss"),
+                    html.Th("Kitettség"),
+                    html.Th("uPnL"),
+                ]),
+                className="text-secondary",
+            ),
+            html.Tbody(pos_rows),
+        ],
+        dark=True,
+        hover=True,
+        responsive=True,
+        size="sm",
+        className="mb-0",
+        style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+    )
+
+    return kpi_cards, pos_table
 
 
 @callback(
@@ -574,7 +883,7 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, activ
     Output("xs-focus-modal-metrics", "children"),
     Input({"type": "xs-expand-btn", "symbol": ALL}, "n_clicks"),
     Input("xs-focus-modal", "is_open"),
-    State("modal-symbol-store", "data") if False else State("xs-modal-symbol-store", "data"),
+    State("xs-modal-symbol-store", "data"),
     prevent_initial_call=True,
 )
 def handle_xstocks_focus_modal(_, is_open, current_modal_sym):
