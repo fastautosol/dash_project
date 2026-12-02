@@ -768,7 +768,7 @@ def render_execution_log_table(trade_log):
             badge = dbc.Badge("TELJESÜLT", color="success", className="px-2")
             msg_style = {"color": "#75b798"}
         elif st == "slippage":
-            badge = dbc.Badge("SLIPPAGE", style={"backgroundColor": "#fd7e14", "color": "#111"}, className="px-2")
+            badge = dbc.Badge("SLIPPAGE", color=None, style={"backgroundColor": "#fd7e14", "color": "#111"}, className="px-2")
             msg_style = {"color": "#fd7e14"}
         else:
             badge = dbc.Badge("HIBA", color="danger", className="px-2")
