@@ -1,8 +1,8 @@
-# 2026.11.30 — Egységesített Silver indikátor és screener számító motor
+# 2026.12.02 — Silver indikátor és screener
+import logging
 import os
 import time
-import logging
-from datetime import datetime, UTC, timedelta
+from datetime import UTC, datetime, timedelta
 import duckdb
 
 logger = logging.getLogger(__name__)
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 # ============================================================
 REFRESH_HOURS = 3    # újraszámolt ablak
 WARMUP_HOURS  = 12   # visszatekintés az SMA100 és RSI14 bemelegítéséhez (144 gyertya)
-SRC_TABLE     = "pg.bronze.bybit_tickers"
+SRC_TABLE     = "pg.bronze.bybit_candles"
 DST_TABLE     = "pg.silver.bybit_indicators"
 
 DST_COLUMNS = """
@@ -27,7 +27,7 @@ DST_COLUMNS = """
     calculated_at
 """
 
-SILVER_SELECT = """
+SILVER_SELECT = f"""
 WITH src AS (
     SELECT symbol, timestamp,
            COALESCE(asset_type, 'crypto') AS asset_type,
@@ -36,7 +36,7 @@ WITH src AS (
            bid, ask, bid1_size, ask1_size, vwap, funding, oi, turnover24h, price_24h_pcnt,
            CASE WHEN mark_price IS NOT NULL AND ABS(close - mark_price) / NULLIF(mark_price, 0) > 0.003
                 THEN mark_price ELSE close END AS px
-    FROM pg.bronze.bybit_tickers
+    FROM {SRC_TABLE}
     WHERE timestamp >= ?
 ),
 diffs AS (
@@ -110,17 +110,19 @@ FROM base
 WHERE timestamp >= ?
 """
 
+
 # ============================================================
 # POSTGRES CONNECTION
 # ============================================================
 def _build_attach_dsn() -> str:
     return (
-        f"host='{os.getenv('DB_HOST', 'postgresql')}' "
-        f"port='{os.getenv('DB_PORT', '5432')}' "
-        f"dbname='{os.getenv('DB_NAME', 'n8n')}' "
-        f"user='{os.getenv('DB_USER', 'sql_admin')}' "
-        f"password='{os.getenv('DB_PASSWORD', 'sql_pass')}'"
+        f"host='{os.getenv('DB_HOST', os.getenv('POSTGRES_HOST', 'postgresql'))}' "
+        f"port='{os.getenv('DB_PORT', os.getenv('POSTGRES_PORT', '5432'))}' "
+        f"dbname='{os.getenv('DB_NAME', os.getenv('POSTGRES_DB', 'n8n'))}' "
+        f"user='{os.getenv('DB_USER', os.getenv('POSTGRES_USER', 'sql_admin'))}' "
+        f"password='{os.getenv('DB_PASSWORD', os.getenv('POSTGRES_PASSWORD', 'sql_pass'))}'"
     )
+
 
 # ============================================================
 # SILVER TRANSFORMATION
@@ -139,7 +141,7 @@ def run_bybit_silver_transformation() -> int:
         conn.execute(f"ATTACH '{attach_dsn_sql}' AS pg (TYPE POSTGRES);")
         conn.execute("CREATE SCHEMA IF NOT EXISTS pg.silver;")
         conn.execute(f"CREATE TABLE IF NOT EXISTS {DST_TABLE} AS {SILVER_SELECT} LIMIT 0", [warmup_cutoff, cutoff])
-        conn.execute("ALTER TABLE pg.silver.bybit_indicators ADD COLUMN IF NOT EXISTS market_type VARCHAR;")
+        conn.execute(f"ALTER TABLE {DST_TABLE} ADD COLUMN IF NOT EXISTS market_type VARCHAR;")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_silver_ind_sym_ts ON pg.silver.bybit_indicators (symbol, timestamp DESC);")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_silver_ind_ts ON pg.silver.bybit_indicators (timestamp);")
         conn.execute("BEGIN")
