@@ -1,4 +1,4 @@
-# 2026.12.02 — Lightweight Charts v5 (xStocks / TradFi >= 20x + Trade UI)
+# 2026.12.02 14.00 — Lightweight Charts v5 (xStocks / TradFi >= 20x + Trade UI)
 import os
 import polars as pl
 import duckdb
@@ -252,7 +252,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                             options=LEVERAGE_OPTIONS,
                             value=default_lev,
                             size="sm",
-                            title="Tőkeáttétel (Leverage)",
                             style={**TRADE_INPUT_STYLE, "width": "68px", "flexShrink": "0"},
                         ),
                         dbc.Input(
@@ -263,7 +262,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                             step=0.01,
                             placeholder="Méret",
                             size="sm",
-                            title="Pozícióméret (kontraktus)",
                             style={**TRADE_INPUT_STYLE, "minWidth": "64px", "flex": "1"},
                         ),
                         dbc.Button(
