@@ -113,7 +113,7 @@ def send_ioc_limit_order(
         # A Bybit V5 create_order aszinkron: lekérjük a tényleges IOC teljesülést
         if filled <= 0 and order_id:
             for _ in range(4):
-                time.sleep(0.15)
+                time.sleep(1.5)
                 try:
                     fetched = ex.fetch_order(order_id, ccxt_sym)
                     filled = float(fetched.get("filled") or 0.0)
