@@ -38,7 +38,7 @@ sql_engine = create_engine(
     },
 )
 
-dash.register_page(__name__, icon="fa-brands fa-youtube", name="Youtube Charts", order=6)
+dash.register_page(__name__, icon="fa-brands fa-youtube", name="Youtube Charts", order=8)
 
 # -------------------------------------------------
 # STYLE
