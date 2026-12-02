@@ -16,12 +16,7 @@ def get_bybit_linear(reload_markets: bool = False) -> ccxt.bybit:
     if _exchange is None:
         if not API_KEY or not API_SECRET:
             raise RuntimeError("Hiányzó BYBIT_API_KEY vagy BYBIT_API_SECRET környezeti változó!")
-        _exchange = ccxt.bybit({
-            "apiKey": API_KEY,
-            "secret": API_SECRET,
-            "enableRateLimit": True,
-            "options": {"defaultType": "linear"},
-        })
+        _exchange = ccxt.bybit({"apiKey": API_KEY, "secret": API_SECRET, "enableRateLimit": True, "options": {"defaultType": "linear"}})
 
     if not _markets_loaded or reload_markets:
         _exchange.load_markets(reload=reload_markets)
@@ -49,16 +44,8 @@ def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode:
         if "110043" not in str(e) and "not modified" not in str(e).lower():
             raise
 
-def send_ioc_limit_order(
-    symbol: str,
-    side: str,
-    qty: float,
-    leverage: int = 50,
-    sl_pct: float = 0.01,
-    tp_pct: float = 0.01,
-    max_slippage: float = 0.0005,
-    margin_mode: str = "cross",
-) -> dict:
+def send_ioc_limit_order(symbol: str, side: str, qty: float, leverage: int = 50, sl_pct: float = 0.01, tp_pct: float = 0.01,
+    max_slippage: float = 0.0005, margin_mode: str = "cross") -> dict:
     side_clean = side.lower().strip()
     if side_clean not in {"buy", "sell"}:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Érvénytelen irány: {side}"}
@@ -97,14 +84,8 @@ def send_ioc_limit_order(
         tp_price    = float(ex.price_to_precision(ccxt_sym, raw_tp))
         sl_price    = float(ex.price_to_precision(ccxt_sym, raw_sl))
 
-        order = ex.create_order(
-            symbol=ccxt_sym,
-            type="limit",
-            side=side_clean,
-            amount=norm_qty,
-            price=limit_price,
-            params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price},
-        )
+        order = ex.create_order(symbol=ccxt_sym, type="limit", side=side_clean, amount=norm_qty, price=limit_price,
+            params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price})
 
         order_id = str(order.get("id") or "")
         filled = float(order.get("filled") or 0.0)
@@ -131,10 +112,7 @@ def send_ioc_limit_order(
         if filled <= 0 and order_id:
             try:
                 trades = ex.fetch_my_trades(ccxt_sym, limit=10)
-                matching_trades = [
-                    t for t in trades
-                    if str(t.get("order") or (t.get("info") or {}).get("orderId") or "") == order_id
-                ]
+                matching_trades = [t for t in trades if str(t.get("order") or (t.get("info") or {}).get("orderId") or "") == order_id]
                 if matching_trades:
                     filled = sum(float(t.get("amount") or 0.0) for t in matching_trades)
                     notional_sum = sum(float(t.get("amount") or 0.0) * float(t.get("price") or 0.0) for t in matching_trades)
@@ -144,34 +122,16 @@ def send_ioc_limit_order(
                 log.warning("[FETCH TRADES WARN] %s (%s): %s", symbol, order_id, trade_err)
 
         if filled <= 0:
-            return {
-                "ok": False,
-                "status": "slippage",
-                "symbol": symbol,
-                "side": side_clean,
-                "leverage": int(leverage),
-                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt).",
-            }
+            return {"ok": False, "status": "slippage", "symbol": symbol, "side": side_clean,"leverage": int(leverage),
+                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt)."}
 
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if side_clean == "buy" else "SHORT"
         msg = f"{symbol} {direction_lbl} {filled:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
         log.info("[ORDER OK] %s", msg)
 
-        return {
-            "ok": True,
-            "status": "filled",
-            "symbol": symbol,
-            "ccxt_symbol": ccxt_sym,
-            "side": side_clean,
-            "leverage": int(leverage),
-            "filled": filled,
-            "entry_price": entry_px,
-            "tp_price": tp_price,
-            "sl_price": sl_price,
-            "order_id": order_id,
-            "message": msg,
-        }
+        return {"ok": True, "status": "filled", "symbol": symbol, "ccxt_symbol": ccxt_sym, "side": side_clean, "leverage": int(leverage), "filled": filled,
+            "entry_price": entry_px, "tp_price": tp_price, "sl_price": sl_price, "order_id": order_id, "message": msg}
 
     except Exception as e:
         log.exception("[ORDER ERROR] %s", symbol)
@@ -208,46 +168,22 @@ def close_linear_position(symbol: str) -> dict:
             if pos_idx not in (None, "", 0, "0"):
                 order_params["positionIdx"] = int(pos_idx)
 
-            order = ex.create_order(
-                symbol=ccxt_sym,
-                type="market",
-                side=close_side,
-                amount=norm_qty,
-                params=order_params,
-            )
+            order = ex.create_order(symbol=ccxt_sym, type="market", side=close_side, amount=norm_qty, params=order_params)
 
             avg_px = order.get("average") or order.get("price") or p.get("markPrice") or info.get("markPrice")
             px_txt = f" @ {avg_px}" if avg_px else ""
             closed_legs.append(f"{pos_lbl} {norm_qty:g}{px_txt}")
 
         if not closed_legs:
-            return {
-                "ok": False,
-                "status": "error",
-                "symbol": symbol,
-                "side": "CLOSE",
-                "message": f"{symbol}: Nincs nyitott pozíció a lezáráshoz.",
-            }
+            return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol}: Nincs nyitott pozíció a lezáráshoz."}
 
         msg = f"{symbol} pozíció lezárva ({', '.join(closed_legs)})"
         log.info("[CLOSE OK] %s", msg)
-        return {
-            "ok": True,
-            "status": "filled",
-            "symbol": symbol,
-            "side": "CLOSE",
-            "message": msg,
-        }
+        return {"ok": True, "status": "filled", "symbol": symbol, "side": "CLOSE", "message": msg}
 
     except Exception as e:
         log.exception("[CLOSE ERROR] %s", symbol)
-        return {
-            "ok": False,
-            "status": "error",
-            "symbol": symbol,
-            "side": "CLOSE",
-            "message": f"{symbol} zárási hiba: {e}",
-        }
+        return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol} zárási hiba: {e}"}
 
 
 def fetch_live_trading_state() -> dict:
@@ -306,26 +242,15 @@ def fetch_live_trading_state() -> dict:
                 "tp_price": float(tp_raw) if tp_raw not in (None, "", "0", 0) else None,
                 "sl_price": float(sl_raw) if sl_raw not in (None, "", "0", 0) else None,
                 "notional": notional,
-                "upnl": upnl,
-            })
+                "upnl": upnl})
 
         return {
             "ok": True,
-            "summary": {
-                "free_usdt": free_usdt,
-                "total_usdt": total_usdt,
-                "used_usdt": used_usdt,
-                "total_notional": total_notional,
-                "total_upnl": total_upnl,
-                "open_count": len(positions),
-            },
-            "positions": positions,
-        }
+            "summary": {"free_usdt": free_usdt, "total_usdt": total_usdt, "used_usdt": used_usdt, "total_notional": total_notional, "total_upnl": total_upnl, "open_count": len(positions)},
+            "positions": positions}
+        
     except Exception as e:
         log.warning("[LIVE STATE WARN] %s", e)
-        return {
-            "ok": False,
-            "error": str(e),
+        return { "ok": False, "error": str(e),
             "summary": {"free_usdt": 0.0, "total_usdt": 0.0, "used_usdt": 0.0, "total_notional": 0.0, "total_upnl": 0.0, "open_count": 0},
-            "positions": [],
-        }
+            "positions": []}
