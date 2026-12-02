@@ -214,37 +214,18 @@ layout = dbc.Container(
 
         dbc.Modal(
             [
-                dbc.ModalHeader(
-                    dbc.ModalTitle(id="focus-modal-title", className="text-light fw-bold", style={"fontFamily": "monospace"}),
-                    close_button=True,
-                    className="bg-dark border-secondary",
-                ),
+            dbc.ModalHeader(
+                dbc.ModalTitle(id="focus-modal-title", className="text-light fw-bold", style={"fontFamily": "monospace"}), close_button=True, className="bg-dark border-secondary"),
                 dbc.ModalBody(
                     [
-                        html.Div(
-                            id="focus-modal-metrics",
-                            className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
-                            style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
-                        ),
-                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
-                    ],
-                    className="bg-dark",
+                    html.Div(id="focus-modal-metrics",className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
+                        style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"}),
+                    html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
+                    ], className="bg-dark",
                 ),
-            ],
-            id="focus-modal",
-            size="xl",
-            is_open=False,
-            centered=True,
+            ], id="focus-modal", size="xl", is_open=False, centered=True,
         ),
-    ],
-    fluid=True,
-    style={
-        "backgroundColor": "transparent",
-        "--bs-table-bg": "transparent",
-        "--bs-table-accent-bg": "transparent",
-        "minHeight": "100vh",
-        "paddingBottom": "20px",
-    },
+    ], fluid=True, style={"backgroundColor": "transparent", "--bs-table-bg": "transparent",  "--bs-table-accent-bg": "transparent", "minHeight": "100vh", "paddingBottom": "20px"},
 )
 
 
@@ -260,18 +241,13 @@ layout = dbc.Container(
     Input("sort-by-dropdown", "value"),
     Input("card-limit-dropdown", "value"),
     Input("modal-symbol-store", "data"),
-    prevent_initial_call=False,
-)
+    prevent_initial_call=False)
+
 def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol):
     crypto_df = _query_pl("""
-        SELECT DISTINCT ON (symbol)
-            symbol, timestamp, asset_type, market_type, max_leverage,
-            close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
-            rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
-            vwap_dev_pct, funding, turnover24h
+        SELECT DISTINCT ON (symbol) symbol, timestamp, asset_type, market_type, max_leverage, close, smart_close, mark_price, r5, r15, r30, r1h, r24h, rsi14, vol_20, range_24h_pos, spread_bps, obi_l1 vwap_dev_pct, funding, turnover24h
         FROM pg.silver.bybit_indicators
-        WHERE asset_type = 'crypto'
-          AND timestamp >= NOW() - INTERVAL '30 minutes'
+        WHERE asset_type = 'crypto' AND timestamp >= NOW() - INTERVAL '30 minutes'
         ORDER BY symbol, timestamp DESC
     """)
 
@@ -284,8 +260,7 @@ def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol)
 
     badges = [
         dbc.Badge(f"Crypto: {crypto_df.height}", color="secondary", className="px-2 py-1"),
-        dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
-    ]
+        dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1")]
 
     if sort_val and ":" in sort_val:
         sort_col, direction = sort_val.split(":", 1)
