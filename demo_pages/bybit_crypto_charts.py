@@ -1,4 +1,5 @@
 # 2026.12.01 — Lightweight Charts v5
+# 2026.12.02 — Lightweight Charts v5 (OI mentesített)
 import os
 import polars as pl
 import duckdb
@@ -45,7 +46,6 @@ SORT_OPTIONS = [
     {"label": "1h Short (%)", "value": "r1h:asc"},
     {"label": "24h Long (%)", "value": "r24h:desc"},
     {"label": "24h Short (%)", "value": "r24h:asc"},
-    {"label": "OI Változás 1h (%)", "value": "oi_chg_1h:desc"},
 ]
 
 INDICATOR_OPTIONS = [
@@ -54,14 +54,13 @@ INDICATOR_OPTIONS = [
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"},
-    {"label": " Open Interest", "value": "oi"},
 ]
 
 
 # =========================================================
 # 2. POLARS INDIKÁTOR SZÁMÍTÓ MOTOR
 # =========================================================
-def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataFrame | None = None) -> dict:
+def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if df_symbol_pl.height == 0:
         return {"candles": [], "indicators": []}
 
@@ -77,28 +76,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
             pl.col("low").cast(pl.Float64),
             pl.col("close").cast(pl.Float64),
             pl.col("volume").cast(pl.Float64),
-        ])
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-        .tail(MAX_CANDLES)
-    )
-
-    if df_oi_pl is not None and df_oi_pl.height > 0:
-        oi_ts = pl.col("timestamp")
-        if df_oi_pl.schema["timestamp"].time_zone is None:
-            oi_ts = oi_ts.dt.replace_time_zone("UTC")
-        oi_clean = (
-            df_oi_pl.with_columns([
-                oi_ts.dt.convert_time_zone("Europe/Budapest").dt.epoch("s").alias("time"),
-                pl.col("oi").cast(pl.Float64),
-            ])
-            .sort("time")
-            .unique(subset=["time"], keep="last", maintain_order=True)
-            .select(["time", "oi"])
-        )
-        base = base.join_asof(oi_clean, on="time", strategy="backward", tolerance=600)
-    else:
-        base = base.with_columns(pl.lit(None, dtype=pl.Float64).alias("oi"))
+        ]).sort("time").unique(subset=["time"], keep="last", maintain_order=True).tail(MAX_CANDLES))
 
     processed = (
         base.with_columns([
@@ -117,16 +95,8 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame, df_oi_pl: pl.DataF
         ])
     )
 
-    candles = (
-        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .select(["time", "open", "high", "low", "close"])
-        .to_dicts()
-    )
-
-    ind_cols = [
-        "time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower",
-        "dc_upper", "dc_middle", "dc_lower", "vwap", "oi",
-    ]
+    candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
+    ind_cols = ["time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
     indicators = processed.select(ind_cols).to_dicts()
 
     return {"candles": candles, "indicators": indicators}
@@ -169,7 +139,6 @@ def build_chart_card(row: dict) -> dbc.Col:
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
     r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
-    oi_txt, oi_cls = _fmt_pct(row.get("oi_chg_1h"))
 
     lev = row.get("max_leverage")
     badge_txt = "SPOT" if row.get("market_type") == "spot" else f"{int(lev)}x" if lev else "PERP"
@@ -181,22 +150,13 @@ def build_chart_card(row: dict) -> dbc.Col:
                     [
                         html.Div(
                             [
-                                html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
-                                html.Span(
-                                    badge_txt,
-                                    className="badge bg-dark text-secondary border border-secondary",
-                                    style={"fontSize": "0.65rem"},
-                                ),
-                            ],
-                            className="d-flex align-items-center",
+                            html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                            html.Span(badge_txt, className="badge bg-dark text-secondary border border-secondary", style={"fontSize": "0.65rem"}),
+                            ], className="d-flex align-items-center",
                         ),
                         html.Div(
                             [
-                                html.Span(
-                                    _fmt_price(row.get("close")),
-                                    className="text-light me-2",
-                                    style={"fontFamily": "monospace", "fontSize": "0.85rem"},
-                                ),
+                            html.Span(_fmt_price(row.get("close")), className="text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
                                 html.Button(
                                     "⤢",
                                     id={"type": "expand-btn", "symbol": sym},
@@ -222,7 +182,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                         html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
                         html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
                         html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
-                        html.Span([html.Span("OI: ", className="text-secondary"), html.Span(oi_txt, className=oi_cls)]),
                         html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
                     ],
                     className="d-flex justify-content-between mb-2",
@@ -231,12 +190,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
             ],
             style=CARD_STYLE,
-        ),
-        xs=12,
-        sm=6,
-        md=4,
-        lg=4,
-        xl=4,
+        ), xs=12, sm=6, md=4, lg=4, xl=4,
     )
 
 
@@ -367,7 +321,7 @@ def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol)
             symbol, timestamp, asset_type, market_type, max_leverage,
             close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
             rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
-            vwap_dev_pct, funding, oi, oi_chg_15m, oi_chg_1h, turnover24h
+            vwap_dev_pct, funding, turnover24h
         FROM pg.silver.bybit_indicators
         WHERE asset_type = 'crypto'
           AND timestamp >= NOW() - INTERVAL '30 minutes'
@@ -403,37 +357,15 @@ def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol)
         return [empty_tab], {}, badges
 
     placeholders = ", ".join(["?"] * len(fetch_symbols))
-    candles_pl = _query_pl(
-        f"""
-        SELECT symbol, timestamp, open, high, low, close, volume
-        FROM pg.bronze.bybit_candles
-        WHERE symbol IN ({placeholders})
-          AND timestamp >= NOW() - INTERVAL '26 hours'
-        ORDER BY symbol, timestamp
-        """,
-        fetch_symbols,
-    )
-
-    oi_pl = _query_pl(
-        f"""
-        SELECT symbol, timestamp, oi
-        FROM pg.silver.bybit_indicators
-        WHERE symbol IN ({placeholders})
-          AND timestamp >= NOW() - INTERVAL '26 hours'
-          AND oi IS NOT NULL
-        ORDER BY symbol, timestamp
-        """,
-        fetch_symbols,
-    )
+    candles_pl = _query_pl(f"""SELECT symbol, timestamp, open, high, low, close, volume FROM pg.bronze.bybit_candles WHERE symbol IN ({placeholders})
+          AND timestamp >= NOW() - INTERVAL '26 hours' ORDER BY symbol, timestamp""", fetch_symbols)
 
     candle_parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
-    oi_parts = oi_pl.partition_by("symbol", as_dict=True) if oi_pl.height > 0 else {}
 
     chart_payload = {"charts": {}, "modalSymbol": modal_symbol}
     for sym in fetch_symbols:
         df_c = candle_parts.get((sym,), candles_pl.clear())
-        df_o = oi_parts.get((sym,), oi_pl.clear())
-        chart_payload["charts"][sym] = process_symbol_candles_polars(df_c, df_o)
+        chart_payload["charts"][sym] = process_symbol_candles_polars(df_c)
 
     cards = [build_chart_card(row) for row in display_rows]
 
@@ -448,8 +380,8 @@ def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol)
     Input({"type": "expand-btn", "symbol": ALL}, "n_clicks"),
     Input("focus-modal", "is_open"),
     State("modal-symbol-store", "data"),
-    prevent_initial_call=True,
-)
+    prevent_initial_call=True)
+
 def handle_focus_modal(_, is_open, current_modal_sym):
     triggered = ctx.triggered_id
 
@@ -465,15 +397,7 @@ def handle_focus_modal(_, is_open, current_modal_sym):
         return no_update, no_update, no_update, no_update
 
     sym = triggered.get("symbol")
-    row_df = _query_pl(
-        """
-        SELECT * FROM pg.silver.bybit_indicators
-        WHERE symbol = ?
-        ORDER BY timestamp DESC
-        LIMIT 1
-        """,
-        [sym],
-    )
+    row_df = _query_pl(" SELECT * FROM pg.silver.bybit_indicators WHERE symbol = ? ORDER BY timestamp DESC LIMIT 1 ", [sym],)
 
     if row_df.height == 0:
         return True, sym, f"{sym} — Részletes nézet", [html.Span("Nincs elérhető metrika.")]
@@ -482,7 +406,6 @@ def handle_focus_modal(_, is_open, current_modal_sym):
     r15_t, r15_c = _fmt_pct(r.get("r15"))
     r1h_t, r1h_c = _fmt_pct(r.get("r1h"))
     r24_t, r24_c = _fmt_pct(r.get("r24h"))
-    oi1h_t, oi1h_c = _fmt_pct(r.get("oi_chg_1h"))
     fund = r.get("funding")
     fund_t = f"{fund * 100:.4f}%" if fund is not None else "—"
     obi = r.get("obi_l1")
@@ -494,7 +417,6 @@ def handle_focus_modal(_, is_open, current_modal_sym):
         html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_t, className=r1h_c)]),
         html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24_t, className=r24_c)]),
         html.Span([html.Span("RSI14: ", className="text-secondary"), html.Span(f"{r['rsi14']:.1f}" if r.get("rsi14") is not None else "—", className="text-light")]),
-        html.Span([html.Span("OI 1h: ", className="text-secondary"), html.Span(oi1h_t, className=oi1h_c)]),
         html.Span([html.Span("Funding: ", className="text-secondary"), html.Span(fund_t, className="text-warning")]),
         html.Span([html.Span("OBI L1: ", className="text-secondary"), html.Span(obi_t, className="text-info")]),
         html.Span([html.Span("24h Vol: ", className="text-secondary"), html.Span(_fmt_vol(r.get("turnover24h")), className="text-light")]),
