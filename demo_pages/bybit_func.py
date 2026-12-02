@@ -2,6 +2,7 @@
 import logging
 import os
 import ccxt
+import time
 
 log = logging.getLogger("bybit_func")
 API_KEY    = os.getenv("BYBIT_API_KEY", "")
@@ -48,8 +49,117 @@ def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode:
         if "110043" not in str(e) and "not modified" not in str(e).lower():
             raise
 
-
 def send_ioc_limit_order(
+    symbol: str,
+    side: str,
+    qty: float,
+    leverage: int = 50,
+    sl_pct: float = 0.01,
+    tp_pct: float = 0.01,
+    max_slippage: float = 0.0005,
+    margin_mode: str = "cross",
+) -> dict:
+    side_clean = side.lower().strip()
+    if side_clean not in {"buy", "sell"}:
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Érvénytelen irány: {side}"}
+
+    if qty is None or float(qty) <= 0:
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "A pozícióméretnek 0-nál nagyobbnak kell lennie."}
+
+    try:
+        ex = get_bybit_linear()
+        ccxt_sym = to_linear_symbol(symbol)
+
+        if ccxt_sym not in ex.markets:
+            ex = get_bybit_linear(reload_markets=True)
+            if ccxt_sym not in ex.markets:
+                return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"Nem kereskedhető linear pár: {ccxt_sym}"}
+
+        set_symbol_leverage(ex, ccxt_sym, int(leverage), margin_mode=margin_mode)
+
+        ob = ex.fetch_order_book(ccxt_sym, limit=1)
+        best_bid = float(ob["bids"][0][0])
+        best_ask = float(ob["asks"][0][0])
+
+        if side_clean == "buy":
+            ref_price = best_ask
+            raw_limit = best_ask * (1.0 + max_slippage)
+            raw_tp    = ref_price * (1.0 + tp_pct)
+            raw_sl    = ref_price * (1.0 - sl_pct)
+        else:
+            ref_price = best_bid
+            raw_limit = best_bid * (1.0 - max_slippage)
+            raw_tp    = ref_price * (1.0 - tp_pct)
+            raw_sl    = ref_price * (1.0 + sl_pct)
+
+        norm_qty    = float(ex.amount_to_precision(ccxt_sym, float(qty)))
+        limit_price = float(ex.price_to_precision(ccxt_sym, raw_limit))
+        tp_price    = float(ex.price_to_precision(ccxt_sym, raw_tp))
+        sl_price    = float(ex.price_to_precision(ccxt_sym, raw_sl))
+
+        order = ex.create_order(
+            symbol=ccxt_sym,
+            type="limit",
+            side=side_clean,
+            amount=norm_qty,
+            price=limit_price,
+            params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price},
+        )
+
+        order_id = order.get("id")
+        filled = float(order.get("filled") or 0.0)
+        avg_px = float(order.get("average") or 0.0)
+
+        # A Bybit V5 create_order aszinkron: lekérjük a tényleges IOC teljesülést
+        if filled <= 0 and order_id:
+            for _ in range(4):
+                time.sleep(0.15)
+                try:
+                    fetched = ex.fetch_order(order_id, ccxt_sym)
+                    filled = float(fetched.get("filled") or 0.0)
+                    avg_px = float(fetched.get("average") or avg_px or 0.0)
+                    st = str(fetched.get("status") or "").lower()
+                    if filled > 0 or st in {"closed", "canceled", "cancelled", "expired", "rejected"}:
+                        break
+                except Exception as fetch_err:
+                    log.debug("[FETCH ORDER RETRY] %s (%s): %s", symbol, order_id, fetch_err)
+
+        if filled <= 0:
+            return {
+                "ok": False,
+                "status": "slippage",
+                "symbol": symbol,
+                "side": side_clean,
+                "leverage": int(leverage),
+                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt).",
+            }
+
+        entry_px = avg_px if avg_px > 0 else ref_price
+        direction_lbl = "LONG" if side_clean == "buy" else "SHORT"
+        msg = f"{symbol} {direction_lbl} {filled:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
+        log.info("[ORDER OK] %s", msg)
+
+        return {
+            "ok": True,
+            "status": "filled",
+            "symbol": symbol,
+            "ccxt_symbol": ccxt_sym,
+            "side": side_clean,
+            "leverage": int(leverage),
+            "filled": filled,
+            "entry_price": entry_px,
+            "tp_price": tp_price,
+            "sl_price": sl_price,
+            "order_id": order_id,
+            "message": msg,
+        }
+
+    except Exception as e:
+        log.exception("[ORDER ERROR] %s", symbol)
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
+
+
+def send_ioc_limit_order000(
     symbol: str,
     side: str,
     qty: float,
