@@ -1,6 +1,8 @@
-# 2026.12.03 — Lightweight Charts v5 (Crypto + Market Trade & Live Position Panel)
+# 2026.12.03 v2 — Lightweight Charts v5 (Crypto + Market Trade & Live Position Panel)
 import os
+import re
 import time
+import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -25,17 +27,39 @@ duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
 duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
 
+# ---------------------------------------------------------
+# Lekérdezések a Postgres oldalán futnak (postgres_query),
+# így a DISTINCT ON / időszűrés / LIMIT nem DuckDB-ben történik.
+# ---------------------------------------------------------
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
-def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
+
+def _sql_lit(value) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _safe_symbols(symbols) -> list[str]:
+    return [s for s in dict.fromkeys(symbols or []) if s and _SYMBOL_RE.match(s)]
+
+
+def _pg_pl(sql: str) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
-        if params is not None:
-            return local_conn.sql(sql, params=params).pl()
-        return local_conn.sql(sql).pl()
+        return local_conn.sql(f"SELECT * FROM postgres_query('pg', {_sql_lit(sql)})").pl()
 
 
-MAX_CANDLES     = 150
-MAX_LOG_ENTRIES = 25
-TZ_BUDAPEST     = ZoneInfo("Europe/Budapest")
+# ---------------------------------------------------------
+# Chart paraméterek
+# ---------------------------------------------------------
+MAX_CANDLES      = 150      # ennyi gyertya jelenik meg a chartokon
+WARMUP_CANDLES   = 250      # indikátor-bemelegítés (SMA/BB/DC50 + EMA50 ~3x span)
+CANDLE_MINUTES   = 1        # a bronze.bybit_candles gyertya-felbontása percben (ha nem 1m, itt állítsd!)
+FETCH_HOURS      = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))  # felfelé kerekítve
+MAX_LOG_ENTRIES  = 25
+TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
+
+STATE_TTL_SEC    = 4.0      # Bybit számla/pozíció szerveroldali cache
+POS_REFRESH_MS   = 10_000
+CHART_REFRESH_MS = 30_000
 
 CARD_STYLE = {
     "backgroundColor": "#111317",
@@ -74,6 +98,7 @@ SORT_OPTIONS = [
     {"label": "24h Long (%)", "value": "r24h:desc"},
     {"label": "24h Short (%)", "value": "r24h:asc"},
 ]
+_SORT_COLUMNS = {opt["value"].split(":")[0] for opt in SORT_OPTIONS}
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
@@ -83,47 +108,58 @@ INDICATOR_OPTIONS = [
     {"label": " VWAP", "value": "vwap"},
 ]
 
+_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
+
 
 # =========================================================
 # 2. POLARS INDIKÁTOR SZÁMÍTÓ MOTOR
 # =========================================================
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
+    """Az indikátorokat a TELJES lekért (bemelegítéssel együtt) adaton számolja,
+    és csak a végén vág MAX_CANDLES-re. A `time` valódi UTC epoch (mp);
+    a Budapest-idő megjelenítést a JS oldal végzi (Intl), így DST-biztos."""
     if df_symbol_pl.height == 0:
         return {"candles": [], "indicators": []}
 
-    ts_expr = pl.col("timestamp")
+    ts_utc = pl.col("timestamp")
     if df_symbol_pl.schema["timestamp"].time_zone is None:
-        ts_expr = ts_expr.dt.replace_time_zone("UTC")
+        ts_utc = ts_utc.dt.replace_time_zone("UTC")
+    else:
+        ts_utc = ts_utc.dt.convert_time_zone("UTC")
 
     base = (
-        df_symbol_pl.with_columns([
-            ts_expr.dt.convert_time_zone("Europe/Budapest").dt.epoch("s").alias("time"),
-            pl.col("open").cast(pl.Float64),
-            pl.col("high").cast(pl.Float64),
-            pl.col("low").cast(pl.Float64),
-            pl.col("close").cast(pl.Float64),
-            pl.col("volume").cast(pl.Float64),
-        ])
+        df_symbol_pl.with_columns(
+            ts_utc.dt.epoch("s").alias("time"),
+            ts_utc.dt.date().alias("day"),
+            *[pl.col(c).cast(pl.Float64) for c in ("open", "high", "low", "close", "volume")],
+        )
         .sort("time")
         .unique(subset=["time"], keep="last", maintain_order=True)
-        .tail(MAX_CANDLES)
     )
 
+    typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3) * pl.col("volume")
+    cum_vol_day = pl.col("volume").cum_sum().over("day")
+
     processed = (
-        base.with_columns([
+        base.with_columns(
             pl.col("close").rolling_mean(window_size=50).alias("sma50"),
             pl.col("close").ewm_mean(span=50, adjust=False).alias("ema50"),
-            pl.col("close").rolling_mean(window_size=50).alias("bb_middle"),
-            pl.col("close").rolling_std(window_size=50).alias("bb_std"),
+            pl.col("close").rolling_std(window_size=50, ddof=0).alias("bb_std"),   # populációs szórás (TradingView)
             pl.col("high").rolling_max(window_size=50).alias("dc_upper"),
             pl.col("low").rolling_min(window_size=50).alias("dc_lower"),
-            ((pl.col("close") * pl.col("volume")).cum_sum() / pl.col("volume").cum_sum()).alias("vwap"),
-        ])
-        .with_columns([
-            (pl.col("bb_middle") + (2 * pl.col("bb_std"))).alias("bb_upper"),
-            (pl.col("bb_middle") - (2 * pl.col("bb_std"))).alias("bb_lower"),
+            pl.when(cum_vol_day > 0)
+            .then(typical_x_vol.cum_sum().over("day") / cum_vol_day)               # napi (UTC) horgonyzású VWAP, typical price
+            .otherwise(None)
+            .alias("vwap"),
+        )
+        .with_columns(
+            pl.col("sma50").alias("bb_middle"),
+            (pl.col("sma50") + 2 * pl.col("bb_std")).alias("bb_upper"),
+            (pl.col("sma50") - 2 * pl.col("bb_std")).alias("bb_lower"),
             ((pl.col("dc_upper") + pl.col("dc_lower")) / 2).alias("dc_middle"),
-        ])
+        )
+        .with_columns(pl.col(_IND_COLS).fill_nan(None))   # NaN/inf ne kerüljön a JSON-ba
+        .tail(MAX_CANDLES)
     )
 
     candles = (
@@ -131,10 +167,64 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
         .select(["time", "open", "high", "low", "close"])
         .to_dicts()
     )
-    ind_cols = ["time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
-    indicators = processed.select(ind_cols).to_dicts()
+    indicators = processed.select(["time", *_IND_COLS]).to_dicts()
 
     return {"candles": candles, "indicators": indicators}
+
+
+def fetch_candles(symbols) -> dict[str, dict]:
+    """Gyertyák + indikátorok a megadott szimbólumokra (1 lekérdezés)."""
+    syms = _safe_symbols(symbols)
+    if not syms:
+        return {}
+
+    in_list = ", ".join(_sql_lit(s) for s in syms)
+    candles_pl = _pg_pl(f"""
+        SELECT symbol, timestamp, open, high, low, close, volume
+        FROM bronze.bybit_candles
+        WHERE symbol IN ({in_list})
+          AND timestamp >= LEAST(
+                (date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
+                NOW() - INTERVAL '{FETCH_HOURS} hours'
+              )
+        ORDER BY symbol, timestamp
+    """)
+
+    parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
+    out = {}
+    for sym in syms:
+        df_c = parts.get((sym,))
+        out[sym] = process_symbol_candles_polars(df_c) if df_c is not None else {"candles": [], "indicators": []}
+    return out
+
+
+def fetch_screener_df() -> pl.DataFrame:
+    return _pg_pl("""
+        SELECT DISTINCT ON (symbol)
+            symbol, timestamp, asset_type, market_type, max_leverage,
+            close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
+            rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
+            vwap_dev_pct, funding, turnover24h
+        FROM silver.bybit_indicators
+        WHERE asset_type = 'crypto' AND timestamp >= NOW() - INTERVAL '30 minutes'
+        ORDER BY symbol, timestamp DESC
+    """)
+
+
+# =========================================================
+# 2b. BYBIT ÁLLAPOT CACHE (több böngészőtab / gyors frissítés ellen)
+# =========================================================
+_STATE_CACHE = {"ts": 0.0, "val": None}
+_STATE_LOCK = threading.Lock()
+
+
+def get_trading_state(force: bool = False) -> dict:
+    with _STATE_LOCK:
+        now = time.monotonic()
+        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
+            _STATE_CACHE["val"] = fetch_live_trading_state()
+            _STATE_CACHE["ts"] = now
+        return _STATE_CACHE["val"]
 
 
 # =========================================================
@@ -183,12 +273,22 @@ def _pick_default_leverage(max_lev) -> int:
     return valid[-1] if valid else LEVERAGE_VALUES[0]
 
 
-def build_chart_card(row: dict) -> dbc.Col:
-    sym = row["symbol"]
-    safe_id = sym.replace("/", "-")
+def _stats_children(row: dict) -> list:
+    """A kártya statisztika-sora (1h / 15m / 24h / forgalom) — 30 mp-enként frissül, a kártya újraépítése nélkül."""
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
     r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
+    return [
+        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
+        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
+        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
+        html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
+    ]
+
+
+def build_chart_card(row: dict) -> dbc.Col:
+    sym = row["symbol"]
+    safe_id = sym.replace("/", "-")
 
     is_spot = row.get("market_type") == "spot"
     lev = row.get("max_leverage")
@@ -258,7 +358,12 @@ def build_chart_card(row: dict) -> dbc.Col:
                         ),
                         html.Div(
                             [
-                                html.Span(_fmt_price(row.get("close")), className="text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
+                                html.Span(
+                                    _fmt_price(row.get("close")),
+                                    id={"type": "card-price", "symbol": sym},
+                                    className="text-light me-2",
+                                    style={"fontFamily": "monospace", "fontSize": "0.85rem"},
+                                ),
                                 html.Button(
                                     "⤢",
                                     id={"type": "expand-btn", "symbol": sym},
@@ -273,12 +378,8 @@ def build_chart_card(row: dict) -> dbc.Col:
                     className="d-flex justify-content-between align-items-center mb-1",
                 ),
                 html.Div(
-                    [
-                        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
-                        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
-                        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
-                        html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
-                    ],
+                    _stats_children(row),
+                    id={"type": "card-stats", "symbol": sym},
                     className="d-flex justify-content-between mb-2",
                     style={"fontSize": "0.72rem", "fontFamily": "monospace"},
                 ),
@@ -340,8 +441,12 @@ layout = dbc.Container(
     [
         html.Div(id="page-load-trigger", style={"display": "none"}),
         html.Div(id="lwc-render-trigger", style={"display": "none"}),
-        dcc.Interval(id="lwc-timer", interval=30_000, n_intervals=0),
+        html.Div(id="lwc-modal-render-trigger", style={"display": "none"}),
+        dcc.Interval(id="lwc-timer", interval=CHART_REFRESH_MS, n_intervals=0),
+        dcc.Interval(id="pos-timer", interval=POS_REFRESH_MS, n_intervals=0),
         dcc.Store(id="lwc-store"),
+        dcc.Store(id="lwc-modal-store", data=None),
+        dcc.Store(id="grid-symbols-store", data=[]),
         dcc.Store(id="modal-symbol-store", data=None),
         dcc.Store(id="active-levels-store", data={}),
         dcc.Store(id="trade-log-store", data=[]),
@@ -382,7 +487,7 @@ layout = dbc.Container(
                         input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
                     ),
                     xs=12,
-                    lg=7,
+                    lg=6,
                     className="mb-2 mb-lg-0",
                 ),
                 dbc.Col(
@@ -394,7 +499,7 @@ layout = dbc.Container(
                         searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
-                    xs=7,
+                    xs=6,
                     sm=5,
                     lg=3,
                 ),
@@ -407,9 +512,24 @@ layout = dbc.Container(
                         searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
-                    xs=5,
-                    sm=3,
+                    xs=4,
+                    sm=4,
                     lg=2,
+                ),
+                dbc.Col(
+                    dbc.Button(
+                        "↻",
+                        id="refresh-rank-btn",
+                        color="secondary",
+                        outline=True,
+                        size="sm",
+                        n_clicks=0,
+                        title="Rangsor újraszámolása (a kártyák ilyenkor újraépülnek)",
+                        style={"width": "100%"},
+                    ),
+                    xs=2,
+                    sm=3,
+                    lg=1,
                 ),
             ],
             className="align-items-center g-2",
@@ -434,7 +554,11 @@ layout = dbc.Container(
                         html.Div(
                             [
                                 html.Span("Aktív Pozíciók & TP/SL Szintek", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
-                                html.Span("Élő Bybit V5 Linear (30 mp frissítés)", className="text-secondary", style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
+                                html.Span(
+                                    f"Élő Bybit V5 Linear ({POS_REFRESH_MS // 1000} mp frissítés)",
+                                    className="text-secondary",
+                                    style={"fontSize": "0.75rem", "fontFamily": "monospace"},
+                                ),
                             ],
                             className="d-flex justify-content-between align-items-center mb-2",
                         ),
@@ -509,40 +633,24 @@ layout = dbc.Container(
 # =========================================================
 # 5. CALLBACKS
 # =========================================================
+
+# --- 5a. Kártyarács: CSAK oldalbetöltésre / rendezésre / darabszám-váltásra / ↻ gombra épül újra.
+#         Így a méret- és tőkeáttét-mezők, a fókusz és a chart zoom nem vesznek el 30 mp-enként.
 @callback(
     Output("charts-grid-container", "children"),
-    Output("lwc-store", "data"),
-    Output("market-summary-badges", "children"),
+    Output("grid-symbols-store", "data"),
     Input("page-load-trigger", "children"),
-    Input("lwc-timer", "n_intervals"),
     Input("sort-by-dropdown", "value"),
     Input("card-limit-dropdown", "value"),
-    Input("modal-symbol-store", "data"),
+    Input("refresh-rank-btn", "n_clicks"),
     prevent_initial_call=False,
 )
-def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol):
-    crypto_df = _query_pl("""
-        SELECT DISTINCT ON (symbol)
-            symbol, timestamp, asset_type, market_type, max_leverage,
-            close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
-            rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
-            vwap_dev_pct, funding, turnover24h
-        FROM pg.silver.bybit_indicators
-        WHERE asset_type = 'crypto' AND timestamp >= NOW() - INTERVAL '30 minutes'
-        ORDER BY symbol, timestamp DESC
-    """)
+def build_chart_grid(_, sort_val, card_limit, __):
+    crypto_df = fetch_screener_df()
 
     if crypto_df.height == 0:
         empty_msg = dbc.Alert("Várakozás a Bybit crypto piaci adatokra (silver tábla még üres)...", color="warning")
-        return [empty_msg], {}, []
-
-    green_cnt = crypto_df.filter(pl.col("r1h") > 0).height
-    red_cnt = crypto_df.filter(pl.col("r1h") < 0).height
-
-    badges = [
-        dbc.Badge(f"Crypto: {crypto_df.height}", color="secondary", className="px-2 py-1"),
-        dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
-    ]
+        return [empty_msg], []
 
     if sort_val and ":" in sort_val:
         sort_col, direction = sort_val.split(":", 1)
@@ -550,36 +658,74 @@ def load_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol)
     else:
         sort_col, is_desc = (sort_val or "turnover24h"), True
 
-    filtered_pl = crypto_df.sort(sort_col, descending=is_desc, nulls_last=True).head(int(card_limit or 12))
+    if sort_col not in _SORT_COLUMNS or sort_col not in crypto_df.columns:
+        sort_col, is_desc = "turnover24h", True
 
-    display_rows = filtered_pl.to_dicts()
-    target_symbols = [r["symbol"] for r in display_rows]
-    fetch_symbols = list(dict.fromkeys(target_symbols + ([modal_symbol] if modal_symbol else [])))
+    rows = crypto_df.sort(sort_col, descending=is_desc, nulls_last=True).head(int(card_limit or 12)).to_dicts()
 
-    if not fetch_symbols:
-        empty_tab = dbc.Alert("Nincs megjeleníthető instrumentum.", color="secondary")
-        return [empty_tab], {}, badges
+    if not rows:
+        return [dbc.Alert("Nincs megjeleníthető instrumentum.", color="secondary")], []
 
-    placeholders = ", ".join(["?"] * len(fetch_symbols))
-    candles_pl = _query_pl(
-        f"""SELECT symbol, timestamp, open, high, low, close, volume
-            FROM pg.bronze.bybit_candles
-            WHERE symbol IN ({placeholders})
-              AND timestamp >= NOW() - INTERVAL '26 hours'
-            ORDER BY symbol, timestamp""",
-        fetch_symbols,
-    )
+    return [build_chart_card(r) for r in rows], [r["symbol"] for r in rows]
 
-    candle_parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
 
-    chart_payload = {"charts": {}, "modalSymbol": modal_symbol}
-    for sym in fetch_symbols:
-        df_c = candle_parts.get((sym,), candles_pl.clear())
-        chart_payload["charts"][sym] = process_symbol_candles_polars(df_c)
+# --- 5b. Kártya-statisztikák + fejléc badge-ek: 30 mp-enként frissülnek, a kártyák újraépítése nélkül.
+@callback(
+    Output({"type": "card-price", "symbol": ALL}, "children"),
+    Output({"type": "card-stats", "symbol": ALL}, "children"),
+    Output("market-summary-badges", "children"),
+    Input("lwc-timer", "n_intervals"),
+    Input("grid-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def refresh_card_stats(_, __):
+    price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
+    stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
 
-    cards = [build_chart_card(row) for row in display_rows]
+    df = fetch_screener_df()
+    if df.height == 0:
+        return [no_update] * len(price_ids), [no_update] * len(stats_ids), []
 
-    return cards, chart_payload, badges
+    green_cnt = df.filter(pl.col("r1h") > 0).height
+    red_cnt = df.filter(pl.col("r1h") < 0).height
+    badges = [
+        dbc.Badge(f"Crypto: {df.height}", color="secondary", className="px-2 py-1"),
+        dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
+    ]
+
+    rows = {r["symbol"]: r for r in df.to_dicts()}
+    prices = [_fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
+    stats = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
+    return prices, stats, badges
+
+
+# --- 5c. Chart adatok (gyertya + indikátor) a rácsban lévő szimbólumokra.
+@callback(
+    Output("lwc-store", "data"),
+    Input("lwc-timer", "n_intervals"),
+    Input("grid-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def load_chart_data(_, symbols):
+    if not symbols:
+        return {}
+    return {"charts": fetch_candles(symbols)}
+
+
+# --- 5d. Modal chart adat: külön store, a modal nyitása nem tölti újra a rácsot.
+@callback(
+    Output("lwc-modal-store", "data"),
+    Input("modal-symbol-store", "data"),
+    Input("lwc-timer", "n_intervals"),
+    prevent_initial_call=False,
+)
+def load_modal_chart_data(sym, _):
+    if not sym:
+        return no_update if ctx.triggered_id == "lwc-timer" else None
+    data = fetch_candles([sym]).get(sym)
+    if not data:
+        return None
+    return {"symbol": sym, "data": data}
 
 
 @callback(
@@ -786,12 +932,14 @@ def render_execution_log_table(trade_log):
     Output("account-summary-panel", "children"),
     Output("positions-table-panel", "children"),
     Input("page-load-trigger", "children"),
-    Input("lwc-timer", "n_intervals"),
+    Input("pos-timer", "n_intervals"),
     Input("active-levels-store", "data"),
     prevent_initial_call=False,
 )
 def refresh_live_account_and_positions(_, n_intervals, active_levels):
-    state = fetch_live_trading_state()
+    # Kereskedés / zárás után friss állapot kell, egyébként a rövid szerveroldali cache szolgál ki.
+    force = ctx.triggered_id == "active-levels-store"
+    state = get_trading_state(force=force)
     summary = state.get("summary", {})
     positions = state.get("positions", [])
 
@@ -936,7 +1084,13 @@ def handle_focus_modal(_, is_open, current_modal_sym):
         return no_update, no_update, no_update, no_update
 
     sym = triggered.get("symbol")
-    row_df = _query_pl("SELECT * FROM pg.silver.bybit_indicators WHERE symbol = ? ORDER BY timestamp DESC LIMIT 1", [sym])
+    if not sym or not _SYMBOL_RE.match(sym):
+        return no_update, no_update, no_update, no_update
+
+    row_df = _pg_pl(
+        f"SELECT * FROM silver.bybit_indicators WHERE symbol = {_sql_lit(sym)} "
+        f"AND timestamp >= NOW() - INTERVAL '2 days' ORDER BY timestamp DESC LIMIT 1"
+    )
 
     if row_df.height == 0:
         return True, sym, f"{sym} — Részletes nézet", [html.Span("Nincs elérhető metrika.")]
@@ -964,14 +1118,26 @@ def handle_focus_modal(_, is_open, current_modal_sym):
     return True, sym, f"{sym} ({r.get('asset_type', '').upper()} / {r.get('market_type', '').upper()})", metrics
 
 
+# --- Kliensoldali renderelés: rács és modal külön (a JS incremental update-et csinál)
 clientside_callback(
     """
     function(payload, indicators) {
-        if (!payload || !payload.charts) return "";
+        if (!payload || !payload.charts) return window.dash_clientside.no_update;
         return window.LWCharts(payload, indicators);
     }
     """,
     Output("lwc-render-trigger", "children"),
     Input("lwc-store", "data"),
+    Input("indicator-selector", "value"),
+)
+
+clientside_callback(
+    """
+    function(payload, indicators) {
+        return window.LWModal(payload, indicators);
+    }
+    """,
+    Output("lwc-modal-render-trigger", "children"),
+    Input("lwc-modal-store", "data"),
     Input("indicator-selector", "value"),
 )
