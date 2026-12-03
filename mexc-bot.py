@@ -1,5 +1,4 @@
 # 2026.12.03 18.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot
-# 2026.12.03 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (5m + asset_type)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -32,8 +31,7 @@ TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
     "NFLX", "PLTR", "MSTR", "COIN", "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL",
     "EWY", "SOXS", "SOXL", "KORU", "QQQ", "SPY", "IWM", "TLT",
-    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM",
-}
+    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM"}
 TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX")
 
 
@@ -80,16 +78,10 @@ class MarketState:
         self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
 
-
 state = MarketState()
 
-
 def _create_mexc_client() -> ccxtpro.mexc:
-    return ccxtpro.mexc({
-        "enableRateLimit": True,
-        "options": {"defaultType": "swap"},
-    })
-
+    return ccxtpro.mexc({"enableRateLimit": True, "options": {"defaultType": "swap"}})
 
 # =========================
 # UNIVERSE & TICKER DISCOVERY (1 REST CALL)
@@ -99,7 +91,6 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
         await ex_rest.load_markets(reload=reload_markets)
 
     raw_tickers = await ex_rest.fetch_tickers()
-
     qualifying: list[tuple[str, float]] = []
     new_ticker_cache: dict[str, dict] = {}
     new_lev_map: dict[str, int] = {}
@@ -153,10 +144,7 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: f
     ws_symbol = to_linear(symbol)
     while True:
         try:
-            ohlcv = await asyncio.wait_for(
-                exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2),
-                timeout=240.0,
-            )
+            ohlcv = await asyncio.wait_for(exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=60.0)
             if ohlcv:
                 sym_bars = state.ohlcv.setdefault(symbol, {})
                 for bar in ohlcv[-2:]:
@@ -220,8 +208,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 tradfi_cnt = len(selected) - crypto_cnt
                 log.info(
                     f"[TICKER/UNIVERSE] Aktív: {len(watcher_tasks)} pár (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}"
-                )
+                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}")
             except Exception as e:
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
@@ -275,13 +262,7 @@ async def db_writer_loop(pipeline) -> None:
 
             if records:
                 async with state.pipeline_lock:
-                    await asyncio.to_thread(
-                        pipeline.run,
-                        records,
-                        table_name="mexc_candles",
-                        write_disposition="merge",
-                        primary_key=["symbol", "timestamp"],
-                    )
+                    await asyncio.to_thread(pipeline.run, records, table_name="mexc_candles", write_disposition="merge", primary_key=["symbol", "timestamp"])
                 log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
@@ -308,11 +289,7 @@ async def db_writer_loop(pipeline) -> None:
 async def main() -> None:
     ex_rest = _create_mexc_client()
 
-    pipeline = dlt.pipeline(
-        pipeline_name="crypto_candles_mexc",
-        destination=dlt.destinations.postgres(credentials=DB_URL),
-        dataset_name="bronze",
-    )
+    pipeline = dlt.pipeline(pipeline_name="crypto_candles_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
     pipeline.abort_packages()
 
     tasks = [
