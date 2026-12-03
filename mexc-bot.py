@@ -1,4 +1,5 @@
 # 2026.12.03 18.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot
+# 2026.12.04 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -16,16 +17,17 @@ log = logging.getLogger(__name__)
 # =========================
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 
-TIMEFRAME         = "5m"      # Natív MEXC Futures 5m WS idősík
-POLL_INTERVAL     = 75        # 60-90 sec közötti DB upsert
-TICKER_INTERVAL   = 150        # Ticker cache frissítés (1 REST hívás / ciklus)
-UNIVERSE_INTERVAL = 900       # Szimbólum lista újraszűrése (15 perc)
-CLEANUP_HOURS     = 60        # Megtartott adatok hossza (óra)
+TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
+POLL_INTERVAL      = 75        # DB upsert interval (sec)
+TICKER_INTERVAL    = 150       # Ticker cache refresh (1 bulk REST call / cycle)
+UNIVERSE_INTERVAL  = 900       # Full market reload interval (15 min)
+CLEANUP_HOURS      = 60        # Retention window (hours)
 
-MIN_LEVERAGE      = 20        # Minimum tőkeáttét (20x)
-MIN_TURNOVER_24H  = 500_000   # Minimum 24h forgalom ($500,000)
-MAX_SYMBOLS       = 200       # Biztonsági felső korlát
-WS_SHARD_SIZE     = 30        # Max csatorna / WebSocket kapcsolat
+MIN_LEVERAGE       = 20        # Minimum maxLeverage (20x)
+MIN_TURNOVER_24H   = 300_000   # Minimum 24h turnover ($300,000)
+MAX_CRYPTO_SYMBOLS = 250       # Dedicated cap for crypto pairs
+MAX_TRADFI_SYMBOLS = 50        # Dedicated cap for TradFi pairs
+WS_SHARD_SIZE      = 30        # Channels per WebSocket client
 
 TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
@@ -69,7 +71,8 @@ def classify_asset_type(clean_sym: str, market: dict) -> str:
 # =========================
 class MarketState:
     def __init__(self) -> None:
-        self.ohlcv: dict[str, dict[int, list]] = {}   # symbol -> {ts_ms: bar} (utolsó 2 db 5m gyertya)
+        self.ohlcv: dict[str, dict[int, list]] = {}      # symbol -> {ts_ms: bar}
+        self.flushed_bars: dict[str, dict[int, tuple]] = {}  # symbol -> {ts_ms: bar_tuple}
         self.ticker_cache: dict[str, dict] = {}
         self.leverage_map: dict[str, int] = {}
         self.contract_size_map: dict[str, float] = {}
@@ -78,10 +81,13 @@ class MarketState:
         self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
 
+
 state = MarketState()
+
 
 def _create_mexc_client() -> ccxtpro.mexc:
     return ccxtpro.mexc({"enableRateLimit": True, "options": {"defaultType": "swap"}})
+
 
 # =========================
 # UNIVERSE & TICKER DISCOVERY (1 REST CALL)
@@ -91,7 +97,9 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
         await ex_rest.load_markets(reload=reload_markets)
 
     raw_tickers = await ex_rest.fetch_tickers()
-    qualifying: list[tuple[str, float]] = []
+    crypto_qualifying: list[tuple[str, float]] = []
+    tradfi_qualifying: list[tuple[str, float]] = []
+
     new_ticker_cache: dict[str, dict] = {}
     new_lev_map: dict[str, int] = {}
     new_csize_map: dict[str, float] = {}
@@ -116,14 +124,22 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
             continue
 
         clean_sym = ccxt_sym.replace(":USDT", "")
-        qualifying.append((clean_sym, turnover_24h))
+        a_type = classify_asset_type(clean_sym, market)
+
+        if a_type == "tradfi":
+            tradfi_qualifying.append((clean_sym, turnover_24h))
+        else:
+            crypto_qualifying.append((clean_sym, turnover_24h))
+
         new_ticker_cache[clean_sym] = ticker
         new_lev_map[clean_sym] = max_lev
         new_csize_map[clean_sym] = _safe_float(market.get("contractSize"), default=1.0) or 1.0
-        new_atype_map[clean_sym] = classify_asset_type(clean_sym, market)
+        new_atype_map[clean_sym] = a_type
 
-    qualifying.sort(key=lambda x: x[1], reverse=True)
-    selected = [sym for sym, _ in qualifying[:MAX_SYMBOLS]]
+    crypto_qualifying.sort(key=lambda x: x[1], reverse=True)
+    tradfi_qualifying.sort(key=lambda x: x[1], reverse=True)
+
+    selected = ([sym for sym, _ in crypto_qualifying[:MAX_CRYPTO_SYMBOLS]] + [sym for sym, _ in tradfi_qualifying[:MAX_TRADFI_SYMBOLS]])
 
     state.ticker_cache = new_ticker_cache
     state.leverage_map = new_lev_map
@@ -153,6 +169,11 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: f
                     for old_ts in sorted(sym_bars.keys())[:-2]:
                         del sym_bars[old_ts]
         except asyncio.CancelledError:
+            try:
+                if hasattr(exchange, "un_watch_ohlcv"):
+                    await asyncio.wait_for(exchange.un_watch_ohlcv(ws_symbol, timeframe=TIMEFRAME), timeout=3.0)
+            except Exception:
+                pass
             break
         except Exception as e:
             err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
@@ -193,42 +214,39 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
                 removed = current_set - selected_set
                 removed_tasks = []
-                
                 for sym in removed:
-                    task, shard_idx = watcher_tasks.pop(sym)     
-                    task.cancel()     
+                    task, shard_idx = watcher_tasks.pop(sym)
+                    task.cancel()
                     ws_client_counts[shard_idx] = max(0, ws_client_counts[shard_idx] - 1)
-                    state.ohlcv.pop(sym, None)              
+                    state.ohlcv.pop(sym, None)
+                    state.flushed_bars.pop(sym, None)
                     removed_tasks.append(task)
-                
+
                 if removed_tasks:
                     await asyncio.gather(*removed_tasks, return_exceptions=True)
-                
+
                 added = [s for s in selected if s not in watcher_tasks]
-                
                 for i, sym in enumerate(added):
                     client, shard_idx = _assign_ws_client()
-                    delay = (i % WS_SHARD_SIZE) * 0.12
-                    t = asyncio.create_task(watch_ohlcv_symbol(client, sym, start_delay=delay), name=f"ws-mexc-{sym}")     
+                    delay = i * 0.05  # Global 20 subs/sec rate-safe stagger across all shards
+                    t = asyncio.create_task(watch_ohlcv_symbol(client, sym, start_delay=delay), name=f"ws-mexc-{sym}")
                     watcher_tasks[sym] = (t, shard_idx)
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
                 tradfi_cnt = len(selected) - crypto_cnt
                 log.info(
-                    f"[TICKER/UNIVERSE] Aktív: {len(watcher_tasks)} pár (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}")
+                    f"[TICKER/UNIVERSE] Active: {len(watcher_tasks)} pairs (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
+                    f"+{len(added)} / -{len(removed)} | WS shards: {len(ws_clients)}")
             except Exception as e:
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
             await asyncio.sleep(TICKER_INTERVAL)
-            
-    
     finally:
-        remaining_tasks = [task for task, _ in watcher_tasks.values()]  
+        remaining_tasks = [task for task, _ in watcher_tasks.values()]
         for task in remaining_tasks:
-            task.cancel()  
+            task.cancel()
         if remaining_tasks:
-            await asyncio.gather(*remaining_tasks, return_exceptions=True) 
+            await asyncio.gather(*remaining_tasks, return_exceptions=True)
         await asyncio.gather(*(client.close() for client in ws_clients), return_exceptions=True)
         log.info("[WS] All watchers stopped. WebSocket clients closed.")
 
@@ -244,6 +262,8 @@ async def db_writer_loop(pipeline) -> None:
 
         try:
             records = []
+            pending_marks: list[tuple[str, int, tuple]] = []
+
             for sym in list(state.active_symbols):
                 bars_map = state.ohlcv.get(sym)
                 if not bars_map:
@@ -252,12 +272,23 @@ async def db_writer_loop(pipeline) -> None:
                 ticker = state.ticker_cache.get(sym) or {}
                 info = ticker.get("info") or {}
                 a_type = state.asset_type_map.get(sym, "crypto")
+                sym_flushed = state.flushed_bars.setdefault(sym, {})
 
-                for bar in list(bars_map.values()):
+                sorted_ts = sorted(bars_map.keys())
+                latest_ts = sorted_ts[-1]
+
+                for ts_ms in sorted_ts:
+                    bar = bars_map[ts_ms]
+                    bar_sig = (bar[1], bar[2], bar[3], bar[4], bar[5])
+                    # Skip unchanged closed candles; always upsert the active (latest) candle
+                    if ts_ms != latest_ts and sym_flushed.get(ts_ms) == bar_sig:
+                        continue
+
+                    pending_marks.append((sym, ts_ms, bar_sig))
                     records.append({
                         "symbol":        sym,
                         "asset_type":    a_type,
-                        "timestamp":     datetime.fromtimestamp(bar[0] / 1000, tz=UTC),
+                        "timestamp":     datetime.fromtimestamp(ts_ms / 1000, tz=UTC),
                         "open":          _safe_float(bar[1]),
                         "high":          _safe_float(bar[2]),
                         "low":           _safe_float(bar[3]),
@@ -272,11 +303,19 @@ async def db_writer_loop(pipeline) -> None:
                         "price24hpcnt":  _safe_float(info.get("riseFallRate")),
                         "funding":       _safe_float(info.get("fundingRate")),
                         "max_leverage":  state.leverage_map.get(sym),
+                        "contract_size": state.contract_size_map.get(sym),
                     })
 
             if records:
                 async with state.pipeline_lock:
                     await asyncio.to_thread(pipeline.run, records, table_name="mexc_candles", write_disposition="merge", primary_key=["symbol", "timestamp"])
+                for sym, ts_ms, bar_sig in pending_marks:
+                    f_map = state.flushed_bars.setdefault(sym, {})
+                    f_map[ts_ms] = bar_sig
+                    if len(f_map) > 4:
+                        for old_ts in sorted(f_map.keys())[:-4]:
+                            del f_map[old_ts]
+
                 log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
@@ -288,6 +327,7 @@ async def db_writer_loop(pipeline) -> None:
                     def _cleanup():
                         with pipeline.sql_client() as client:
                             tname = client.make_qualified_table_name("mexc_candles")
+                            client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_candles_ts ON {tname} (timestamp)")
                             client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", (threshold,))
 
                     await asyncio.to_thread(_cleanup)
