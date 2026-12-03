@@ -17,8 +17,8 @@ log = logging.getLogger(__name__)
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 
 TIMEFRAME         = "5m"      # Natív MEXC Futures 5m WS idősík
-POLL_INTERVAL     = 75        # 60-90 sec közötti DB upsert
-TICKER_INTERVAL   = 150       # Ticker cache frissítés (1 REST hívás / ciklus)
+POLL_INTERVAL     = 90        # 60-90 sec közötti DB upsert
+TICKER_INTERVAL   = 90        # Ticker cache frissítés (1 REST hívás / ciklus)
 UNIVERSE_INTERVAL = 900       # Szimbólum lista újraszűrése (15 perc)
 CLEANUP_HOURS     = 60        # Megtartott adatok hossza (óra)
 
@@ -31,7 +31,8 @@ TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
     "NFLX", "PLTR", "MSTR", "COIN", "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL",
     "EWY", "SOXS", "SOXL", "KORU", "QQQ", "SPY", "IWM", "TLT",
-    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM"}
+    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM",
+}
 TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX")
 
 
@@ -63,6 +64,7 @@ def classify_asset_type(clean_sym: str, market: dict) -> str:
 
     return "crypto"
 
+
 # =========================
 # SHARED STATE
 # =========================
@@ -74,13 +76,18 @@ class MarketState:
         self.contract_size_map: dict[str, float] = {}
         self.asset_type_map: dict[str, str] = {}
         self.active_symbols: list[str] = []
-        self.last_cleanup: float = 0.0
+        self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
+
 
 state = MarketState()
 
+
 def _create_mexc_client() -> ccxtpro.mexc:
-    return ccxtpro.mexc({"enableRateLimit": True, "options": {"defaultType": "swap"}})
+    return ccxtpro.mexc({
+        "enableRateLimit": True,
+        "options": {"defaultType": "swap"},
+    })
 
 
 # =========================
@@ -145,7 +152,10 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: f
     ws_symbol = to_linear(symbol)
     while True:
         try:
-            ohlcv = await asyncio.wait_for(exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=60.0)
+            ohlcv = await asyncio.wait_for(
+                exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2),
+                timeout=240.0,
+            )
             if ohlcv:
                 sym_bars = state.ohlcv.setdefault(symbol, {})
                 for bar in ohlcv[-2:]:
@@ -209,7 +219,8 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 tradfi_cnt = len(selected) - crypto_cnt
                 log.info(
                     f"[TICKER/UNIVERSE] Aktív: {len(watcher_tasks)} pár (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}")
+                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}"
+                )
             except Exception as e:
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
@@ -262,7 +273,13 @@ async def db_writer_loop(pipeline) -> None:
 
             if records:
                 async with state.pipeline_lock:
-                    await asyncio.to_thread(pipeline.run, records, table_name="mexc_candles", write_disposition="merge", primary_key=["symbol", "timestamp"])
+                    await asyncio.to_thread(
+                        pipeline.run,
+                        records,
+                        table_name="mexc_candles",
+                        write_disposition="merge",
+                        primary_key=["symbol", "timestamp"],
+                    )
                 log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
@@ -282,13 +299,18 @@ async def db_writer_loop(pipeline) -> None:
                 log.error(f"[CLEANUP] Failed: {type(e).__name__}: {e}")
             state.last_cleanup = now
 
+
 # =========================
 # MAIN
 # =========================
 async def main() -> None:
     ex_rest = _create_mexc_client()
 
-    pipeline = dlt.pipeline(pipeline_name="crypto_candles_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
+    pipeline = dlt.pipeline(
+        pipeline_name="crypto_candles_mexc",
+        destination=dlt.destinations.postgres(credentials=DB_URL),
+        dataset_name="bronze",
+    )
     pipeline.abort_packages()
 
     tasks = [
