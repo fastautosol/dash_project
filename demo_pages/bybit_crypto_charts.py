@@ -1,4 +1,4 @@
-# 2026.12.03 v2 — Lightweight Charts v5 (Crypto + Market Trade & Live Position Panel)
+# 2026.12.03 18.00
 import os
 import re
 import time
@@ -513,21 +513,6 @@ layout = dbc.Container(
                     sm=4,
                     lg=2,
                 ),
-                dbc.Col(
-                    dbc.Button(
-                        "↻",
-                        id="refresh-rank-btn",
-                        color="secondary",
-                        outline=True,
-                        size="sm",
-                        n_clicks=0,
-                        title="Rangsor újraszámolása (a kártyák ilyenkor újraépülnek)",
-                        style={"width": "100%"},
-                    ),
-                    xs=2,
-                    sm=3,
-                    lg=1,
-                ),
             ],
             className="align-items-center g-2",
             style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
@@ -630,19 +615,15 @@ layout = dbc.Container(
 # =========================================================
 # 5. CALLBACKS
 # =========================================================
-
-# --- 5a. Kártyarács: CSAK oldalbetöltésre / rendezésre / darabszám-váltásra / ↻ gombra épül újra.
-#         Így a méret- és tőkeáttét-mezők, a fókusz és a chart zoom nem vesznek el 30 mp-enként.
 @callback(
     Output("charts-grid-container", "children"),
     Output("grid-symbols-store", "data"),
     Input("page-load-trigger", "children"),
     Input("sort-by-dropdown", "value"),
     Input("card-limit-dropdown", "value"),
-    Input("refresh-rank-btn", "n_clicks"),
-    prevent_initial_call=False,
-)
-def build_chart_grid(_, sort_val, card_limit, __):
+    prevent_initial_call=False)
+
+def build_chart_grid(_, sort_val, card_limit):
     crypto_df = fetch_screener_df()
 
     if crypto_df.height == 0:
@@ -673,8 +654,8 @@ def build_chart_grid(_, sort_val, card_limit, __):
     Output("market-summary-badges", "children"),
     Input("lwc-timer", "n_intervals"),
     Input("grid-symbols-store", "data"),
-    prevent_initial_call=False,
-)
+    prevent_initial_call=False)
+
 def refresh_card_stats(_, __):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
@@ -687,8 +668,7 @@ def refresh_card_stats(_, __):
     red_cnt = df.filter(pl.col("r1h") < 0).height
     badges = [
         dbc.Badge(f"Crypto: {df.height}", color="secondary", className="px-2 py-1"),
-        dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
-    ]
+        dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1")]
 
     rows = {r["symbol"]: r for r in df.to_dicts()}
     prices = [_fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
@@ -701,8 +681,8 @@ def refresh_card_stats(_, __):
     Output("lwc-store", "data"),
     Input("lwc-timer", "n_intervals"),
     Input("grid-symbols-store", "data"),
-    prevent_initial_call=False,
-)
+    prevent_initial_call=False)
+
 def load_chart_data(_, symbols):
     if not symbols:
         return {}
@@ -714,8 +694,8 @@ def load_chart_data(_, symbols):
     Output("lwc-modal-store", "data"),
     Input("modal-symbol-store", "data"),
     Input("lwc-timer", "n_intervals"),
-    prevent_initial_call=False,
-)
+    prevent_initial_call=False)
+
 def load_modal_chart_data(sym, _):
     if not sym:
         return no_update if ctx.triggered_id == "lwc-timer" else None
@@ -737,8 +717,8 @@ def load_modal_chart_data(sym, _):
     State({"type": "qty-input", "symbol": ALL}, "id"),
     State("trade-log-store", "data"),
     State("active-levels-store", "data"),
-    prevent_initial_call=True,
-)
+    prevent_initial_call=True)
+
 def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade_log, active_levels):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
