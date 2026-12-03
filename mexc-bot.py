@@ -24,7 +24,7 @@ UNIVERSE_INTERVAL  = 900       # Full market reload interval (15 min)
 CLEANUP_HOURS      = 60        # Retention window (hours)
 
 MIN_LEVERAGE       = 20        # Minimum maxLeverage (20x)
-MIN_TURNOVER_24H   = 300_000   # Minimum 24h turnover ($300,000)
+MIN_TURNOVER_24H   = 250_000   # Minimum 24h turnover ($250,000)
 MAX_CRYPTO_SYMBOLS = 250       # Dedicated cap for crypto pairs
 MAX_TRADFI_SYMBOLS = 50        # Dedicated cap for TradFi pairs
 WS_SHARD_SIZE      = 30        # Channels per WebSocket client
