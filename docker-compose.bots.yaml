@@ -9,7 +9,7 @@ x-bot-env: &bot-env
   TZ: ${TZ:-Europe/Berlin}
 
 services:
-  crypto-alert-bot:
+  bybit-bot:
     build:
       context: .
       dockerfile: Dockerfile.bot
@@ -30,7 +30,7 @@ services:
     networks:
       - n8n-shared-net
 
-  crypto-candles-bot:
+  mexc-bot:
     image: custom-crypto-bot:latest
     pull_policy: never
     container_name: crypto-candles-bot
