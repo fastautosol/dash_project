@@ -13,8 +13,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.bot
-    image: custom-crypto-bot:latest
-    container_name: crypto-alert-bot
+    image: custom-bybit-bot:latest
+    container_name: bybit-bot
     restart: unless-stopped
     environment:
       <<: *bot-env
@@ -31,9 +31,9 @@ services:
       - n8n-shared-net
 
   mexc-bot:
-    image: custom-crypto-bot:latest
+    image: custom-mexc-bot:latest
     pull_policy: never
-    container_name: crypto-candles-bot
+    container_name: mexc-bot
     restart: unless-stopped
     depends_on:
       - crypto-alert-bot
