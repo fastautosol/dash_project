@@ -31,12 +31,12 @@ services:
       - n8n-shared-net
 
   mexc-bot:
-    image: custom-mexc-bot:latest
+    image: custom-bybit-bot:latest
     pull_policy: never
     container_name: mexc-bot
     restart: unless-stopped
     depends_on:
-      - crypto-alert-bot
+      - bybit-bot
     environment:
       <<: *bot-env
     command: ["python", "mexc-bot.py"]
@@ -53,4 +53,4 @@ services:
 networks:
   n8n-shared-net:
     external: true
-    name: n8n-shared-net 
+    name: n8n-shared-net
