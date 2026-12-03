@@ -7,4 +7,4 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements-bot.t
 COPY bybit-bot.py .
 COPY bybit_silver.py .
 COPY bybit_history.py .
-COPY candles-bot.py .
+COPY mexc-bot.py .
