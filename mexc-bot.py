@@ -195,10 +195,8 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 removed_tasks = []
                 
                 for sym in removed:
-                    task, shard_idx = watcher_tasks.pop(sym)
-                
-                    task.cancel()
-                
+                    task, shard_idx = watcher_tasks.pop(sym)     
+                    task.cancel()     
                     ws_client_counts[shard_idx] = max(0, ws_client_counts[shard_idx] - 1)
                     state.ohlcv.pop(sym, None)              
                     removed_tasks.append(task)
@@ -223,10 +221,16 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
             await asyncio.sleep(TICKER_INTERVAL)
+            
+    
     finally:
-        for task, _ in watcher_tasks.values():
-            task.cancel()
-        await asyncio.gather(*(c.close() for c in ws_clients), return_exceptions=True)
+        remaining_tasks = [task for task, _ in watcher_tasks.values()]  
+        for task in remaining_tasks:
+            task.cancel()  
+        if remaining_tasks:
+            await asyncio.gather(*remaining_tasks, return_exceptions=True) 
+        await asyncio.gather(*(client.close() for client in ws_clients), return_exceptions=True)
+        log.info("[WS] All watchers stopped. WebSocket clients closed.")
 
 
 # =========================
