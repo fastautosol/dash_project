@@ -112,9 +112,7 @@ _IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", 
 # 2. POLARS INDIKÁTOR SZÁMÍTÓ MOTOR
 # =========================================================
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
-    """Az indikátorokat a TELJES lekért (bemelegítéssel együtt) adaton számolja,
-    és csak a végén vág MAX_CANDLES-re. A `time` valódi UTC epoch (mp);
-    a Budapest-idő megjelenítést a JS oldal végzi (Intl), így DST-biztos."""
+
     if df_symbol_pl.height == 0:
         return {"candles": [], "indicators": []}
 
