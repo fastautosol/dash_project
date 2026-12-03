@@ -16,16 +16,24 @@ log = logging.getLogger(__name__)
 # =========================
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 
-TIMEFRAME         = "3m"
-POLL_INTERVAL     = 90       # 60-90 sec közötti DB upsert
-TICKER_INTERVAL   = 180      # Ticker cache frissítés (1 REST hívás / ciklus)
-UNIVERSE_INTERVAL = 900      # Szimbólum lista újraszűrése (15 perc)
-CLEANUP_HOURS     = 60       # Megtartott adatok hossza (óra)
+TIMEFRAME         = "5m"      # Natív MEXC Futures 5m WS idősík
+POLL_INTERVAL     = 75        # 60-90 sec közötti DB upsert
+TICKER_INTERVAL   = 300       # Ticker cache frissítés (1 REST hívás / ciklus)
+UNIVERSE_INTERVAL = 900       # Szimbólum lista újraszűrése (15 perc)
+CLEANUP_HOURS     = 60        # Megtartott adatok hossza (óra)
 
-MIN_LEVERAGE      = 20       # Minimum tőkeáttét (20x)
-MIN_TURNOVER_24H  = 500_000  # Minimum 24h forgalom ($500,000)
-MAX_SYMBOLS       = 150      # Biztonsági felső korlát (max 5 WS kapcsolat)
-WS_SHARD_SIZE     = 30       # Max csatorna / WebSocket kapcsolat (MEXC WS limit miatt)
+MIN_LEVERAGE      = 20        # Minimum tőkeáttét (20x)
+MIN_TURNOVER_24H  = 500_000   # Minimum 24h forgalom ($500,000)
+MAX_SYMBOLS       = 150       # Biztonsági felső korlát
+WS_SHARD_SIZE     = 30        # Max csatorna / WebSocket kapcsolat
+
+TRADFI_BASES = {
+    "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
+    "NFLX", "PLTR", "MSTR", "COIN", "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL",
+    "EWY", "SOXS", "SOXL", "KORU", "QQQ", "SPY", "IWM", "TLT",
+    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM",
+}
+TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX")
 
 
 def to_linear(symbol: str) -> str:
@@ -41,15 +49,32 @@ def _safe_float(value, default: float | None = 0.0) -> float | None:
         return default
 
 
+def classify_asset_type(clean_sym: str, market: dict) -> str:
+    base = clean_sym.split("/", 1)[0].upper()
+    if base.endswith("STOCK") or base in TRADFI_BASES:
+        return "tradfi"
+
+    info = market.get("info") or {}
+    plates = info.get("conceptPlate") or []
+    if isinstance(plates, str):
+        plates = [plates]
+    plate_str = " ".join(str(p).upper() for p in plates)
+    if any(kw in plate_str for kw in TRADFI_PLATE_KEYWORDS):
+        return "tradfi"
+
+    return "crypto"
+
+
 # =========================
 # SHARED STATE
 # =========================
 class MarketState:
     def __init__(self) -> None:
-        self.ohlcv: dict[str, dict[int, list]] = {}   # symbol -> {ts_ms: bar} (utolsó 2 gyertya)
+        self.ohlcv: dict[str, dict[int, list]] = {}   # symbol -> {ts_ms: bar} (utolsó 2 db 5m gyertya)
         self.ticker_cache: dict[str, dict] = {}
         self.leverage_map: dict[str, int] = {}
         self.contract_size_map: dict[str, float] = {}
+        self.asset_type_map: dict[str, str] = {}
         self.active_symbols: list[str] = []
         self.last_cleanup: float = 0.0
         self.pipeline_lock = asyncio.Lock()
@@ -73,6 +98,7 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     new_ticker_cache: dict[str, dict] = {}
     new_lev_map: dict[str, int] = {}
     new_csize_map: dict[str, float] = {}
+    new_atype_map: dict[str, str] = {}
 
     for ccxt_sym, market in ex_rest.markets.items():
         if not (market.get("swap") and market.get("linear") and market.get("quote") == "USDT" and market.get("active", True)):
@@ -88,7 +114,6 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
             continue
 
         t_info = ticker.get("info") or {}
-        # MEXC contract tickerben az 'amount24' az USDT forgalom (CCXT quoteVolume)
         turnover_24h = _safe_float(ticker.get("quoteVolume") or t_info.get("amount24"), default=0.0) or 0.0
         if turnover_24h < MIN_TURNOVER_24H:
             continue
@@ -98,6 +123,7 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
         new_ticker_cache[clean_sym] = ticker
         new_lev_map[clean_sym] = max_lev
         new_csize_map[clean_sym] = _safe_float(market.get("contractSize"), default=1.0) or 1.0
+        new_atype_map[clean_sym] = classify_asset_type(clean_sym, market)
 
     qualifying.sort(key=lambda x: x[1], reverse=True)
     selected = [sym for sym, _ in qualifying[:MAX_SYMBOLS]]
@@ -105,13 +131,14 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     state.ticker_cache = new_ticker_cache
     state.leverage_map = new_lev_map
     state.contract_size_map = new_csize_map
+    state.asset_type_map = new_atype_map
     state.active_symbols = selected
 
     return selected
 
 
 # =========================
-# WEBSOCKET — OHLCV WATCHER
+# WEBSOCKET — 5M OHLCV WATCHER
 # =========================
 async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: float = 0.0) -> None:
     if start_delay > 0:
@@ -120,7 +147,7 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: f
     ws_symbol = to_linear(symbol)
     while True:
         try:
-            ohlcv = await asyncio.wait_for( exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=60.0)
+            ohlcv = await asyncio.wait_for(exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=60.0)
             if ohlcv:
                 sym_bars = state.ohlcv.setdefault(symbol, {})
                 for bar in ohlcv[-2:]:
@@ -131,7 +158,8 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: f
         except asyncio.CancelledError:
             break
         except Exception as e:
-            log.warning(f"[WS] {symbol} error: {e} — reconnecting in 3s")
+            err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+            log.warning(f"[WS] {symbol} error ({err_txt}) — reconnecting in 3s")
             await asyncio.sleep(3)
 
 
@@ -166,14 +194,12 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 selected_set = set(selected)
                 current_set = set(watcher_tasks.keys())
 
-                # 1. Kieső párok leállítása
                 for sym in current_set - selected_set:
                     task, shard_idx = watcher_tasks.pop(sym)
                     task.cancel()
                     ws_client_counts[shard_idx] = max(0, ws_client_counts[shard_idx] - 1)
                     state.ohlcv.pop(sym, None)
 
-                # 2. Új párok indítása (lépcsőzetes subscribe a WS flood elkerülésére)
                 added = [s for s in selected if s not in watcher_tasks]
                 for i, sym in enumerate(added):
                     client, shard_idx = _assign_ws_client()
@@ -181,12 +207,14 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                     t = asyncio.create_task(watch_ohlcv_symbol(client, sym, start_delay=delay), name=f"ws-mexc-{sym}")
                     watcher_tasks[sym] = (t, shard_idx)
 
+                crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
+                tradfi_cnt = len(selected) - crypto_cnt
                 log.info(
-                    f"[TICKER/UNIVERSE] Aktív: {len(watcher_tasks)} pár (>= {MIN_LEVERAGE}x, >= ${MIN_TURNOVER_24H:,.0f}) | "
-                    f"+{len(added)} / -{len(current_set - selected_set)} | WS kapcsolatok: {len(ws_clients)}"
+                    f"[TICKER/UNIVERSE] Aktív: {len(watcher_tasks)} pár (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
+                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}"
                 )
             except Exception as e:
-                log.warning(f"[TICKER/UNIVERSE] refresh failed: {e}")
+                log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
             await asyncio.sleep(TICKER_INTERVAL)
     finally:
@@ -212,10 +240,11 @@ async def db_writer_loop(pipeline) -> None:
 
             ticker = state.ticker_cache.get(sym) or {}
             info = ticker.get("info") or {}
-       
+
             for bar in list(bars_map.values()):
                 records.append({
                     "symbol":        sym,
+                    "asset_type":    a_type,
                     "timestamp":     datetime.fromtimestamp(bar[0] / 1000, tz=UTC),
                     "open":          _safe_float(bar[1]),
                     "high":          _safe_float(bar[2]),
@@ -237,9 +266,9 @@ async def db_writer_loop(pipeline) -> None:
             try:
                 async with state.pipeline_lock:
                     await asyncio.to_thread(pipeline.run, records, table_name="mexc_candles", write_disposition="merge", primary_key=["symbol", "timestamp"])
-                log.info(f"[DB] Upserted {len(records)} rows ({len(state.active_symbols)} symbols)")
+                log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
             except Exception as e:
-                log.error(f"[DB] Upsert failed: {e}")
+                log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
 
         if now - state.last_cleanup >= 3600:
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
@@ -253,7 +282,7 @@ async def db_writer_loop(pipeline) -> None:
                     await asyncio.to_thread(_cleanup)
                 log.info(f"[CLEANUP] Removed mexc_candles older than {CLEANUP_HOURS}h")
             except Exception as e:
-                log.error(f"[CLEANUP] Failed: {e}")
+                log.error(f"[CLEANUP] Failed: {type(e).__name__}: {e}")
             state.last_cleanup = now
 
 
@@ -268,7 +297,8 @@ async def main() -> None:
 
     tasks = [
         asyncio.create_task(ticker_and_universe_loop(ex_rest), name="mexc-universe-ticker"),
-        asyncio.create_task(db_writer_loop(pipeline), name="mexc-db-writer")]
+        asyncio.create_task(db_writer_loop(pipeline), name="mexc-db-writer"),
+    ]
 
     try:
         await asyncio.gather(*tasks)
