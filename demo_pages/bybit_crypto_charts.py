@@ -33,14 +33,11 @@ duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} h
 # ---------------------------------------------------------
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
-
 def _sql_lit(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
-
 def _safe_symbols(symbols) -> list[str]:
     return [s for s in dict.fromkeys(symbols or []) if s and _SYMBOL_RE.match(s)]
-
 
 def _pg_pl(sql: str) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
