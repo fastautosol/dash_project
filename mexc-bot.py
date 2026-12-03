@@ -250,6 +250,7 @@ async def db_writer_loop(pipeline) -> None:
 
                 ticker = state.ticker_cache.get(sym) or {}
                 info = ticker.get("info") or {}
+                a_type = state.asset_type_map.get(sym, "crypto")
 
                 for bar in list(bars_map.values()):
                     records.append({
