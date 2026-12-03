@@ -18,7 +18,7 @@ DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8
 
 TIMEFRAME         = "5m"      # Natív MEXC Futures 5m WS idősík
 POLL_INTERVAL     = 75        # 60-90 sec közötti DB upsert
-TICKER_INTERVAL   = 300       # Ticker cache frissítés (1 REST hívás / ciklus)
+TICKER_INTERVAL   = 150       # Ticker cache frissítés (1 REST hívás / ciklus)
 UNIVERSE_INTERVAL = 900       # Szimbólum lista újraszűrése (15 perc)
 CLEANUP_HOURS     = 60        # Megtartott adatok hossza (óra)
 
@@ -31,8 +31,7 @@ TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
     "NFLX", "PLTR", "MSTR", "COIN", "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL",
     "EWY", "SOXS", "SOXL", "KORU", "QQQ", "SPY", "IWM", "TLT",
-    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM",
-}
+    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM"}
 TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX")
 
 
@@ -63,7 +62,6 @@ def classify_asset_type(clean_sym: str, market: dict) -> str:
         return "tradfi"
 
     return "crypto"
-
 
 # =========================
 # SHARED STATE
@@ -211,8 +209,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 tradfi_cnt = len(selected) - crypto_cnt
                 log.info(
                     f"[TICKER/UNIVERSE] Aktív: {len(watcher_tasks)} pár (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}"
-                )
+                    f"+{len(added)} / -{len(current_set - selected_set)} | WS: {len(ws_clients)}")
             except Exception as e:
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
@@ -231,44 +228,44 @@ async def db_writer_loop(pipeline) -> None:
         await asyncio.sleep(POLL_INTERVAL)
         now = time.time()
         now_utc = datetime.now(UTC)
-        records = []
 
-        for sym in list(state.active_symbols):
-            bars_map = state.ohlcv.get(sym)
-            if not bars_map:
-                continue
+        try:
+            records = []
+            for sym in list(state.active_symbols):
+                bars_map = state.ohlcv.get(sym)
+                if not bars_map:
+                    continue
 
-            ticker = state.ticker_cache.get(sym) or {}
-            info = ticker.get("info") or {}
+                ticker = state.ticker_cache.get(sym) or {}
+                info = ticker.get("info") or {}
 
-            for bar in list(bars_map.values()):
-                records.append({
-                    "symbol":        sym,
-                    "asset_type":    a_type,
-                    "timestamp":     datetime.fromtimestamp(bar[0] / 1000, tz=UTC),
-                    "open":          _safe_float(bar[1]),
-                    "high":          _safe_float(bar[2]),
-                    "low":           _safe_float(bar[3]),
-                    "close":         _safe_float(bar[4]),
-                    "volume":        _safe_float(bar[5]),
-                    "bid":           _safe_float(ticker.get("bid") or info.get("bid1")),
-                    "ask":           _safe_float(ticker.get("ask") or info.get("ask1")),
-                    "bid1_size":     _safe_float(ticker.get("bidVolume")),
-                    "ask1_size":     _safe_float(ticker.get("askVolume")),
-                    "vwap":          _safe_float(ticker.get("vwap"), default=None),
-                    "turnover24h":   _safe_float(ticker.get("quoteVolume") or info.get("amount24")),
-                    "price24hpcnt":  _safe_float(info.get("riseFallRate")),
-                    "funding":       _safe_float(info.get("fundingRate")),
-                    "max_leverage":  state.leverage_map.get(sym),
-                })
+                for bar in list(bars_map.values()):
+                    records.append({
+                        "symbol":        sym,
+                        "asset_type":    a_type,
+                        "timestamp":     datetime.fromtimestamp(bar[0] / 1000, tz=UTC),
+                        "open":          _safe_float(bar[1]),
+                        "high":          _safe_float(bar[2]),
+                        "low":           _safe_float(bar[3]),
+                        "close":         _safe_float(bar[4]),
+                        "volume":        _safe_float(bar[5]),
+                        "bid":           _safe_float(ticker.get("bid") or info.get("bid1")),
+                        "ask":           _safe_float(ticker.get("ask") or info.get("ask1")),
+                        "bid1_size":     _safe_float(ticker.get("bidVolume")),
+                        "ask1_size":     _safe_float(ticker.get("askVolume")),
+                        "vwap":          _safe_float(ticker.get("vwap"), default=None),
+                        "turnover24h":   _safe_float(ticker.get("quoteVolume") or info.get("amount24")),
+                        "price24hpcnt":  _safe_float(info.get("riseFallRate")),
+                        "funding":       _safe_float(info.get("fundingRate")),
+                        "max_leverage":  state.leverage_map.get(sym),
+                    })
 
-        if records:
-            try:
+            if records:
                 async with state.pipeline_lock:
                     await asyncio.to_thread(pipeline.run, records, table_name="mexc_candles", write_disposition="merge", primary_key=["symbol", "timestamp"])
                 log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
-            except Exception as e:
-                log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
+        except Exception as e:
+            log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
 
         if now - state.last_cleanup >= 3600:
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
@@ -284,7 +281,6 @@ async def db_writer_loop(pipeline) -> None:
             except Exception as e:
                 log.error(f"[CLEANUP] Failed: {type(e).__name__}: {e}")
             state.last_cleanup = now
-
 
 # =========================
 # MAIN
