@@ -24,7 +24,7 @@ CLEANUP_HOURS     = 60        # Megtartott adatok hossza (óra)
 
 MIN_LEVERAGE      = 20        # Minimum tőkeáttét (20x)
 MIN_TURNOVER_24H  = 500_000   # Minimum 24h forgalom ($500,000)
-MAX_SYMBOLS       = 150       # Biztonsági felső korlát
+MAX_SYMBOLS       = 200       # Biztonsági felső korlát
 WS_SHARD_SIZE     = 30        # Max csatorna / WebSocket kapcsolat
 
 TRADFI_BASES = {
@@ -191,17 +191,27 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 selected_set = set(selected)
                 current_set = set(watcher_tasks.keys())
 
-                for sym in current_set - selected_set:
+                removed = current_set - selected_set
+                removed_tasks = []
+                
+                for sym in removed:
                     task, shard_idx = watcher_tasks.pop(sym)
+                
                     task.cancel()
+                
                     ws_client_counts[shard_idx] = max(0, ws_client_counts[shard_idx] - 1)
-                    state.ohlcv.pop(sym, None)
-
+                    state.ohlcv.pop(sym, None)              
+                    removed_tasks.append(task)
+                
+                if removed_tasks:
+                    await asyncio.gather(*removed_tasks, return_exceptions=True)
+                
                 added = [s for s in selected if s not in watcher_tasks]
+                
                 for i, sym in enumerate(added):
                     client, shard_idx = _assign_ws_client()
                     delay = (i % WS_SHARD_SIZE) * 0.12
-                    t = asyncio.create_task(watch_ohlcv_symbol(client, sym, start_delay=delay), name=f"ws-mexc-{sym}")
+                    t = asyncio.create_task(watch_ohlcv_symbol(client, sym, start_delay=delay), name=f"ws-mexc-{sym}")     
                     watcher_tasks[sym] = (t, shard_idx)
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
