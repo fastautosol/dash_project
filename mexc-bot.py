@@ -212,11 +212,7 @@ async def db_writer_loop(pipeline) -> None:
 
             ticker = state.ticker_cache.get(sym) or {}
             info = ticker.get("info") or {}
-            last_px = _safe_float(ticker.get("last") or info.get("lastPrice"), default=0.0) or 0.0
-            oi_contracts = _safe_float(info.get("holdVol"), default=0.0) or 0.0
-            c_size = state.contract_size_map.get(sym, 1.0)
-            oi_val = oi_contracts * c_size * last_px if (oi_contracts > 0 and last_px > 0) else 0.0
-
+       
             for bar in list(bars_map.values()):
                 records.append({
                     "symbol":        sym,
@@ -234,8 +230,6 @@ async def db_writer_loop(pipeline) -> None:
                     "turnover24h":   _safe_float(ticker.get("quoteVolume") or info.get("amount24")),
                     "price24hpcnt":  _safe_float(info.get("riseFallRate")),
                     "funding":       _safe_float(info.get("fundingRate")),
-                    "oi":            oi_contracts,
-                    "oi_value":      oi_val,
                     "max_leverage":  state.leverage_map.get(sym),
                 })
 
