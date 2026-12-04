@@ -239,7 +239,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                     options=LEVERAGE_OPTIONS,
                     value=default_lev,
                     size="sm",
-                    title="Leverage",
                     style={**TRADE_INPUT_STYLE, "width": "60px", "flexShrink": "0"},
                 ),
                 dbc.Input(
