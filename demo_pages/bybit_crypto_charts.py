@@ -251,7 +251,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     value=0.2,
                     min=0.1,
                     step=0.1,
-                    readOnly=True,
+                    readonly=True,
                     placeholder="Size",
                     size="sm",
                     style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
