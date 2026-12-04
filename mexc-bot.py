@@ -324,6 +324,43 @@ async def db_writer_loop(pipeline) -> None:
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
 
+        snap_ts = state.ticker_updated_at
+        if snap_ts and snap_ts != state.last_snapshot_ts:
+            try:
+                snapshots = []
+                for sym in list(state.active_symbols):
+                    t = state.ticker_cache.get(sym) or {}
+                    info = t.get("info") or {}
+                    hold = _safe_float(info.get("holdVol"), default=None)
+                    last = _safe_float(t.get("last") or info.get("lastPrice"), default=None)
+                    mark = _safe_float(info.get("fairPrice"), default=None)
+                    csize = state.contract_size_map.get(sym, 1.0)
+                    ref_px = mark or last
+
+                    snapshots.append({
+                        "symbol": sym,
+                        "timestamp": snap_ts,
+                        "open_interest": hold,
+                        "open_interest_usdt": (hold * csize * ref_px) if (hold is not None and ref_px is not None) else None,
+                        "funding": _safe_float(info.get("fundingRate"), default=None),
+                        "last_price": last,
+                        "mark_price": mark,
+                    })
+
+                if snapshots:
+                    async with state.pipeline_lock:
+                        await asyncio.to_thread(
+                            pipeline.run,
+                            snapshots,
+                            table_name="mexc_snapshots",
+                            write_disposition="merge",
+                            primary_key=["symbol", "timestamp"],
+                        )
+                    state.last_snapshot_ts = snap_ts
+                    log.info(f"[DB] Upserted {len(snapshots)} snapshot rows")
+            except Exception as e:
+                log.error(f"[DB] Snapshot upsert failed: {type(e).__name__}: {e}")
+
         if now - state.last_cleanup >= 3600:
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
             try:
