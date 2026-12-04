@@ -71,7 +71,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
         cast_cols.extend(["oi", "oi_value", "funding"])
 
     base = (
-        df_symbol_pl.with_columns(ts_utc.dt.epoch("s").alias("time"), ts_utc.dt.date().alias("day"), *[pl.col(c).cast(pl.Float64) for c in cast_cols])
+        df_symbol_pl.with_columns( ts_utc.dt.epoch("s").alias("time"), ts_utc.dt.date().alias("day"), *[pl.col(c).cast(pl.Float64) for c in cast_cols])
         .sort("time").unique(subset=["time"], keep="last", maintain_order=True))
 
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
@@ -135,15 +135,17 @@ def fetch_screener_df(asset_type: str | None = "crypto") -> pl.DataFrame:
         recent AS (
             SELECT *,
                 LAG(close, 3)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
+                LAG(close, 6)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
                 LAG(close, 12)   OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
                 LAG(oi_usdt, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
-                LAG(oi_usdt, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,
+                LAG(oi_usdt, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,          
                 volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
             FROM base
         )
         SELECT DISTINCT ON (symbol)
             symbol, timestamp, asset_type, max_leverage, close,
             CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
+            CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
             CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
             (price_24h_pcnt * 100.0) AS r24h, vol_ratio,
             CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
