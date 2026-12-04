@@ -1,4 +1,5 @@
 # 2026.12.04 18.00  — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.04 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -73,12 +74,15 @@ SORT_OPTIONS = [
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
     {"label": "15m Long (%)", "value": "r15:desc"},
     {"label": "15m Short (%)", "value": "r15:asc"},
+    {"label": "30m Long (%)", "value": "r30:desc"},
+    {"label": "30m Short (%)", "value": "r30:asc"},
     {"label": "1h Long (%)", "value": "r1h:desc"},
     {"label": "1h Short (%)", "value": "r1h:asc"},
     {"label": "24h Long (%)", "value": "r24h:desc"},
     {"label": "24h Short (%)", "value": "r24h:asc"},
     {"label": "OI (USDT)", "value": "oi_usdt:desc"},
     {"label": "OI 15m (%)", "value": "oi_chg_15m:desc"},
+    {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
     {"label": "Funding High (%)", "value": "funding:desc"},
     {"label": "Funding Low (%)", "value": "funding:asc"},
 ]
@@ -192,13 +196,15 @@ def _pick_default_leverage(max_lev) -> int:
 
 
 def _stats_children(row: dict) -> list:
-    r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
+    r30_txt, r30_cls = _fmt_pct(row.get("r30"))
+    r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
     return [
-        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
-        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
-        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
+        html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
+        html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
+        html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
+        html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
         html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
     ]
 
@@ -315,7 +321,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     _stats_children(row),
                     id={"type": "card-stats", "symbol": sym},
                     className="d-flex justify-content-between mb-1",
-                    style={"fontSize": "0.72rem", "fontFamily": "monospace"},
+                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
                 ),
                 html.Div(
                     _meta_children(row),
@@ -1018,6 +1024,7 @@ def handle_focus_modal(_, is_open):
 
     r = screener_df.to_dicts()[0]
     r15_t, r15_c = _fmt_pct(r.get("r15"))
+    r30_t, r30_c = _fmt_pct(r.get("r30"))
     r1h_t, r1h_c = _fmt_pct(r.get("r1h"))
     r24_t, r24_c = _fmt_pct(r.get("r24h"))
     fund_t, fund_c = _fmt_funding(r.get("funding"))
@@ -1029,6 +1036,7 @@ def handle_focus_modal(_, is_open):
     metrics = [
         html.Span([html.Span("Last: ", className="text-secondary"), html.Span(_fmt_price(r.get("close")), className="text-light fw-bold")]),
         html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_t, className=r15_c)]),
+        html.Span([html.Span("30m: ", className="text-secondary"), html.Span(r30_t, className=r30_c)]),
         html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_t, className=r1h_c)]),
         html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24_t, className=r24_c)]),
         html.Span([html.Span("Funding: ", className="text-secondary"), html.Span(fund_t, className=fund_c)]),
