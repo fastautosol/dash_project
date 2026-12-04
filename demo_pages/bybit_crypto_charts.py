@@ -620,13 +620,6 @@ def load_bybit_chart_data(_, symbols):
         return {}
     return {"charts": fetch_candles(symbols)}
 
-
-@callback(
-    Input("modal-symbol-store", "data"),
-    Input("lwc-timer", "n_intervals"),
-    prevent_initial_call=False,
-)
-
 def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
     if raw_val in (None, ""):
         return 0.0
@@ -1008,66 +1001,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     )
 
     return kpi_cards, pos_table, levels_out
-
-
-@callback(
-    Output("focus-modal", "is_open"),
-    Output("modal-symbol-store", "data"),
-    Output("focus-modal-title", "children"),
-    Output("focus-modal-metrics", "children"),
-    Input({"type": "expand-btn", "symbol": ALL}, "n_clicks"),
-    Input("focus-modal", "is_open"),
-    prevent_initial_call=True,
-)
-def handle_focus_modal(_, is_open):
-    triggered = ctx.triggered_id
-
-    if triggered == "focus-modal":
-        if not is_open:
-            return False, None, no_update, no_update
-        return no_update, no_update, no_update, no_update
-
-    if not triggered or not isinstance(triggered, dict):
-        return no_update, no_update, no_update, no_update
-
-    if not any(ctx.inputs_list[0][i]["value"] for i in range(len(ctx.inputs_list[0]))):
-        return no_update, no_update, no_update, no_update
-
-    sym = triggered.get("symbol")
-    if not is_valid_symbol(sym):
-        return no_update, no_update, no_update, no_update
-
-    screener_df = fetch_screener_df().filter(pl.col("symbol") == sym)
-    if screener_df.height == 0:
-        return True, sym, f"{sym} — Detailed View", [html.Span("No metrics available.")]
-
-    r = screener_df.to_dicts()[0]
-    r15_t, r15_c = _fmt_pct(r.get("r15"))
-    r30_t, r30_c = _fmt_pct(r.get("r30"))
-    r1h_t, r1h_c = _fmt_pct(r.get("r1h"))
-    r24_t, r24_c = _fmt_pct(r.get("r24h"))
-    fund_t, fund_c = _fmt_funding(r.get("funding"))
-    obi_t, obi_c = _fmt_obi(r.get("obi_l1"))
-    oi_1h_t, oi_1h_c = _fmt_pct(r.get("oi_chg_1h"))
-    lev = r.get("max_leverage")
-    lev_str = f" / {int(lev)}x" if _is_valid_num(lev) and lev > 0 else ""
-
-    metrics = [
-        html.Span([html.Span("Last: ", className="text-secondary"), html.Span(_fmt_price(r.get("close")), className="text-light fw-bold")]),
-        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_t, className=r15_c)]),
-        html.Span([html.Span("30m: ", className="text-secondary"), html.Span(r30_t, className=r30_c)]),
-        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_t, className=r1h_c)]),
-        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24_t, className=r24_c)]),
-        html.Span([html.Span("Funding: ", className="text-secondary"), html.Span(fund_t, className=fund_c)]),
-        html.Span([html.Span("OI: ", className="text-secondary"), *_fmt_oi_parts(r.get("oi_usdt"), r.get("oi_chg_15m"))]),
-        html.Span([html.Span("OI 1h: ", className="text-secondary"), html.Span(oi_1h_t, className=oi_1h_c)]),
-        html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(_fmt_spread(r.get("spread_bps")), className="text-light")]),
-        html.Span([html.Span("OBI L1: ", className="text-secondary"), html.Span(obi_t, className=obi_c)]),
-        html.Span([html.Span("24h Vol: ", className="text-secondary"), html.Span(_fmt_vol(r.get("turnover24h")), className="text-light")]),
-    ]
-
-    return True, sym, f"{sym} ({r.get('asset_type', 'crypto').upper()} PERP{lev_str})", metrics
-
+    
 
 # =========================================================
 # 6. CLIENTSIDE RENDERING (lwc_charts.js)
@@ -1081,18 +1015,6 @@ clientside_callback(
     """,
     Output("lwc-render-trigger", "children"),
     Input("lwc-store", "data"),
-    Input("indicator-selector", "value"),
-    Input("active-levels-store", "data"),
-)
-
-clientside_callback(
-    """
-    function(payload, indicators, levels) {
-        return window.LWModal(payload, indicators, levels || {});
-    }
-    """,
-    Output("lwc-modal-render-trigger", "children"),
-    Input("lwc-modal-store", "data"),
     Input("indicator-selector", "value"),
     Input("active-levels-store", "data"),
 )
