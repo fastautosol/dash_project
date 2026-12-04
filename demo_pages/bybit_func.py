@@ -528,11 +528,7 @@ def fetch_live_trading_state() -> dict:
             "positions": [],
         }
 
-def update_linear_tpsl(
-    symbol: str,
-    sl_pct: float | None = None,
-    tp_pct: float | None = None,
-) -> dict:
+def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float | None = None) -> dict:
     """Módosítja egy meglévő Bybit V5 linear pozíció Stop Loss és/vagy Take Profit szintjét."""
     state = fetch_live_trading_state()
     if not state.get("ok"):
@@ -548,7 +544,7 @@ def update_linear_tpsl(
         return {"ok": False, "status": "error", "message": f"{symbol}: Invalid entry price or side."}
 
     is_long = side == "LONG"
-    ex = _get_exchange()  # ha más a belső ccxt kliens függvényed neve, írd át arra
+    ex = _exchange()  # ha más a belső ccxt kliens függvényed neve, írd át arra
     ex.load_markets()
     market = ex.market(symbol)
 
