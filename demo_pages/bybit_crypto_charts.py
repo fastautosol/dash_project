@@ -1,5 +1,4 @@
 # 2026.12.04 18.00  — Bybit Crypto Screener & Lightweight Charts Dash Page
-# 2026.12.04 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
