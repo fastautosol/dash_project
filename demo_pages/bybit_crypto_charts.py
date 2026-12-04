@@ -538,7 +538,7 @@ layout = dbc.Container(
                             className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
                             style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
                         ),
-                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
+                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "450px"}),
                     ],
                     className="bg-dark",
                 ),
