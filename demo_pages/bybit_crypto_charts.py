@@ -18,6 +18,7 @@ try:
         send_market_order,
         close_linear_position,
         fetch_live_trading_state,
+        update_linear_tpsl,
     )
 except ImportError:
     from bybit_func import (
@@ -66,6 +67,9 @@ TRADE_INPUT_STYLE = {
 
 LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
+
+TPSL_PCT_VALUES = [round(0.5 + i * 0.1, 1) for i in range(26)]  # 0.5% .. 3.0%
+TPSL_PCT_OPTIONS = [{"label": f"{v:.1f}%", "value": v} for v in TPSL_PCT_VALUES]
 
 SORT_OPTIONS = [
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
@@ -245,33 +249,25 @@ def build_chart_card(row: dict) -> dbc.Col:
                     id={"type": "qty-input", "symbol": sym},
                     type="number",
                     value=0.1,
-                    min=0.0001,
+                    min=0.05,
                     step="any",
                     placeholder="Size",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "52px", "flex": "1"},
+                    style={**TRADE_INPUT_STYLE, "minWidth": "50px", "flex": "1"},
                 ),
-                dbc.Input(
+               dbc.Select(
                     id={"type": "sl-pct-input", "symbol": sym},
-                    type="number",
+                    options=TPSL_PCT_OPTIONS,
                     value=1.0,
-                    min=0.0,
-                    max=50.0,
-                    step=0.1,
-                    placeholder="SL%",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                    style={**TRADE_INPUT_STYLE, "width": "64px", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
-                dbc.Input(
+                dbc.Select(
                     id={"type": "tp-pct-input", "symbol": sym},
-                    type="number",
+                    options=TPSL_PCT_OPTIONS,
                     value=1.0,
-                    min=0.0,
-                    max=100.0,
-                    step=0.1,
-                    placeholder="TP%",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#1f4e38"},
+                    style={**TRADE_INPUT_STYLE, "width": "64px", "flexShrink": "0", "borderColor": "#1f4e38"},
                 ),
                 dbc.Button(
                     "LONG",
