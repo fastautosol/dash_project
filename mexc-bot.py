@@ -365,12 +365,16 @@ async def db_writer_loop(pipeline) -> None:
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
             try:
                 async with state.pipeline_lock:
+
                     def _cleanup():
                         with pipeline.sql_client() as client:
-                            tname = client.make_qualified_table_name("mexc_candles")
-                            client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_candles_ts ON {tname} (timestamp)")
-                            client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", (threshold,))
-
+                            t_candles = client.make_qualified_table_name("mexc_candles")
+                            client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_candles_ts ON {t_candles} (timestamp)")
+                            client.execute_sql(f"DELETE FROM {t_candles} WHERE timestamp < %s", (threshold,))
+                            t_snaps = client.make_qualified_table_name("mexc_snapshots")
+                            client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_snapshots_ts ON {t_snaps} (timestamp)")
+                            client.execute_sql(f"DELETE FROM {t_snaps} WHERE timestamp < %s", (threshold,))
+                            
                     await asyncio.to_thread(_cleanup)
                 log.info(f"[CLEANUP] Removed mexc_candles older than {CLEANUP_HOURS}h")
             except Exception as e:
