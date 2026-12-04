@@ -248,10 +248,9 @@ def build_chart_card(row: dict) -> dbc.Col:
                 dbc.Input(
                     id={"type": "qty-input", "symbol": sym},
                     type="number",
-                    value=0.2,
+                    value=0.1,
                     min=0.1,
                     step=0.1,
-                    readonly=True,
                     placeholder="Size",
                     size="sm",
                     style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
