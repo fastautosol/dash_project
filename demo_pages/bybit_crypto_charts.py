@@ -13,7 +13,6 @@ import dash_bootstrap_components as dbc
 try:
     from demo_pages.bybit_func import (
         CANDLE_MINUTES,
-        is_valid_symbol,
         fetch_candles,
         fetch_screener_df,
         send_market_order,
@@ -23,7 +22,6 @@ try:
 except ImportError:
     from bybit_func import (
         CANDLE_MINUTES,
-        is_valid_symbol,
         fetch_candles,
         fetch_screener_df,
         send_market_order,
@@ -322,20 +320,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                                     className="text-light me-2",
                                     style={"fontFamily": "monospace", "fontSize": "0.85rem"},
                                 ),
-                                html.Button(
-                                    "⤢",
-                                    id={"type": "expand-btn", "symbol": sym},
-                                    n_clicks=0,
-                                    title="Expand Chart",
-                                    style={
-                                        "background": "none",
-                                        "border": "none",
-                                        "color": "#adb5bd",
-                                        "fontSize": "0.95rem",
-                                        "padding": "0 2px",
-                                        "cursor": "pointer",
-                                    },
-                                ),
                             ],
                             className="d-flex align-items-center",
                         ),
@@ -412,13 +396,10 @@ layout = dbc.Container(
     [
         html.Div(id="page-load-trigger", style={"display": "none"}),
         html.Div(id="lwc-render-trigger", style={"display": "none"}),
-        html.Div(id="lwc-modal-render-trigger", style={"display": "none"}),
         dcc.Interval(id="lwc-timer", interval=CHART_REFRESH_MS, n_intervals=0),
         dcc.Interval(id="pos-timer", interval=POS_REFRESH_MS, n_intervals=0),
         dcc.Store(id="lwc-store"),
-        dcc.Store(id="lwc-modal-store", data=None),
         dcc.Store(id="grid-symbols-store", data=[]),
-        dcc.Store(id="modal-symbol-store", data=None),
         dcc.Store(id="active-levels-store", data={}),
         dcc.Store(id="trade-log-store", data=[]),
 
@@ -549,40 +530,9 @@ layout = dbc.Container(
             ],
             style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
         ),
-
-        dbc.Modal(
-            [
-                dbc.ModalHeader(
-                    dbc.ModalTitle(id="focus-modal-title", className="text-light fw-bold", style={"fontFamily": "monospace"}),
-                    close_button=True,
-                    className="bg-dark border-secondary",
-                ),
-                dbc.ModalBody(
-                    [
-                        html.Div(
-                            id="focus-modal-metrics",
-                            className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
-                            style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
-                        ),
-                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
-                    ],
-                    className="bg-dark",
-                ),
-            ],
-            id="focus-modal",
-            size="xl",
-            is_open=False,
-            centered=True,
-        ),
     ],
     fluid=True,
-    style={
-        "backgroundColor": "transparent",
-        "--bs-table-bg": "transparent",
-        "--bs-table-accent-bg": "transparent",
-        "minHeight": "100vh",
-        "paddingBottom": "32px",
-    },
+    style={"backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent", "minHeight": "100vh", "paddingBottom": "32px"},
 )
 
 
