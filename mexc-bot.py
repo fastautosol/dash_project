@@ -1,5 +1,4 @@
-# 2026.12.03 18.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot
-# 2026.12.04 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
+# 2026.12.04  14.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -78,6 +77,8 @@ class MarketState:
         self.contract_size_map: dict[str, float] = {}
         self.asset_type_map: dict[str, str] = {}
         self.active_symbols: list[str] = []
+        self.ticker_updated_at: datetime | None = None
+        self.last_snapshot_ts: datetime | None = None
         self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
 
@@ -146,6 +147,9 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     state.contract_size_map = new_csize_map
     state.asset_type_map = new_atype_map
     state.active_symbols = selected
+
+    state.active_symbols = selected
+    state.ticker_updated_at = datetime.now(UTC).replace(second=0, microsecond=0)
 
     return selected
 
