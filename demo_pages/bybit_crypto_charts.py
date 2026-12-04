@@ -622,19 +622,10 @@ def load_bybit_chart_data(_, symbols):
 
 
 @callback(
-    Output("lwc-modal-store", "data"),
     Input("modal-symbol-store", "data"),
     Input("lwc-timer", "n_intervals"),
     prevent_initial_call=False,
 )
-def load_bybit_modal_chart_data(sym, _):
-    if not sym:
-        return no_update if ctx.triggered_id == "lwc-timer" else None
-    data = fetch_candles([sym]).get(sym)
-    if not data:
-        return None
-    return {"symbol": sym, "data": data}
-
 
 def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
     if raw_val in (None, ""):
