@@ -527,3 +527,89 @@ def fetch_live_trading_state() -> dict:
             },
             "positions": [],
         }
+
+def update_linear_tpsl(
+    symbol: str,
+    sl_pct: float | None = None,
+    tp_pct: float | None = None,
+) -> dict:
+    """Módosítja egy meglévő Bybit V5 linear pozíció Stop Loss és/vagy Take Profit szintjét."""
+    state = fetch_live_trading_state()
+    if not state.get("ok"):
+        return {"ok": False, "status": "error", "message": f"{symbol}: {state.get('error', 'Bybit API error')}"}
+
+    pos = next((p for p in state.get("positions", []) if p.get("symbol") == symbol), None)
+    if not pos:
+        return {"ok": False, "status": "error", "message": f"{symbol}: No open position."}
+
+    entry = float(pos.get("entry_price") or 0.0)
+    side = str(pos.get("side") or "").upper()
+    if entry <= 0 or side not in {"LONG", "SHORT"}:
+        return {"ok": False, "status": "error", "message": f"{symbol}: Invalid entry price or side."}
+
+    is_long = side == "LONG"
+    ex = _get_exchange()  # ha más a belső ccxt kliens függvényed neve, írd át arra
+    ex.load_markets()
+    market = ex.market(symbol)
+
+    params = {
+        "category": "linear",
+        "symbol": market["id"],
+        "tpslMode": "Full",
+        "positionIdx": 0,
+    }
+
+    new_sl = pos.get("sl_price")
+    new_tp = pos.get("tp_price")
+    changed_parts = []
+
+    if sl_pct is not None:
+        if sl_pct > 0:
+            raw_sl = entry * (1.0 - sl_pct) if is_long else entry * (1.0 + sl_pct)
+            sl_str = ex.price_to_precision(symbol, raw_sl)
+            params["stopLoss"] = str(sl_str)
+            new_sl = float(sl_str)
+            changed_parts.append(f"SL={sl_str} ({sl_pct * 100:.2f}%)")
+        else:
+            params["stopLoss"] = "0"
+            new_sl = None
+            changed_parts.append("SL=OFF")
+
+    if tp_pct is not None:
+        if tp_pct > 0:
+            raw_tp = entry * (1.0 + tp_pct) if is_long else entry * (1.0 - tp_pct)
+            tp_str = ex.price_to_precision(symbol, raw_tp)
+            params["takeProfit"] = str(tp_str)
+            new_tp = float(tp_str)
+            changed_parts.append(f"TP={tp_str} ({tp_pct * 100:.2f}%)")
+        else:
+            params["takeProfit"] = "0"
+            new_tp = None
+            changed_parts.append("TP=OFF")
+
+    try:
+        try:
+            ex.private_post_v5_position_trading_stop(params)
+        except Exception as err:
+            # Hedge mode fallback (1 = Buy/Long, 2 = Sell/Short)
+            if "10001" in str(err):
+                params["positionIdx"] = 1 if is_long else 2
+                ex.private_post_v5_position_trading_stop(params)
+            else:
+                raise
+
+        return {
+            "ok": True,
+            "status": "filled",
+            "side": side,
+            "entry_price": entry,
+            "tp_price": new_tp,
+            "sl_price": new_sl,
+            "message": f"{symbol} ({side}) updated: {', '.join(changed_parts)}",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "error",
+            "message": f"{symbol} TP/SL update failed: {exc}",
+        }
