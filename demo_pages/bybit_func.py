@@ -133,8 +133,7 @@ def fetch_screener_df(asset_type: str | None = "crypto") -> pl.DataFrame:
               {asset_filter}
         ),
         recent AS (
-            SELECT
-                *,
+            SELECT *,
                 LAG(close, 3)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
                 LAG(close, 12)   OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
                 LAG(oi_usdt, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
@@ -143,20 +142,13 @@ def fetch_screener_df(asset_type: str | None = "crypto") -> pl.DataFrame:
             FROM base
         )
         SELECT DISTINCT ON (symbol)
-            symbol,
-            timestamp,
-            asset_type,
-            max_leverage,
-            close,
+            symbol, timestamp, asset_type, max_leverage, close,
             CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
             CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-            (price_24h_pcnt * 100.0) AS r24h,
-            vol_ratio,
+            (price_24h_pcnt * 100.0) AS r24h, vol_ratio,
             CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
             CASE WHEN (bid1_size + ask1_size) > 0 THEN (bid1_size - ask1_size) / (bid1_size + ask1_size) ELSE NULL END AS obi_l1,
-            funding,
-            turnover24h,
-            oi_usdt,
+            funding, turnover24h, oi_usdt,
             CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
             CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
         FROM recent
@@ -173,12 +165,7 @@ def get_bybit_linear(reload_markets: bool = False) -> ccxt.bybit:
     if _exchange is None:
         if not API_KEY or not API_SECRET:
             raise RuntimeError("Hiányzó BYBIT_API_KEY vagy BYBIT_API_SECRET környezeti változó!")
-        _exchange = ccxt.bybit({
-            "apiKey": API_KEY,
-            "secret": API_SECRET,
-            "enableRateLimit": True,
-            "options": {"defaultType": "linear"},
-        })
+        _exchange = ccxt.bybit({"apiKey": API_KEY, "secret": API_SECRET, "enableRateLimit": True, "options": {"defaultType": "linear"}})
 
     if not _markets_loaded or reload_markets:
         _exchange.load_markets(reload=reload_markets)
@@ -240,16 +227,7 @@ def _resolve_order_fill(ex: ccxt.bybit, ccxt_sym: str, symbol: str, order_id: st
     return filled, avg_px
 
 
-def send_ioc_limit_order(
-    symbol: str,
-    side: str,
-    qty: float,
-    leverage: int = 50,
-    sl_pct: float = 0.01,
-    tp_pct: float = 0.01,
-    max_slippage: float = 0.0005,
-    margin_mode: str = "cross",
-) -> dict:
+def send_ioc_limit_order(symbol: str, side: str, qty: float, leverage: int = 50, sl_pct: float = 0.01, tp_pct: float = 0.01, max_slippage: float = 0.0005, margin_mode: str = "cross") -> dict:
     side_clean = side.lower().strip()
     if side_clean not in {"buy", "sell"}:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Érvénytelen irány: {side}"}
@@ -288,14 +266,7 @@ def send_ioc_limit_order(
         tp_price    = float(ex.price_to_precision(ccxt_sym, raw_tp))
         sl_price    = float(ex.price_to_precision(ccxt_sym, raw_sl))
 
-        order = ex.create_order(
-            symbol=ccxt_sym,
-            type="limit",
-            side=side_clean,
-            amount=norm_qty,
-            price=limit_price,
-            params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price},
-        )
+        order = ex.create_order(symbol=ccxt_sym, type="limit", side=side_clean, amount=norm_qty, price=limit_price,  params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price})
 
         order_id = str(order.get("id") or "")
         filled = float(order.get("filled") or 0.0)
@@ -303,14 +274,8 @@ def send_ioc_limit_order(
         filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
 
         if filled <= 0:
-            return {
-                "ok": False,
-                "status": "slippage",
-                "symbol": symbol,
-                "side": side_clean,
-                "leverage": int(leverage),
-                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt).",
-            }
+            return {"ok": False, "status": "slippage", "symbol": symbol, "side": side_clean, "leverage": int(leverage),
+                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt)."}
 
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if side_clean == "buy" else "SHORT"
