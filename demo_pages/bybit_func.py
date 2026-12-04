@@ -544,7 +544,7 @@ def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float |
         return {"ok": False, "status": "error", "message": f"{symbol}: Invalid entry price or side."}
 
     is_long = side == "LONG"
-    ex = _exchange()  # ha más a belső ccxt kliens függvényed neve, írd át arra
+    ex = _exchange  # ha más a belső ccxt kliens függvényed neve, írd át arra
     ex.load_markets()
     market = ex.market(symbol)
 
