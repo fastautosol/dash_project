@@ -772,6 +772,66 @@ def handle_close_position_click(_, trade_log, active_levels):
 
 
 @callback(
+    Output("toast-container", "children", allow_duplicate=True),
+    Output("trade-log-store", "data", allow_duplicate=True),
+    Output("active-levels-store", "data", allow_duplicate=True),
+    Input({"type": "sl-pct-input", "symbol": ALL}, "value"),
+    Input({"type": "tp-pct-input", "symbol": ALL}, "value"),
+    State("trade-log-store", "data"),
+    State("active-levels-store", "data"),
+    prevent_initial_call=True,
+)
+def handle_tpsl_input_change(_, __, trade_log, active_levels):
+    if not ctx.triggered or len(ctx.triggered) != 1 or not isinstance(ctx.triggered_id, dict):
+        return no_update, no_update, no_update
+
+    input_type = ctx.triggered_id.get("type")
+    symbol = ctx.triggered_id.get("symbol")
+    if input_type not in {"sl-pct-input", "tp-pct-input"} or not symbol:
+        return no_update, no_update, no_update
+
+    # Csak akkor módosítunk, ha van nyitott pozíció erre a szimbólumra
+    levels = dict(active_levels or {})
+    pos_lvl = levels.get(symbol)
+    if not isinstance(pos_lvl, dict) or not pos_lvl.get("entry"):
+        return no_update, no_update, no_update
+
+    raw_val = ctx.triggered[0].get("value")
+    pct = _parse_pct_input(raw_val, default_pct=0.01)
+
+    res = update_linear_tpsl(
+        symbol=symbol,
+        sl_pct=pct if input_type == "sl-pct-input" else None,
+        tp_pct=pct if input_type == "tp-pct-input" else None,
+    )
+
+    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
+    log_entry = {
+        "uid": int(time.time() * 1000),
+        "time": now_str,
+        "symbol": symbol,
+        "side": "TP/SL",
+        "status": res.get("status", "error"),
+        "message": res.get("message", f"{symbol}: TP/SL update error."),
+    }
+
+    updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
+    toast = _build_trade_toast(log_entry)
+
+    if res.get("ok"):
+        levels[symbol] = {
+            "side": res["side"],
+            "entry": res["entry_price"],
+            "tp": res["tp_price"],
+            "sl": res["sl_price"],
+            "updated_at": log_entry["uid"],
+        }
+        return toast, updated_log, levels
+
+    return toast, updated_log, no_update
+
+
+@callback(
     Output("trade-log-store", "data", allow_duplicate=True),
     Input("clear-log-btn", "n_clicks"),
     prevent_initial_call=True,
