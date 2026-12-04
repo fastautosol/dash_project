@@ -126,8 +126,8 @@
                 borderColor: "#23272f",
                 timeVisible: true,
                 secondsVisible: false,
-                barSpacing: 5,      // Vastagabb gyertyák (6 felett szélesít, pl. 8–10 ideális)
-                minBarSpacing: 2,   // Kicsinyítésnél sem engedi ennél sűrűbbre
+                barSpacing: 4,      // Vastagabb gyertyák (6 felett szélesít, pl. 8–10 ideális)
+                minBarSpacing: 1,   // Kicsinyítésnél sem engedi ennél sűrűbbre
                 rightOffset: 3,     // 4 gyertyányi hely a jobb szélen, hogy ne takarja ki a skála
             },
             crosshair: {
