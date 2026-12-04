@@ -1,4 +1,4 @@
-# 2026.12.03 — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.04 9.00 — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -11,25 +11,9 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from demo_pages.mexc_func import (
-        CANDLE_MINUTES,
-        is_valid_symbol,
-        fetch_candles,
-        fetch_screener_df,
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-    )
+    from demo_pages.mexc_func import (CANDLE_MINUTES, is_valid_symbol, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state)
 except ImportError:
-    from mexc_func import (
-        CANDLE_MINUTES,
-        is_valid_symbol,
-        fetch_candles,
-        fetch_screener_df,
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-    )
+    from mexc_func import (CANDLE_MINUTES, is_valid_symbol, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state)
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
