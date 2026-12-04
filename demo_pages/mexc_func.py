@@ -1,4 +1,4 @@
-# 2026.12.03 — MEXC USDT-M Swap & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
+# 2026.12.04  14.00 — MEXC USDT-M Swap & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
 import logging
 import os
 import re
@@ -162,7 +162,7 @@ def fetch_candles(symbols) -> dict[str, dict]:
 
 
 def fetch_screener_df() -> pl.DataFrame:
-    """Compute screener returns and orderbook metrics from bronze.mexc_candles."""
+    """Compute screener returns, volume ratio, orderbook and OI metrics."""
     return _pg_pl("""
         WITH recent AS (
             SELECT
@@ -170,6 +170,7 @@ def fetch_screener_df() -> pl.DataFrame:
                 asset_type,
                 timestamp,
                 close,
+                volume,
                 bid,
                 ask,
                 bid1_size,
@@ -178,28 +179,64 @@ def fetch_screener_df() -> pl.DataFrame:
                 price24hpcnt,
                 funding,
                 max_leverage,
-                LAG(close, 3) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
-                LAG(close, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h
+                LAG(close, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
+                LAG(close, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
+                volume / NULLIF(
+                    AVG(volume) OVER (
+                        PARTITION BY symbol ORDER BY timestamp
+                        ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
+                    ), 0
+                ) AS vol_ratio
             FROM bronze.mexc_candles
             WHERE asset_type = 'crypto'
               AND timestamp >= NOW() - INTERVAL '90 minutes'
+        ),
+        candles_latest AS (
+            SELECT DISTINCT ON (symbol)
+                symbol,
+                timestamp,
+                asset_type,
+                max_leverage,
+                close,
+                CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
+                CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
+                (price24hpcnt * 100.0) AS r24h,
+                vol_ratio,
+                CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
+                CASE WHEN (bid1_size + ask1_size) > 0 THEN (bid1_size - ask1_size) / (bid1_size + ask1_size) ELSE NULL END AS obi_l1,
+                funding,
+                turnover24h
+            FROM recent
+            WHERE timestamp >= NOW() - INTERVAL '30 minutes'
+            ORDER BY symbol, timestamp DESC
+        ),
+        oi_recent AS (
+            SELECT
+                symbol,
+                timestamp,
+                open_interest_usdt AS oi_usdt,
+                LAG(open_interest_usdt, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
+                LAG(open_interest_usdt, 24) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h
+            FROM bronze.mexc_snapshots
+            WHERE timestamp >= NOW() - INTERVAL '90 minutes'
+        ),
+        oi_latest AS (
+            SELECT DISTINCT ON (symbol)
+                symbol,
+                oi_usdt,
+                CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
+                CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
+            FROM oi_recent
+            WHERE timestamp >= NOW() - INTERVAL '30 minutes'
+            ORDER BY symbol, timestamp DESC
         )
-        SELECT DISTINCT ON (symbol)
-            symbol,
-            timestamp,
-            asset_type,
-            max_leverage,
-            close,
-            CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
-            CASE WHEN close_1h > 0 THEN ((close - close_1h) / close_1h) * 100.0 ELSE NULL END AS r1h,
-            (price24hpcnt * 100.0) AS r24h,
-            CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
-            CASE WHEN (bid1_size + ask1_size) > 0 THEN (bid1_size - ask1_size) / (bid1_size + ask1_size) ELSE NULL END AS obi_l1,
-            funding,
-            turnover24h
-        FROM recent
-        WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-        ORDER BY symbol, timestamp DESC
+        SELECT
+            c.*,
+            o.oi_usdt,
+            o.oi_chg_15m,
+            o.oi_chg_1h
+        FROM candles_latest c
+        LEFT JOIN oi_latest o USING (symbol)
     """)
 
 
