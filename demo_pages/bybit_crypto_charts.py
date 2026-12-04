@@ -61,9 +61,9 @@ TRADE_INPUT_STYLE = {
     "color": "#f8f9fa",
     "border": "1px solid #2c313c",
     "fontFamily": "monospace",
-    "fontSize": "0.75rem",
+    "fontSize": "0.73rem",
     "height": "28px",
-    "padding": "2px 6px",
+    "padding": "2px 5px",
 }
 
 LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
@@ -241,7 +241,8 @@ def build_chart_card(row: dict) -> dbc.Col:
                     options=LEVERAGE_OPTIONS,
                     value=default_lev,
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "68px", "flexShrink": "0"},
+                    title="Leverage",
+                    style={**TRADE_INPUT_STYLE, "width": "60px", "flexShrink": "0"},
                 ),
                 dbc.Input(
                     id={"type": "qty-input", "symbol": sym},
@@ -250,8 +251,33 @@ def build_chart_card(row: dict) -> dbc.Col:
                     min=0.0001,
                     step="any",
                     placeholder="Size",
+                    title="Position Size (Contracts)",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "64px", "flex": "1"},
+                    style={**TRADE_INPUT_STYLE, "minWidth": "52px", "flex": "1"},
+                ),
+                dbc.Input(
+                    id={"type": "sl-pct-input", "symbol": sym},
+                    type="number",
+                    value=1.0,
+                    min=0.0,
+                    max=50.0,
+                    step=0.1,
+                    placeholder="SL%",
+                    title="Stop Loss (%)",
+                    size="sm",
+                    style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                ),
+                dbc.Input(
+                    id={"type": "tp-pct-input", "symbol": sym},
+                    type="number",
+                    value=1.0,
+                    min=0.0,
+                    max=100.0,
+                    step=0.1,
+                    placeholder="TP%",
+                    title="Take Profit (%)",
+                    size="sm",
+                    style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#1f4e38"},
                 ),
                 dbc.Button(
                     "LONG",
@@ -260,7 +286,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     size="sm",
                     n_clicks=0,
                     className="fw-bold",
-                    style={"fontSize": "0.72rem", "height": "28px", "padding": "0 10px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "28px", "padding": "0 8px", "flexShrink": "0"},
                 ),
                 dbc.Button(
                     "SHORT",
@@ -269,7 +295,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     size="sm",
                     n_clicks=0,
                     className="fw-bold",
-                    style={"fontSize": "0.72rem", "height": "28px", "padding": "0 10px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "28px", "padding": "0 8px", "flexShrink": "0"},
                 ),
             ],
             className="d-flex align-items-center gap-1 mt-2 pt-2",
@@ -328,7 +354,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     className="d-flex justify-content-between mb-2",
                     style={"fontSize": "0.70rem", "fontFamily": "monospace"},
                 ),
-                html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "170px"}),
+                html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
                 trade_footer,
             ],
             style=CARD_STYLE,
@@ -538,7 +564,7 @@ layout = dbc.Container(
                             className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
                             style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
                         ),
-                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "450px"}),
+                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
                     ],
                     className="bg-dark",
                 ),
@@ -660,6 +686,15 @@ def load_bybit_modal_chart_data(sym, _):
     return {"symbol": sym, "data": data}
 
 
+def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
+    if raw_val in (None, ""):
+        return 0.0
+    try:
+        return max(0.0, float(raw_val)) / 100.0
+    except (TypeError, ValueError):
+        return default_pct
+
+
 @callback(
     Output("toast-container", "children"),
     Output("trade-log-store", "data"),
@@ -670,11 +705,28 @@ def load_bybit_modal_chart_data(sym, _):
     State({"type": "lev-select", "symbol": ALL}, "id"),
     State({"type": "qty-input", "symbol": ALL}, "value"),
     State({"type": "qty-input", "symbol": ALL}, "id"),
+    State({"type": "sl-pct-input", "symbol": ALL}, "value"),
+    State({"type": "sl-pct-input", "symbol": ALL}, "id"),
+    State({"type": "tp-pct-input", "symbol": ALL}, "value"),
+    State({"type": "tp-pct-input", "symbol": ALL}, "id"),
     State("trade-log-store", "data"),
     State("active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade_log, active_levels):
+def handle_trade_button_click(
+    _,
+    __,
+    lev_vals,
+    lev_ids,
+    qty_vals,
+    qty_ids,
+    sl_vals,
+    sl_ids,
+    tp_vals,
+    tp_ids,
+    trade_log,
+    active_levels,
+):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -692,17 +744,21 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade
 
     lev_map = {item["symbol"]: val for item, val in zip(lev_ids, lev_vals)}
     qty_map = {item["symbol"]: val for item, val in zip(qty_ids, qty_vals)}
+    sl_map  = {item["symbol"]: val for item, val in zip(sl_ids, sl_vals)}
+    tp_map  = {item["symbol"]: val for item, val in zip(tp_ids, tp_vals)}
 
     leverage = int(lev_map.get(symbol) or 20)
     qty = float(qty_map.get(symbol) or 0.0)
+    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
+    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
     res = send_market_order(
         symbol=symbol,
         side=side,
         qty=qty,
         leverage=leverage,
-        sl_pct=0.01,
-        tp_pct=0.01,
+        sl_pct=sl_pct,
+        tp_pct=tp_pct,
     )
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
@@ -863,16 +919,39 @@ def render_execution_log_table(trade_log):
 @callback(
     Output("account-summary-panel", "children"),
     Output("positions-table-panel", "children"),
+    Output("active-levels-store", "data", allow_duplicate=True),
     Input("page-load-trigger", "children"),
     Input("pos-timer", "n_intervals"),
     Input("active-levels-store", "data"),
-    prevent_initial_call=False,
+    prevent_initial_call="initial_duplicate",
 )
 def refresh_live_account_and_positions(_, n_intervals, active_levels):
-    force = ctx.triggered_id == "active-levels-store"
+    triggered = ctx.triggered_id
+    force = triggered == "active-levels-store"
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
     positions = state.get("positions", [])
+
+    # Sync live Bybit TP / SL / Entry levels to charts on initial load and 10s timer
+    if state.get("ok") and triggered != "active-levels-store":
+        live_levels = {
+            p["symbol"]: {
+                "side": p.get("side"),
+                "entry": p.get("entry_price"),
+                "tp": p.get("tp_price"),
+                "sl": p.get("sl_price"),
+            }
+            for p in positions
+            if p.get("symbol")
+        }
+        clean_current = {
+            k: {fld: v.get(fld) for fld in ("side", "entry", "tp", "sl")}
+            for k, v in (active_levels or {}).items()
+            if not k.startswith("_") and isinstance(v, dict)
+        }
+        levels_out = live_levels if live_levels != clean_current else no_update
+    else:
+        levels_out = no_update
 
     upnl_val = float(summary.get("total_upnl") or 0.0)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
@@ -910,7 +989,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
             className="text-warning",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view
+        return kpi_cards, pos_view, levels_out
 
     if not positions:
         pos_view = html.Div(
@@ -918,7 +997,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
             className="text-secondary",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view
+        return kpi_cards, pos_view, levels_out
 
     pos_rows = []
     for p in positions:
@@ -987,7 +1066,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
-    return kpi_cards, pos_table
+    return kpi_cards, pos_table, levels_out
 
 
 @callback(
@@ -1054,23 +1133,25 @@ def handle_focus_modal(_, is_open):
 # =========================================================
 clientside_callback(
     """
-    function(payload, indicators) {
+    function(payload, indicators, levels) {
         if (!payload || !payload.charts) return window.dash_clientside.no_update;
-        return window.LWCharts(payload, indicators);
+        return window.LWCharts(payload, indicators, levels || {});
     }
     """,
     Output("lwc-render-trigger", "children"),
     Input("lwc-store", "data"),
     Input("indicator-selector", "value"),
+    Input("active-levels-store", "data"),
 )
 
 clientside_callback(
     """
-    function(payload, indicators) {
-        return window.LWModal(payload, indicators);
+    function(payload, indicators, levels) {
+        return window.LWModal(payload, indicators, levels || {});
     }
     """,
     Output("lwc-modal-render-trigger", "children"),
     Input("lwc-modal-store", "data"),
     Input("indicator-selector", "value"),
+    Input("active-levels-store", "data"),
 )
