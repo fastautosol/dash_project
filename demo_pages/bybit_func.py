@@ -1,4 +1,4 @@
-# 2026.12.04 16.00 — Bybit V5 Linear & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
+# 2026.12.04 18.00 — Bybit V5 Linear & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
 import logging
 import os
 import re
@@ -26,26 +26,13 @@ WARMUP_CANDLES = 250      # Warmup bars for SMA/BB/DC50, EMA50, and RSI14
 CANDLE_MINUTES = 5        # bronze.bybit_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 
-_IND_COLS = [
-    "sma50",
-    "ema50",
-    "bb_upper",
-    "bb_middle",
-    "bb_lower",
-    "dc_upper",
-    "dc_middle",
-    "dc_lower",
-    "vwap",
-    "rsi14",
-]
+_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
 duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
-duck_conn.execute(
-    f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);"
-)
+duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
 
 _exchange: ccxt.bybit | None = None
 _markets_loaded: bool = False
@@ -54,14 +41,11 @@ _markets_loaded: bool = False
 def _sql_lit(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
-
 def is_valid_symbol(symbol: str | None) -> bool:
     return bool(symbol and _SYMBOL_RE.match(symbol))
 
-
 def _safe_symbols(symbols) -> list[str]:
     return [s for s in dict.fromkeys(symbols or []) if is_valid_symbol(s)]
-
 
 def _pg_pl(sql: str) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
@@ -87,20 +71,11 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
         cast_cols.extend(["oi", "oi_value", "funding"])
 
     base = (
-        df_symbol_pl.with_columns(
-            ts_utc.dt.epoch("s").alias("time"),
-            ts_utc.dt.date().alias("day"),
-            *[pl.col(c).cast(pl.Float64) for c in cast_cols],
-        )
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-    )
+        df_symbol_pl.with_columns(ts_utc.dt.epoch("s").alias("time"), ts_utc.dt.date().alias("day"), *[pl.col(c).cast(pl.Float64) for c in cast_cols])
+        .sort("time").unique(subset=["time"], keep="last", maintain_order=True))
 
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
     cum_vol_day = pl.col("volume").cum_sum().over("day")
-    delta = pl.col("close").diff()
-    gain = pl.when(delta > 0).then(delta).otherwise(0.0)
-    loss = pl.when(delta < 0).then(-delta).otherwise(0.0)
 
     processed = (
         base.with_columns(
@@ -109,38 +84,17 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
             pl.col("close").rolling_std(window_size=50, ddof=0).alias("bb_std"),
             pl.col("high").rolling_max(window_size=50).alias("dc_upper"),
             pl.col("low").rolling_min(window_size=50).alias("dc_lower"),
-            pl.when(cum_vol_day > 0)
-            .then(typical_x_vol.cum_sum().over("day") / cum_vol_day)
-            .otherwise(None)
-            .alias("vwap"),
-            gain.ewm_mean(alpha=1 / 14, adjust=False).alias("avg_gain"),
-            loss.ewm_mean(alpha=1 / 14, adjust=False).alias("avg_loss"),
-        )
+            pl.when(cum_vol_day > 0).then(typical_x_vol.cum_sum().over("day") / cum_vol_day).otherwise(None).alias("vwap"))
         .with_columns(
             pl.col("sma50").alias("bb_middle"),
             (pl.col("sma50") + 2 * pl.col("bb_std")).alias("bb_upper"),
             (pl.col("sma50") - 2 * pl.col("bb_std")).alias("bb_lower"),
-            ((pl.col("dc_upper") + pl.col("dc_lower")) / 2.0).alias("dc_middle"),
-            pl.when(pl.col("avg_loss") == 0)
-            .then(100.0)
-            .otherwise(100.0 - (100.0 / (1.0 + pl.col("avg_gain") / pl.col("avg_loss"))))
-            .alias("rsi14"),
-        )
-        .with_columns(pl.col(_IND_COLS).fill_nan(None))
-        .tail(MAX_CANDLES)
-    )
+            ((pl.col("dc_upper") + pl.col("dc_lower")) / 2.0).alias("dc_middle"))
+        .with_columns(pl.col(_IND_COLS).fill_nan(None)).tail(MAX_CANDLES))
 
-    candles = (
-        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .select(["time", "open", "high", "low", "close"])
-        .to_dicts()
-    )
+    candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
-    oi_series = (
-        processed.select(["time", "oi", "oi_value", "funding"]).to_dicts()
-        if has_oi
-        else []
-    )
+    oi_series = (processed.select(["time", "oi", "oi_value", "funding"]).to_dicts() if has_oi else [])
 
     return {"candles": candles, "indicators": indicators, "oi": oi_series}
 
@@ -156,22 +110,14 @@ def fetch_candles(symbols) -> dict[str, dict]:
         SELECT symbol, timestamp, open, high, low, close, volume, oi, oi_value, funding
         FROM bronze.bybit_candles
         WHERE symbol IN ({in_list})
-          AND timestamp >= LEAST(
-                (date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
-                NOW() - INTERVAL '{FETCH_HOURS} hours'
-              )
-        ORDER BY symbol, timestamp
-    """)
+          AND timestamp >= LEAST((date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), NOW() - INTERVAL '{FETCH_HOURS} hours')
+        ORDER BY symbol, timestamp""")
 
     parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
     out = {}
     for sym in syms:
         df_c = parts.get((sym,))
-        out[sym] = (
-            process_symbol_candles_polars(df_c)
-            if df_c is not None
-            else {"candles": [], "indicators": [], "oi": []}
-        )
+        out[sym] = (process_symbol_candles_polars(df_c) if df_c is not None else {"candles": [], "indicators": [], "oi": []})
     return out
 
 
@@ -180,20 +126,7 @@ def fetch_screener_df(asset_type: str | None = "crypto") -> pl.DataFrame:
     asset_filter = f"AND asset_type = {_sql_lit(asset_type)}" if asset_type else ""
     return _pg_pl(f"""
         WITH base AS (
-            SELECT
-                symbol,
-                asset_type,
-                timestamp,
-                close,
-                volume,
-                bid,
-                ask,
-                bid1_size,
-                ask1_size,
-                turnover24h,
-                price_24h_pcnt,
-                funding,
-                max_leverage,
+            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, bid1_size, ask1_size, turnover24h, price_24h_pcnt, funding, max_leverage,
                 COALESCE(oi_value, oi * COALESCE(mark_price, close)) AS oi_usdt
             FROM bronze.bybit_candles
             WHERE timestamp >= NOW() - INTERVAL '90 minutes'
@@ -206,12 +139,7 @@ def fetch_screener_df(asset_type: str | None = "crypto") -> pl.DataFrame:
                 LAG(close, 12)   OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
                 LAG(oi_usdt, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
                 LAG(oi_usdt, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,
-                volume / NULLIF(
-                    AVG(volume) OVER (
-                        PARTITION BY symbol ORDER BY timestamp
-                        ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
-                    ), 0
-                ) AS vol_ratio
+                volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
             FROM base
         )
         SELECT DISTINCT ON (symbol)
@@ -279,9 +207,7 @@ def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode:
             raise
 
 
-def _resolve_order_fill(
-    ex: ccxt.bybit, ccxt_sym: str, symbol: str, order_id: str, filled: float, avg_px: float
-) -> tuple[float, float]:
+def _resolve_order_fill(ex: ccxt.bybit, ccxt_sym: str, symbol: str, order_id: str, filled: float, avg_px: float) -> tuple[float, float]:
     """Bybit V5 esetén lekéri a tényleges teljesülési mennyiséget és átlagárat."""
     if (filled <= 0 or avg_px <= 0) and order_id:
         for _ in range(4):
@@ -302,14 +228,10 @@ def _resolve_order_fill(
     if (filled <= 0 or avg_px <= 0) and order_id:
         try:
             trades = ex.fetch_my_trades(ccxt_sym, limit=10)
-            matching_trades = [
-                t for t in trades if str(t.get("order") or (t.get("info") or {}).get("orderId") or "") == order_id
-            ]
+            matching_trades = [t for t in trades if str(t.get("order") or (t.get("info") or {}).get("orderId") or "") == order_id]
             if matching_trades:
                 filled = sum(float(t.get("amount") or 0.0) for t in matching_trades)
-                notional_sum = sum(
-                    float(t.get("amount") or 0.0) * float(t.get("price") or 0.0) for t in matching_trades
-                )
+                notional_sum = sum(float(t.get("amount") or 0.0) * float(t.get("price") or 0.0) for t in matching_trades)
                 if filled > 0 and notional_sum > 0:
                     avg_px = notional_sum / filled
         except Exception as trade_err:
