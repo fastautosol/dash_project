@@ -93,7 +93,6 @@ INDICATOR_OPTIONS = [
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"},
-    {"label": " RSI14", "value": "rsi14"},
 ]
 
 
@@ -170,13 +169,6 @@ def _fmt_spread(val) -> str:
     return f"{val:.1f} bps"
 
 
-def _fmt_obi(val) -> tuple[str, str]:
-    if not _is_valid_num(val):
-        return "—", "text-secondary"
-    cls = "text-success" if val > 0.15 else ("text-danger" if val < -0.15 else "text-info")
-    return f"{val:+.2f}", cls
-
-
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
     if not _is_valid_num(oi_usdt) or oi_usdt <= 0:
         return [html.Span("—", className="text-secondary")]
@@ -212,12 +204,10 @@ def _stats_children(row: dict) -> list:
 def _meta_children(row: dict) -> list:
     fund_txt, fund_cls = _fmt_funding(row.get("funding"))
     spread_txt = _fmt_spread(row.get("spread_bps"))
-    obi_txt, obi_cls = _fmt_obi(row.get("obi_l1"))
     return [
-        html.Span([html.Span("Fund:", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
-        html.Span([html.Span("OI:", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
-        html.Span([html.Span("Spread:", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
-        html.Span([html.Span("OBI:", className="text-secondary"), html.Span(obi_txt, className=obi_cls)]),
+        html.Span([html.Span("Fund: ", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
+        html.Span([html.Span("OI: ", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
+        html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
     ]
 
 
@@ -331,7 +321,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     _meta_children(row),
                     id={"type": "mexc-card-meta", "symbol": sym},
                     className="d-flex justify-content-between mb-2",
-                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
+                    style={"fontSize": "0.70rem", "fontFamily": "monospace"},
                 ),
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "190px"}),
                 trade_footer,
