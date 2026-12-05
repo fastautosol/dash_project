@@ -235,12 +235,12 @@ def build_chart_card(row: dict) -> dbc.Col:
             ),
             dbc.Input(
                 id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
-                value=1.0, min=1, max=10.0, step=1, debounce=True, placeholder="SL%", size="sm",
+                value=3.0, min=1, max=10.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
             ),
             dbc.Input(
                 id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
-                value=1.0, min=1, max=10.0, step=1, debounce=True, placeholder="TP%", size="sm",
+                value=3.0, min=1, max=10.0, step=0.5, debounce=True, placeholder="TP%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
             ),
             dbc.Button(
@@ -333,13 +333,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
         duration=5000,
         is_open=True,
         dismissable=True,
-        style={
-            "backgroundColor": "#161920",
-            "color": "#f8f9fa",
-            "border": f"1px solid {border_col}",
-            "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)",
-            "pointerEvents": "auto",
-        },
+        style={"backgroundColor": "#161920", "color": "#f8f9fa", "border": f"1px solid {border_col}", "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)", "pointerEvents": "auto"},
     )
 
 
@@ -362,15 +356,7 @@ layout = dbc.Container(
         # Floating Toast container (top-right)
         html.Div(
             id="mexc-toast-container",
-            style={
-                "position": "fixed",
-                "top": "16px",
-                "right": "16px",
-                "zIndex": 9999,
-                "width": "400px",
-                "maxWidth": "92vw",
-                "pointerEvents": "none",
-            },
+            style={"position": "fixed","top":"16px", "right":"16px", "zIndex":9999, "width":"400px", "maxWidth":"92vw", "pointerEvents": "none"},
         ),
 
         html.Div(
@@ -385,44 +371,23 @@ layout = dbc.Container(
             [
                 dbc.Col(
                     dbc.Checklist(
-                        id="mexc-indicator-selector",
-                        options=INDICATOR_OPTIONS,
-                        value=["ema50", "vwap"],
-                        inline=True,
-                        switch=True,
-                        className="text-light",
-                        style={"fontSize": "0.85rem"},
+                        id="mexc-indicator-selector", options=INDICATOR_OPTIONS, value=["ema50", "sma50"],
+                        inline=True, switch=True, className="text-light", style={"fontSize": "0.85rem"},
                         input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
-                    ),
-                    xs=12,
-                    lg=8,
-                    className="mb-2 mb-lg-0",
+                    ), xs=12, lg=8, className="mb-2 mb-lg-0",
                 ),
                 dbc.Col(
                     dcc.Dropdown(
-                        id="mexc-sort-by-dropdown",
-                        options=SORT_OPTIONS,
-                        value="turnover24h:desc",
-                        clearable=False,
-                        searchable=False,
+                        id="mexc-sort-by-dropdown", options=SORT_OPTIONS, value="turnover24h:desc", clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
-                    ),
-                    xs=6,
-                    sm=4,
-                    lg=2,
+                    ), xs=6, sm=4, lg=2,
                 ),
                 dbc.Col(
                     dcc.Dropdown(
-                        id="mexc-card-limit-dropdown",
-                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
-                        value=12,
-                        clearable=False,
-                        searchable=False,
+                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
+                        value=12, clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
-                    ),
-                    xs=6,
-                    sm=4,
-                    lg=2,
+                    ), xs=6, sm=4, lg=2,
                 ),
             ],
             className="align-items-center g-2",
