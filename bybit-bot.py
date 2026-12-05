@@ -1,4 +1,4 @@
-# 2026.12.02 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.05  10.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -180,7 +180,12 @@ async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
 # =========================
 async def db_writer_loop(pipeline) -> None:
     while True:
-        await asyncio.sleep(POLL_INTERVAL)
+        delay = POLL_INTERVAL - (time.time() % POLL_INTERVAL)
+        if delay < 1.0:
+            delay += POLL_INTERVAL
+        log.debug("[WAIT] Next cycle in %.1f seconds.", delay)
+        await asyncio.sleep(delay)
+        
         now = time.time()
         now_utc = datetime.now(UTC)
         records = []
