@@ -22,7 +22,7 @@ API_KEY    = os.getenv("BYBIT_API_KEY", "")
 API_SECRET = os.getenv("BYBIT_API_SECRET", "")
 
 MAX_CANDLES    = 150      # Number of 5m candles displayed per chart
-WARMUP_CANDLES = 250      # Warmup bars for SMA/BB/DC50, EMA50, and RSI14
+WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50, EMA50, and RSI14
 CANDLE_MINUTES = 5        # bronze.bybit_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 
