@@ -480,6 +480,38 @@ def close_linear_position(symbol: str) -> dict:
         return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol} close error: {e}"}
 
 
+def _fetch_position_tp_sl(
+    ex: ccxt.mexc, ccxt_sym: str, side_lbl: str, entry_px: float
+) -> tuple[float | None, float | None]:
+    """Read active TP and SL prices from MEXC open stop/plan orders."""
+    tp_px: float | None = None
+    sl_px: float | None = None
+    try:
+        stop_orders = ex.fetch_open_orders(ccxt_sym, params={"stop": True})
+        for o in stop_orders:
+            info = o.get("info") or {}
+            raw_tp = o.get("takeProfitPrice") or info.get("takeProfitPrice")
+            raw_sl = o.get("stopLossPrice") or info.get("stopLossPrice")
+            if raw_tp not in (None, "", "0", 0):
+                tp_px = float(raw_tp)
+            if raw_sl not in (None, "", "0", 0):
+                sl_px = float(raw_sl)
+
+            # Fallback if MEXC returns standalone plan orders with triggerPrice
+            trig = o.get("triggerPrice") or o.get("stopPrice") or info.get("triggerPrice")
+            if trig not in (None, "", "0", 0) and entry_px > 0:
+                trig_f = float(trig)
+                is_tp = (trig_f > entry_px) if side_lbl == "LONG" else (trig_f < entry_px)
+                if is_tp and tp_px is None:
+                    tp_px = trig_f
+                elif not is_tp and sl_px is None:
+                    sl_px = trig_f
+    except Exception as e:
+        log.debug("[STOP ORDERS WARN] %s: %s", ccxt_sym, e)
+
+    return tp_px, sl_px
+
+
 def fetch_live_trading_state() -> dict:
     """Fetch MEXC USDT swap balance and active positions."""
     try:
@@ -502,28 +534,59 @@ def fetch_live_trading_state() -> dict:
                 used_usdt = float(raw_data["positionMargin"])
 
         raw_positions = ex.fetch_positions()
+        active_raw = [
+            p for p in raw_positions
+            if abs(float(p.get("contracts") or (p.get("info") or {}).get("holdVol") or 0.0)) > 0
+        ]
+
+        tickers_map: dict[str, dict] = {}
+        if active_raw:
+            open_syms = list({str(p.get("symbol") or "") for p in active_raw if p.get("symbol")})
+            try:
+                tickers_map = ex.fetch_tickers(open_syms)
+            except Exception as t_err:
+                log.debug("[POS TICKERS WARN] %s", t_err)
+
         positions = []
         total_notional = 0.0
         total_upnl = 0.0
 
-        for p in raw_positions:
+        for p in active_raw:
             info = p.get("info") or {}
             contracts = abs(float(p.get("contracts") or info.get("holdVol") or 0.0))
-            if contracts <= 0:
-                continue
 
             raw_side = str(p.get("side") or "").lower()
             is_long = raw_side in {"buy", "long"} or str(info.get("positionType")) == "1"
             side_lbl = "LONG" if is_long else "SHORT"
-            sym_clean = str(p.get("symbol") or "").replace(":USDT", "")
+
+            ccxt_sym = str(p.get("symbol") or "")
+            sym_clean = ccxt_sym.replace(":USDT", "")
             entry_px = float(p.get("entryPrice") or info.get("openAvgPrice") or 0.0)
-            mark_px = float(p.get("markPrice") or info.get("fairPrice") or 0.0)
+
+            ticker = tickers_map.get(ccxt_sym) or {}
+            t_info = ticker.get("info") or {}
+            mark_px = float(
+                p.get("markPrice")
+                or info.get("fairPrice")
+                or t_info.get("fairPrice")
+                or ticker.get("last")
+                or t_info.get("lastPrice")
+                or 0.0
+            )
+
             lev = p.get("leverage") or info.get("leverage") or ""
-            tp_raw = p.get("takeProfitPrice") or info.get("takeProfitPrice") or ""
-            sl_raw = p.get("stopLossPrice") or info.get("stopLossPrice") or ""
             upnl = float(p.get("unrealizedPnl") or info.get("unrealisedPnl") or 0.0)
-            c_size = float(p.get("contractSize") or 1.0)
+            c_size = float(p.get("contractSize") or (ex.markets.get(ccxt_sym) or {}).get("contractSize") or 1.0)
             notional = abs(float(p.get("notional") or info.get("positionValue") or (contracts * c_size * mark_px)))
+
+            tp_raw = p.get("takeProfitPrice") or info.get("takeProfitPrice")
+            sl_raw = p.get("stopLossPrice") or info.get("stopLossPrice")
+            tp_px = float(tp_raw) if tp_raw not in (None, "", "0", 0) else None
+            sl_px = float(sl_raw) if sl_raw not in (None, "", "0", 0) else None
+            if tp_px is None or sl_px is None:
+                ord_tp, ord_sl = _fetch_position_tp_sl(ex, ccxt_sym, side_lbl, entry_px)
+                tp_px = tp_px if tp_px is not None else ord_tp
+                sl_px = sl_px if sl_px is not None else ord_sl
 
             total_notional += notional
             total_upnl += upnl
@@ -535,8 +598,8 @@ def fetch_live_trading_state() -> dict:
                 "leverage": int(float(lev)) if lev not in (None, "") else None,
                 "entry_price": entry_px,
                 "mark_price": mark_px,
-                "tp_price": float(tp_raw) if tp_raw not in (None, "", "0", 0) else None,
-                "sl_price": float(sl_raw) if sl_raw not in (None, "", "0", 0) else None,
+                "tp_price": tp_px,
+                "sl_price": sl_px,
                 "notional": notional,
                 "upnl": upnl,
             })
