@@ -1,4 +1,4 @@
-# 2026.12.04  14.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
+# 2026.12.05  17.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -24,7 +24,7 @@ CLEANUP_HOURS      = 60        # Retention window (hours)
 
 MIN_LEVERAGE       = 20        # Minimum maxLeverage (20x)
 MIN_TURNOVER_24H   = 250_000   # Minimum 24h turnover ($250,000)
-MAX_CRYPTO_SYMBOLS = 250       # Dedicated cap for crypto pairs
+MAX_CRYPTO_SYMBOLS = 300       # Dedicated cap for crypto pairs
 MAX_TRADFI_SYMBOLS = 50        # Dedicated cap for TradFi pairs
 WS_SHARD_SIZE      = 30        # Channels per WebSocket client
 
