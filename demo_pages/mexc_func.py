@@ -391,7 +391,7 @@ def send_market_order(
             type="market",
             side=side_clean,
             amount=norm_contracts,
-            params={"takeProfit": tp_price, "stopLoss": sl_price},
+            params={"takeProfitPrice": tp_price, "stopLossPrice": sl_price},
         )
 
         order_id = str(order.get("id") or "")
