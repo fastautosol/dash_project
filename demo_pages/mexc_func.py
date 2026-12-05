@@ -1,4 +1,4 @@
-# 2026.12.04  14.00 — MEXC USDT-M Swap & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
+# 2026.12.05  18.00 — MEXC USDT-M Swap & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
 import logging
 import os
 import re
@@ -284,9 +284,7 @@ def set_symbol_leverage(ex: ccxt.mexc, symbol: str, leverage: int, margin_mode: 
                 log.debug("[LEVERAGE INFO] %s (posType=%s): %s", ccxt_sym, pos_type, e)
 
 
-def _resolve_order_fill(
-    ex: ccxt.mexc, ccxt_sym: str, symbol: str, order_id: str, filled: float, avg_px: float
-) -> tuple[float, float]:
+def _resolve_order_fill(ex: ccxt.mexc, ccxt_sym: str, symbol: str, order_id: str, filled: float, avg_px: float) -> tuple[float, float]:
     """Fetch actual executed quantity and average fill price on MEXC Swap."""
     if (filled <= 0 or avg_px <= 0) and order_id:
         for _ in range(4):
@@ -322,101 +320,16 @@ def _resolve_order_fill(
     return filled, avg_px
 
 
-def send_ioc_limit_order(
-    symbol: str,
-    side: str,
-    qty: float,
-    leverage: int = 20,
-    sl_pct: float = 0.01,
-    tp_pct: float = 0.01,
-    max_slippage: float = 0.0005,
-    margin_mode: str = "cross",
-) -> dict:
-    side_clean = side.lower().strip()
-    if side_clean not in {"buy", "sell"}:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Invalid side: {side}"}
+def _coin_to_contracts(ex: ccxt.mexc, ccxt_sym: str, coin_qty: float) -> tuple[float, float]:
+    """Convert base-coin quantity to MEXC swap contract count."""
+    market = ex.markets.get(ccxt_sym) or {}
+    contract_size = float(market.get("contractSize") or 1.0)
+    if contract_size <= 0:
+        contract_size = 1.0
 
-    if qty is None or float(qty) <= 0:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "Quantity must be greater than 0."}
-
-    try:
-        ex = get_mexc_swap()
-        ccxt_sym = to_linear_symbol(symbol)
-
-        if ccxt_sym not in ex.markets:
-            ex = get_mexc_swap(reload_markets=True)
-            if ccxt_sym not in ex.markets:
-                return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"Unsupported swap pair: {ccxt_sym}"}
-
-        set_symbol_leverage(ex, ccxt_sym, int(leverage), margin_mode=margin_mode)
-
-        ob = ex.fetch_order_book(ccxt_sym, limit=5)
-        best_bid = float(ob["bids"][0][0])
-        best_ask = float(ob["asks"][0][0])
-
-        if side_clean == "buy":
-            ref_price = best_ask
-            raw_limit = best_ask * (1.0 + max_slippage)
-            raw_tp    = ref_price * (1.0 + tp_pct)
-            raw_sl    = ref_price * (1.0 - sl_pct)
-        else:
-            ref_price = best_bid
-            raw_limit = best_bid * (1.0 - max_slippage)
-            raw_tp    = ref_price * (1.0 - tp_pct)
-            raw_sl    = ref_price * (1.0 + sl_pct)
-
-        norm_qty    = float(ex.amount_to_precision(ccxt_sym, float(qty)))
-        limit_price = float(ex.price_to_precision(ccxt_sym, raw_limit))
-        tp_price    = float(ex.price_to_precision(ccxt_sym, raw_tp))
-        sl_price    = float(ex.price_to_precision(ccxt_sym, raw_sl))
-
-        order = ex.create_order(
-            symbol=ccxt_sym,
-            type="limit",
-            side=side_clean,
-            amount=norm_qty,
-            price=limit_price,
-            params={"timeInForce": "IOC", "takeProfit": tp_price, "stopLoss": sl_price},
-        )
-
-        order_id = str(order.get("id") or "")
-        filled = float(order.get("filled") or 0.0)
-        avg_px = float(order.get("average") or 0.0)
-        filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
-
-        if filled <= 0:
-            return {
-                "ok": False,
-                "status": "slippage",
-                "symbol": symbol,
-                "side": side_clean,
-                "leverage": int(leverage),
-                "message": f"{symbol}: Unfilled (price exceeded {max_slippage * 100:.2f}% slippage limit).",
-            }
-
-        entry_px = avg_px if avg_px > 0 else ref_price
-        direction_lbl = "LONG" if side_clean == "buy" else "SHORT"
-        msg = f"{symbol} {direction_lbl} {filled:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
-        log.info("[ORDER OK] %s", msg)
-
-        return {
-            "ok": True,
-            "status": "filled",
-            "symbol": symbol,
-            "ccxt_symbol": ccxt_sym,
-            "side": side_clean,
-            "leverage": int(leverage),
-            "filled": filled,
-            "entry_price": entry_px,
-            "tp_price": tp_price,
-            "sl_price": sl_price,
-            "order_id": order_id,
-            "message": msg,
-        }
-
-    except Exception as e:
-        log.exception("[ORDER ERROR] %s", symbol)
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} error: {e}"}
+    raw_contracts = float(coin_qty) / contract_size
+    norm_contracts = float(ex.amount_to_precision(ccxt_sym, raw_contracts))
+    return norm_contracts, contract_size
 
 
 def send_market_order(
@@ -428,7 +341,7 @@ def send_market_order(
     tp_pct: float = 0.01,
     margin_mode: str = "cross",
 ) -> dict:
-    """Place a MEXC USDT-M Swap market order with TP/SL levels."""
+    """Place a MEXC USDT-M Swap market order with TP/SL levels (qty in base coins)."""
     side_clean = side.lower().strip()
     if side_clean not in {"buy", "sell"}:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Invalid side: {side}"}
@@ -453,16 +366,22 @@ def send_market_order(
 
         if side_clean == "buy":
             ref_price = best_ask
-            raw_tp    = ref_price * (1.0 + tp_pct)
-            raw_sl    = ref_price * (1.0 - sl_pct)
+            raw_tp = ref_price * (1.0 + tp_pct)
+            raw_sl = ref_price * (1.0 - sl_pct)
         else:
             ref_price = best_bid
-            raw_tp    = ref_price * (1.0 - tp_pct)
-            raw_sl    = ref_price * (1.0 + sl_pct)
+            raw_tp = ref_price * (1.0 - tp_pct)
+            raw_sl = ref_price * (1.0 + sl_pct)
 
-        norm_qty = float(ex.amount_to_precision(ccxt_sym, float(qty)))
-        if norm_qty <= 0:
-            return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Rounded quantity is 0."}
+        norm_contracts, contract_size = _coin_to_contracts(ex, ccxt_sym, float(qty))
+        if norm_contracts <= 0:
+            return {
+                "ok": False,
+                "status": "error",
+                "symbol": symbol,
+                "side": side_clean,
+                "message": f"{symbol}: Rounded contract size is 0 (1 contract = {contract_size:g} coins).",
+            }
 
         tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
         sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
@@ -471,7 +390,7 @@ def send_market_order(
             symbol=ccxt_sym,
             type="market",
             side=side_clean,
-            amount=norm_qty,
+            amount=norm_contracts,
             params={"takeProfit": tp_price, "stopLoss": sl_price},
         )
 
@@ -480,10 +399,14 @@ def send_market_order(
         avg_px = float(order.get("average") or 0.0)
         filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
 
-        filled_qty = filled if filled > 0 else norm_qty
+        filled_contracts = filled if filled > 0 else norm_contracts
+        filled_coins = filled_contracts * contract_size
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if side_clean == "buy" else "SHORT"
-        msg = f"{symbol} {direction_lbl} {filled_qty:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
+        msg = (
+            f"{symbol} {direction_lbl} {filled_coins:g} coins ({filled_contracts:g} ct) "
+            f"@ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
+        )
         log.info("[MARKET ORDER OK] %s", msg)
 
         return {
@@ -493,7 +416,8 @@ def send_market_order(
             "ccxt_symbol": ccxt_sym,
             "side": side_clean,
             "leverage": int(leverage),
-            "filled": filled_qty,
+            "filled": filled_coins,
+            "filled_contracts": filled_contracts,
             "entry_price": entry_px,
             "tp_price": tp_price,
             "sl_price": sl_price,
