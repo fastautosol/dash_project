@@ -565,4 +565,309 @@ def close_linear_position(symbol: str) -> dict:
             close_side = "sell" if is_long else "buy"
             pos_lbl = "LONG" if is_long else "SHORT"
 
-            c_size = float(p.get("contractSize") or (ex.markets
+            c_size = float(p.get("contractSize") or (ex.markets.get(ccxt_sym) or {}).get("contractSize") or 1.0)
+            norm_contracts = float(ex.amount_to_precision(ccxt_sym, contracts))
+            order = ex.create_order(
+                symbol=ccxt_sym,
+                type="market",
+                side=close_side,
+                amount=norm_contracts,
+                params={"reduceOnly": True},
+            )
+
+            avg_px = order.get("average") or order.get("price") or p.get("markPrice") or info.get("fairPrice")
+            px_txt = f" @ {avg_px}" if avg_px else ""
+            coins_closed = norm_contracts * c_size
+            closed_legs.append(f"{pos_lbl} {coins_closed:g} ({norm_contracts:g} ct){px_txt}")
+
+        if not closed_legs:
+            return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol}: No open position to close."}
+
+        # Clean up any leftover stop/plan orders for the closed symbol
+        try:
+            stop_orders = ex.fetch_open_orders(ccxt_sym, params={"stop": True})
+            for so in stop_orders:
+                if so.get("id"):
+                    ex.cancel_order(so["id"], ccxt_sym, params={"stop": True})
+        except Exception as cleanup_err:
+            log.debug("[CLOSE STOP CLEANUP WARN] %s: %s", ccxt_sym, cleanup_err)
+
+        msg = f"{symbol} position closed ({', '.join(closed_legs)})"
+        log.info("[CLOSE OK] %s", msg)
+        return {"ok": True, "status": "filled", "symbol": symbol, "side": "CLOSE", "message": msg}
+
+    except Exception as e:
+        log.exception("[CLOSE ERROR] %s", symbol)
+        return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol} close error: {e}"}
+
+
+def _fetch_position_tp_sl(
+    ex: ccxt.mexc, ccxt_sym: str, side_lbl: str, entry_px: float
+) -> tuple[float | None, float | None]:
+    """Read active TP and SL prices from MEXC open stop/plan orders."""
+    tp_px: float | None = None
+    sl_px: float | None = None
+    try:
+        stop_orders = ex.fetch_open_orders(ccxt_sym, params={"stop": True})
+        for o in stop_orders:
+            info = o.get("info") or {}
+            raw_tp = o.get("takeProfitPrice") or info.get("takeProfitPrice")
+            raw_sl = o.get("stopLossPrice") or info.get("stopLossPrice")
+            if raw_tp not in (None, "", "0", 0):
+                tp_px = float(raw_tp)
+            if raw_sl not in (None, "", "0", 0):
+                sl_px = float(raw_sl)
+
+            trig = o.get("triggerPrice") or o.get("stopPrice") or info.get("triggerPrice")
+            if trig not in (None, "", "0", 0) and entry_px > 0:
+                trig_f = float(trig)
+                is_tp = (trig_f > entry_px) if side_lbl == "LONG" else (trig_f < entry_px)
+                if is_tp and tp_px is None:
+                    tp_px = trig_f
+                elif not is_tp and sl_px is None:
+                    sl_px = trig_f
+    except Exception as e:
+        log.debug("[STOP ORDERS WARN] %s: %s", ccxt_sym, e)
+
+    return tp_px, sl_px
+
+
+def fetch_live_trading_state() -> dict:
+    """Fetch MEXC USDT swap balance and active positions."""
+    try:
+        ex = get_mexc_swap()
+        bal = ex.fetch_balance()
+        usdt = bal.get("USDT", {})
+
+        free_usdt = float(usdt.get("free") or 0.0)
+        total_usdt = float(usdt.get("total") or 0.0)
+        used_usdt = float(usdt.get("used") or 0.0)
+
+        raw_info = bal.get("info") or {}
+        raw_data = raw_info.get("data") if isinstance(raw_info.get("data"), dict) else {}
+        if raw_data:
+            if raw_data.get("availableBalance") not in (None, ""):
+                free_usdt = float(raw_data["availableBalance"])
+            if raw_data.get("equity") not in (None, ""):
+                total_usdt = float(raw_data["equity"])
+            if raw_data.get("positionMargin") not in (None, ""):
+                used_usdt = float(raw_data["positionMargin"])
+
+        raw_positions = ex.fetch_positions()
+        active_raw = [
+            p for p in raw_positions
+            if abs(float(p.get("contracts") or (p.get("info") or {}).get("holdVol") or 0.0)) > 0
+        ]
+
+        tickers_map: dict[str, dict] = {}
+        if active_raw:
+            open_syms = list({str(p.get("symbol") or "") for p in active_raw if p.get("symbol")})
+            try:
+                tickers_map = ex.fetch_tickers(open_syms)
+            except Exception as t_err:
+                log.debug("[POS TICKERS WARN] %s", t_err)
+
+        positions = []
+        total_notional = 0.0
+        total_upnl = 0.0
+
+        for p in active_raw:
+            info = p.get("info") or {}
+            contracts = abs(float(p.get("contracts") or info.get("holdVol") or 0.0))
+
+            raw_side = str(p.get("side") or "").lower()
+            is_long = raw_side in {"buy", "long"} or str(info.get("positionType")) == "1"
+            side_lbl = "LONG" if is_long else "SHORT"
+
+            ccxt_sym = str(p.get("symbol") or "")
+            sym_clean = ccxt_sym.replace(":USDT", "")
+            entry_px = float(p.get("entryPrice") or info.get("openAvgPrice") or 0.0)
+
+            ticker = tickers_map.get(ccxt_sym) or {}
+            t_info = ticker.get("info") or {}
+            mark_px = float(
+                p.get("markPrice")
+                or info.get("fairPrice")
+                or t_info.get("fairPrice")
+                or ticker.get("last")
+                or t_info.get("lastPrice")
+                or 0.0
+            )
+
+            lev = p.get("leverage") or info.get("leverage") or ""
+            upnl = float(p.get("unrealizedPnl") or info.get("unrealisedPnl") or 0.0)
+            c_size = float(p.get("contractSize") or (ex.markets.get(ccxt_sym) or {}).get("contractSize") or 1.0)
+            coins = contracts * c_size
+            notional = abs(float(p.get("notional") or info.get("positionValue") or (coins * mark_px)))
+
+            tp_raw = p.get("takeProfitPrice") or info.get("takeProfitPrice")
+            sl_raw = p.get("stopLossPrice") or info.get("stopLossPrice")
+            tp_px = float(tp_raw) if tp_raw not in (None, "", "0", 0) else None
+            sl_px = float(sl_raw) if sl_raw not in (None, "", "0", 0) else None
+            if tp_px is None or sl_px is None:
+                ord_tp, ord_sl = _fetch_position_tp_sl(ex, ccxt_sym, side_lbl, entry_px)
+                tp_px = tp_px if tp_px is not None else ord_tp
+                sl_px = sl_px if sl_px is not None else ord_sl
+
+            total_notional += notional
+            total_upnl += upnl
+
+            positions.append({
+                "symbol": sym_clean,
+                "position_id": info.get("positionId"),
+                "side": side_lbl,
+                "contracts": contracts,
+                "contract_size": c_size,
+                "coins": coins,
+                "leverage": int(float(lev)) if lev not in (None, "") else None,
+                "entry_price": entry_px,
+                "mark_price": mark_px,
+                "tp_price": tp_px,
+                "sl_price": sl_px,
+                "notional": notional,
+                "upnl": upnl,
+            })
+
+        return {
+            "ok": True,
+            "summary": {
+                "free_usdt": free_usdt,
+                "total_usdt": total_usdt,
+                "used_usdt": used_usdt,
+                "total_notional": total_notional,
+                "total_upnl": total_upnl,
+                "open_count": len(positions),
+            },
+            "positions": positions,
+        }
+
+    except Exception as e:
+        log.warning("[LIVE STATE WARN] %s", e)
+        return {
+            "ok": False,
+            "error": str(e),
+            "summary": {
+                "free_usdt": 0.0,
+                "total_usdt": 0.0,
+                "used_usdt": 0.0,
+                "total_notional": 0.0,
+                "total_upnl": 0.0,
+                "open_count": 0,
+            },
+            "positions": [],
+        }
+
+
+def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float | None = None) -> dict:
+    """Update Stop Loss and/or Take Profit levels on an existing MEXC USDT-M Swap position."""
+    state = fetch_live_trading_state()
+    if not state.get("ok"):
+        return {"ok": False, "status": "error", "message": f"{symbol}: {state.get('error', 'MEXC API error')}"}
+
+    clean_sym = symbol.replace(":USDT", "")
+    pos = next((p for p in state.get("positions", []) if p.get("symbol") == clean_sym), None)
+    if not pos:
+        return {"ok": False, "status": "error", "message": f"{clean_sym}: No open position."}
+
+    entry = float(pos.get("entry_price") or 0.0)
+    side = str(pos.get("side") or "").upper()
+    contracts = float(pos.get("contracts") or 0.0)
+    if entry <= 0 or contracts <= 0 or side not in {"LONG", "SHORT"}:
+        return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid position state."}
+
+    is_long = side == "LONG"
+    ex = get_mexc_swap()
+    ccxt_sym = to_linear_symbol(clean_sym)
+    norm_contracts = float(ex.amount_to_precision(ccxt_sym, contracts))
+
+    new_sl = pos.get("sl_price")
+    new_tp = pos.get("tp_price")
+    changed_parts = []
+
+    if sl_pct is not None:
+        if sl_pct > 0:
+            raw_sl = entry * (1.0 - sl_pct) if is_long else entry * (1.0 + sl_pct)
+            sl_str = ex.price_to_precision(ccxt_sym, raw_sl)
+            new_sl = float(sl_str)
+            changed_parts.append(f"SL={sl_str} ({sl_pct * 100:.2f}%)")
+        else:
+            new_sl = None
+            changed_parts.append("SL=OFF")
+
+    if tp_pct is not None:
+        if tp_pct > 0:
+            raw_tp = entry * (1.0 + tp_pct) if is_long else entry * (1.0 - tp_pct)
+            tp_str = ex.price_to_precision(ccxt_sym, raw_tp)
+            new_tp = float(tp_str)
+            changed_parts.append(f"TP={tp_str} ({tp_pct * 100:.2f}%)")
+        else:
+            new_tp = None
+            changed_parts.append("TP=OFF")
+
+    try:
+        # 1. Cancel existing stop/plan orders for this symbol
+        try:
+            existing_stops = ex.fetch_open_orders(ccxt_sym, params={"stop": True})
+            for so in existing_stops:
+                if so.get("id"):
+                    ex.cancel_order(so["id"], ccxt_sym, params={"stop": True})
+        except Exception as cancel_err:
+            log.debug("[TPSL CANCEL WARN] %s: %s", ccxt_sym, cancel_err)
+
+        # 2. Place updated TP/SL stop orders if active
+        if new_tp is not None or new_sl is not None:
+            pos_id = pos.get("position_id")
+            placed_native = False
+
+            if pos_id and hasattr(ex, "private_post_stoporder_place"):
+                try:
+                    stop_payload: dict = {
+                        "positionId": int(pos_id),
+                        "vol": norm_contracts,
+                        "profitTrend": "latest",
+                        "lossTrend": "latest",
+                    }
+                    if new_tp is not None:
+                        stop_payload["takeProfitPrice"] = new_tp
+                    if new_sl is not None:
+                        stop_payload["stopLossPrice"] = new_sl
+                    ex.private_post_stoporder_place(stop_payload)
+                    placed_native = True
+                except Exception as native_err:
+                    log.debug("[TPSL NATIVE FALLBACK] %s: %s", ccxt_sym, native_err)
+
+            if not placed_native:
+                close_side = "sell" if is_long else "buy"
+                if new_tp is not None:
+                    ex.create_order(
+                        symbol=ccxt_sym,
+                        type="market",
+                        side=close_side,
+                        amount=norm_contracts,
+                        params={"triggerPrice": new_tp, "reduceOnly": True},
+                    )
+                if new_sl is not None:
+                    ex.create_order(
+                        symbol=ccxt_sym,
+                        type="market",
+                        side=close_side,
+                        amount=norm_contracts,
+                        params={"triggerPrice": new_sl, "reduceOnly": True},
+                    )
+
+        return {
+            "ok": True,
+            "status": "filled",
+            "side": side,
+            "entry_price": entry,
+            "tp_price": new_tp,
+            "sl_price": new_sl,
+            "message": f"{clean_sym} ({side}) updated: {', '.join(changed_parts)}",
+        }
+    except Exception as exc:
+        log.exception("[TPSL UPDATE ERROR] %s", clean_sym)
+        return {
+            "ok": False,
+            "status": "error",
+            "message": f"{clean_sym} TP/SL update failed: {exc}",
+        }
