@@ -17,8 +17,8 @@ log = logging.getLogger(__name__)
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 
 TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
-POLL_INTERVAL      = 75        # DB upsert interval (sec)
-TICKER_INTERVAL    = 150       # Ticker cache refresh (1 bulk REST call / cycle)
+POLL_INTERVAL      = 30        # DB upsert interval (sec)
+TICKER_INTERVAL    = 300       # Ticker cache refresh (1 bulk REST call / cycle)
 UNIVERSE_INTERVAL  = 900       # Full market reload interval (15 min)
 CLEANUP_HOURS      = 60        # Retention window (hours)
 
