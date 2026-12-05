@@ -656,11 +656,12 @@ def handle_mexc_trade_button_click(
     Output("mexc-trade-log-store", "data", allow_duplicate=True),
     Output("mexc-active-levels-store", "data", allow_duplicate=True),
     Input({"type": "mexc-close-pos-btn", "symbol": ALL}, "n_clicks"),
+    Input({"type": "mexc-close-half-btn", "symbol": ALL}, "n_clicks"),
     State("mexc-trade-log-store", "data"),
     State("mexc-active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_mexc_close_position_click(_, trade_log, active_levels):
+def handle_mexc_close_position_click(_, __, trade_log, active_levels):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -668,21 +669,23 @@ def handle_mexc_close_position_click(_, trade_log, active_levels):
     if not clicks or clicks <= 0:
         return no_update, no_update, no_update
 
-    if ctx.triggered_id.get("type") != "mexc-close-pos-btn":
+    btn_type = ctx.triggered_id.get("type")
+    if btn_type not in {"mexc-close-pos-btn", "mexc-close-half-btn"}:
         return no_update, no_update, no_update
 
     symbol = ctx.triggered_id.get("symbol")
     if not symbol:
         return no_update, no_update, no_update
 
-    res = close_linear_position(symbol=symbol)
+    is_half = btn_type == "mexc-close-half-btn"
+    res = close_linear_position(symbol=symbol, fraction=0.5 if is_half else 1.0)
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
     log_entry = {
         "uid": int(time.time() * 1000),
         "time": now_str,
         "symbol": symbol,
-        "side": "CLOSE",
+        "side": res.get("side", "CLOSE 50%" if is_half else "CLOSE"),
         "status": res.get("status", "error"),
         "message": res.get("message", f"{symbol}: Unknown close error."),
     }
@@ -691,7 +694,8 @@ def handle_mexc_close_position_click(_, trade_log, active_levels):
     toast = _build_trade_toast(log_entry)
 
     levels = dict(active_levels or {})
-    levels.pop(symbol, None)
+    if res.get("ok") and res.get("closed_full", not is_half):
+        levels.pop(symbol, None)
     levels["_last_close_ts"] = log_entry["uid"]
 
     return toast, updated_log, levels
