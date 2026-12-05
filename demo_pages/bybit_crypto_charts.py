@@ -36,8 +36,8 @@ except ImportError:
 MAX_LOG_ENTRIES  = 25
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
-STATE_TTL_SEC    = 4.0      # Server-side cache for Bybit account/positions
-POS_REFRESH_MS   = 10_000
+STATE_TTL_SEC    = 5.0      # Server-side cache for Bybit account/positions
+POS_REFRESH_MS   = 15_000
 CHART_REFRESH_MS = 30_000
 
 CARD_STYLE = {
