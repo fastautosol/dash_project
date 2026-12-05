@@ -806,7 +806,7 @@ def render_mexc_execution_log_table(trade_log):
             side_cls = "text-success fw-bold"
         elif side_txt == "SHORT":
             side_cls = "text-danger fw-bold"
-        elif side_txt in {"CLOSE", "TP/SL"}:
+        elif side_txt in {"CLOSE", "CLOSE 50%", "TP/SL"}:
             side_cls = "text-warning fw-bold"
         else:
             side_cls = "text-secondary"
@@ -960,16 +960,15 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(_fmt_price(sl_val), className="text-danger"),
                     html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+
                     html.Td(
-                        dbc.Button(
-                            "Close",
-                            id={"type": "mexc-close-pos-btn", "symbol": p["symbol"]},
-                            color="danger",
-                            outline=True,
-                            size="sm",
-                            n_clicks=0,
-                            className="fw-bold",
-                            style={"fontSize": "0.72rem", "padding": "1px 8px"},
+                        html.Div(
+                            [
+                            dbc.Button("Close Half", id={"type": "mexc-close-half-btn", "symbol": p["symbol"]}, color="warning", outline=True, size="sm",
+                                    n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"}),
+                            dbc.Button("Close", id={"type": "mexc-close-pos-btn", "symbol": p["symbol"]}, color="danger", outline=True, size="sm",
+                                    n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"}),
+                            ], className="d-flex justify-content-end gap-1",
                         ),
                         className="text-end",
                     ),
