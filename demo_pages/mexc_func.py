@@ -25,26 +25,15 @@ MAX_CANDLES    = 150      # Number of 5m candles displayed per chart
 WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50 and EMA50
 CANDLE_MINUTES = 5        # bronze.mexc_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
+MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
 
-_IND_COLS = [
-    "sma50",
-    "ema50",
-    "bb_upper",
-    "bb_middle",
-    "bb_lower",
-    "dc_upper",
-    "dc_middle",
-    "dc_lower",
-    "vwap",
-]
+_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
 duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
-duck_conn.execute(
-    f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);"
-)
+duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
 
 _exchange: ccxt.mexc | None = None
 _markets_loaded: bool = False
@@ -53,14 +42,11 @@ _markets_loaded: bool = False
 def _sql_lit(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
-
 def is_valid_symbol(symbol: str | None) -> bool:
     return bool(symbol and _SYMBOL_RE.match(symbol))
 
-
 def _safe_symbols(symbols) -> list[str]:
     return [s for s in dict.fromkeys(symbols or []) if is_valid_symbol(s)]
-
 
 def _pg_pl(sql: str) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
@@ -81,14 +67,8 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
         ts_utc = ts_utc.dt.convert_time_zone("UTC")
 
     base = (
-        df_symbol_pl.with_columns(
-            ts_utc.dt.epoch("s").alias("time"),
-            ts_utc.dt.date().alias("day"),
-            *[pl.col(c).cast(pl.Float64) for c in ("open", "high", "low", "close", "volume")],
-        )
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-    )
+        df_symbol_pl.with_columns(ts_utc.dt.epoch("s").alias("time"), ts_utc.dt.date().alias("day"), *[pl.col(c).cast(pl.Float64) for c in ("open", "high", "low", "close", "volume")])
+        .sort("time").unique(subset=["time"], keep="last", maintain_order=True))
 
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
     cum_vol_day = pl.col("volume").cum_sum().over("day")
@@ -110,16 +90,9 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
             (pl.col("sma50") + 2 * pl.col("bb_std")).alias("bb_upper"),
             (pl.col("sma50") - 2 * pl.col("bb_std")).alias("bb_lower"),
             ((pl.col("dc_upper") + pl.col("dc_lower")) / 2.0).alias("dc_middle"),
-        )
-        .with_columns(pl.col(_IND_COLS).fill_nan(None))
-        .tail(MAX_CANDLES)
-    )
+        ).with_columns(pl.col(_IND_COLS).fill_nan(None)).tail(MAX_CANDLES))
 
-    candles = (
-        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .select(["time", "open", "high", "low", "close"])
-        .to_dicts()
-    )
+    candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
 
     return {"candles": candles, "indicators": indicators}
@@ -136,12 +109,8 @@ def fetch_candles(symbols) -> dict[str, dict]:
         SELECT symbol, timestamp, open, high, low, close, volume
         FROM bronze.mexc_candles
         WHERE symbol IN ({in_list})
-          AND timestamp >= LEAST(
-                (date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
-                NOW() - INTERVAL '{FETCH_HOURS} hours'
-              )
-        ORDER BY symbol, timestamp
-    """)
+          AND timestamp >= LEAST((date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), NOW() - INTERVAL '{FETCH_HOURS} hours')
+        ORDER BY symbol, timestamp""")
 
     parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
     out = {}
@@ -151,84 +120,51 @@ def fetch_candles(symbols) -> dict[str, dict]:
     return out
 
 
-def fetch_screener_df(asset_type: str | None = "crypto") -> pl.DataFrame:
-    """Compute screener returns, volume ratio, orderbook and OI metrics."""
+def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS) -> pl.DataFrame:
     asset_filter = f"AND asset_type = {_sql_lit(asset_type)}" if asset_type else ""
+    spread_filter = (f"WHERE c.spread_bps IS NOT NULL AND c.spread_bps < {float(max_spread_bps)}" if max_spread_bps is not None else "")
     return _pg_pl(f"""
         WITH recent AS (
-            SELECT
-                symbol,
-                asset_type,
-                timestamp,
-                close,
-                volume,
-                bid,
-                ask,
-                turnover24h,
-                price24hpcnt,
-                funding,
-                max_leverage,
+            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, turnover24h, price24hpcnt, funding, max_leverage,
                 LAG(close, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
                 LAG(close, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
                 LAG(close, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
-                volume / NULLIF(
-                    AVG(volume) OVER (
-                        PARTITION BY symbol ORDER BY timestamp
-                        ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
-                    ), 0
-                ) AS vol_ratio
+                volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
             FROM bronze.mexc_candles
-            WHERE timestamp >= NOW() - INTERVAL '90 minutes'
-              {asset_filter}
+            WHERE timestamp >= NOW() - INTERVAL '90 minutes' {asset_filter}
         ),
         candles_latest AS (
-            SELECT DISTINCT ON (symbol)
-                symbol,
-                timestamp,
-                asset_type,
-                max_leverage,
-                close,
+            SELECT DISTINCT ON (symbol) symbol, timestamp, asset_type, max_leverage, close,
                 CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
                 CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
                 CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                (price24hpcnt * 100.0) AS r24h,
-                vol_ratio,
-                CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
-                funding,
-                turnover24h
+                (price24hpcnt * 100.0) AS r24h, vol_ratio,
+                CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps, 
+                funding, turnover24h
             FROM recent
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
             ORDER BY symbol, timestamp DESC
         ),
         oi_recent AS (
-            SELECT
-                symbol,
-                timestamp,
-                open_interest_usdt AS oi_usdt,
+            SELECT symbol, timestamp, open_interest_usdt AS oi_usdt,
                 LAG(open_interest_usdt, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
                 LAG(open_interest_usdt, 24) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h
             FROM bronze.mexc_snapshots
             WHERE timestamp >= NOW() - INTERVAL '90 minutes'
         ),
         oi_latest AS (
-            SELECT DISTINCT ON (symbol)
-                symbol,
-                oi_usdt,
+            SELECT DISTINCT ON (symbol) symbol, oi_usdt,
                 CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
                 CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
             FROM oi_recent
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
             ORDER BY symbol, timestamp DESC
         )
-        SELECT
-            c.*,
-            o.oi_usdt,
-            o.oi_chg_15m,
-            o.oi_chg_1h
+        SELECT c.*, o.oi_usdt, o.oi_chg_15m, o.oi_chg_1h
         FROM candles_latest c
         LEFT JOIN oi_latest o USING (symbol)
+        {spread_filter}
     """)
-
 
 # =========================================================
 # 3. MEXC USDT-M SWAP TRADING & ACCOUNT FUNCTIONS
