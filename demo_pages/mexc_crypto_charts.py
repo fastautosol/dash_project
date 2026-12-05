@@ -1,4 +1,4 @@
-# 2026.12.04 9.00 — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.05 — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -11,9 +11,25 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from demo_pages.mexc_func import (CANDLE_MINUTES, is_valid_symbol, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state)
+    from demo_pages.mexc_func import (
+        CANDLE_MINUTES,
+        fetch_candles,
+        fetch_screener_df,
+        send_market_order,
+        close_linear_position,
+        fetch_live_trading_state,
+        update_linear_tpsl,
+    )
 except ImportError:
-    from mexc_func import (CANDLE_MINUTES, is_valid_symbol, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state)
+    from mexc_func import (
+        CANDLE_MINUTES,
+        fetch_candles,
+        fetch_screener_df,
+        send_market_order,
+        close_linear_position,
+        fetch_live_trading_state,
+        update_linear_tpsl,
+    )
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
@@ -45,9 +61,9 @@ TRADE_INPUT_STYLE = {
     "color": "#f8f9fa",
     "border": "1px solid #2c313c",
     "fontFamily": "monospace",
-    "fontSize": "0.75rem",
+    "fontSize": "0.73rem",
     "height": "28px",
-    "padding": "2px 6px",
+    "padding": "2px 5px",
 }
 
 LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
@@ -57,10 +73,15 @@ SORT_OPTIONS = [
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
     {"label": "15m Long (%)", "value": "r15:desc"},
     {"label": "15m Short (%)", "value": "r15:asc"},
+    {"label": "30m Long (%)", "value": "r30:desc"},
+    {"label": "30m Short (%)", "value": "r30:asc"},
     {"label": "1h Long (%)", "value": "r1h:desc"},
     {"label": "1h Short (%)", "value": "r1h:asc"},
     {"label": "24h Long (%)", "value": "r24h:desc"},
     {"label": "24h Short (%)", "value": "r24h:asc"},
+    {"label": "OI (USDT)", "value": "oi_usdt:desc"},
+    {"label": "OI 15m (%)", "value": "oi_chg_15m:desc"},
+    {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
     {"label": "Funding High (%)", "value": "funding:desc"},
     {"label": "Funding Low (%)", "value": "funding:asc"},
 ]
@@ -156,6 +177,16 @@ def _fmt_obi(val) -> tuple[str, str]:
     return f"{val:+.2f}", cls
 
 
+def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
+    if not _is_valid_num(oi_usdt) or oi_usdt <= 0:
+        return [html.Span("—", className="text-secondary")]
+    parts = [html.Span(_fmt_vol(oi_usdt), className="text-light")]
+    if _is_valid_num(oi_chg_15m):
+        chg_txt, chg_cls = _fmt_pct(oi_chg_15m)
+        parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
+    return parts
+
+
 def _pick_default_leverage(max_lev) -> int:
     if not _is_valid_num(max_lev) or max_lev <= 0:
         return 20
@@ -165,13 +196,15 @@ def _pick_default_leverage(max_lev) -> int:
 
 
 def _stats_children(row: dict) -> list:
-    r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
+    r30_txt, r30_cls = _fmt_pct(row.get("r30"))
+    r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
     return [
-        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
-        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
-        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
+        html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
+        html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
+        html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
+        html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
         html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
     ]
 
@@ -181,9 +214,10 @@ def _meta_children(row: dict) -> list:
     spread_txt = _fmt_spread(row.get("spread_bps"))
     obi_txt, obi_cls = _fmt_obi(row.get("obi_l1"))
     return [
-        html.Span([html.Span("Fund: ", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
-        html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
-        html.Span([html.Span("OBI: ", className="text-secondary"), html.Span(obi_txt, className=obi_cls)]),
+        html.Span([html.Span("Fund:", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
+        html.Span([html.Span("OI:", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
+        html.Span([html.Span("Spread:", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
+        html.Span([html.Span("OBI:", className="text-secondary"), html.Span(obi_txt, className=obi_cls)]),
     ]
 
 
@@ -202,7 +236,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                 options=LEVERAGE_OPTIONS,
                 value=default_lev,
                 size="sm",
-                style={**TRADE_INPUT_STYLE, "width": "68px", "flexShrink": "0"},
+                style={**TRADE_INPUT_STYLE, "width": "60px", "flexShrink": "0"},
             ),
             dbc.Input(
                 id={"type": "mexc-qty-input", "symbol": sym},
@@ -212,7 +246,31 @@ def build_chart_card(row: dict) -> dbc.Col:
                 step="any",
                 placeholder="Size",
                 size="sm",
-                style={**TRADE_INPUT_STYLE, "minWidth": "64px", "flex": "1"},
+                style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
+            ),
+            dbc.Input(
+                id={"type": "mexc-sl-pct-input", "symbol": sym},
+                type="number",
+                value=1.0,
+                min=0.0,
+                max=5.0,
+                step=0.5,
+                debounce=True,
+                placeholder="SL%",
+                size="sm",
+                style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+            ),
+            dbc.Input(
+                id={"type": "mexc-tp-pct-input", "symbol": sym},
+                type="number",
+                value=1.0,
+                min=0.0,
+                max=5.0,
+                step=0.5,
+                debounce=True,
+                placeholder="TP%",
+                size="sm",
+                style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#1f4e38"},
             ),
             dbc.Button(
                 "LONG",
@@ -221,7 +279,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                 size="sm",
                 n_clicks=0,
                 className="fw-bold",
-                style={"fontSize": "0.72rem", "height": "28px", "padding": "0 10px", "flexShrink": "0"},
+                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
             ),
             dbc.Button(
                 "SHORT",
@@ -230,7 +288,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                 size="sm",
                 n_clicks=0,
                 className="fw-bold",
-                style={"fontSize": "0.72rem", "height": "28px", "padding": "0 10px", "flexShrink": "0"},
+                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
             ),
         ],
         className="d-flex align-items-center gap-1 mt-2 pt-2",
@@ -257,20 +315,6 @@ def build_chart_card(row: dict) -> dbc.Col:
                                     className="text-light me-2",
                                     style={"fontFamily": "monospace", "fontSize": "0.85rem"},
                                 ),
-                                html.Button(
-                                    "⤢",
-                                    id={"type": "mexc-expand-btn", "symbol": sym},
-                                    n_clicks=0,
-                                    title="Expand Chart",
-                                    style={
-                                        "background": "none",
-                                        "border": "none",
-                                        "color": "#adb5bd",
-                                        "fontSize": "0.95rem",
-                                        "padding": "0 2px",
-                                        "cursor": "pointer",
-                                    },
-                                ),
                             ],
                             className="d-flex align-items-center",
                         ),
@@ -281,15 +325,15 @@ def build_chart_card(row: dict) -> dbc.Col:
                     _stats_children(row),
                     id={"type": "mexc-card-stats", "symbol": sym},
                     className="d-flex justify-content-between mb-1",
-                    style={"fontSize": "0.72rem", "fontFamily": "monospace"},
+                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
                 ),
                 html.Div(
                     _meta_children(row),
                     id={"type": "mexc-card-meta", "symbol": sym},
                     className="d-flex justify-content-between mb-2",
-                    style={"fontSize": "0.70rem", "fontFamily": "monospace"},
+                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
                 ),
-                html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
+                html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "190px"}),
                 trade_footer,
             ],
             style=CARD_STYLE,
@@ -347,13 +391,10 @@ layout = dbc.Container(
     [
         html.Div(id="mexc-page-load-trigger", style={"display": "none"}),
         html.Div(id="mexc-lwc-render-trigger", style={"display": "none"}),
-        html.Div(id="mexc-lwc-modal-render-trigger", style={"display": "none"}),
         dcc.Interval(id="mexc-lwc-timer", interval=CHART_REFRESH_MS, n_intervals=0),
         dcc.Interval(id="mexc-pos-timer", interval=POS_REFRESH_MS, n_intervals=0),
         dcc.Store(id="mexc-lwc-store"),
-        dcc.Store(id="mexc-lwc-modal-store", data=None),
         dcc.Store(id="mexc-grid-symbols-store", data=[]),
-        dcc.Store(id="mexc-modal-symbol-store", data=None),
         dcc.Store(id="mexc-active-levels-store", data={}),
         dcc.Store(id="mexc-trade-log-store", data=[]),
 
@@ -484,31 +525,6 @@ layout = dbc.Container(
             ],
             style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
         ),
-
-        dbc.Modal(
-            [
-                dbc.ModalHeader(
-                    dbc.ModalTitle(id="mexc-focus-modal-title", className="text-light fw-bold", style={"fontFamily": "monospace"}),
-                    close_button=True,
-                    className="bg-dark border-secondary",
-                ),
-                dbc.ModalBody(
-                    [
-                        html.Div(
-                            id="mexc-focus-modal-metrics",
-                            className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
-                            style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
-                        ),
-                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
-                    ],
-                    className="bg-dark",
-                ),
-            ],
-            id="mexc-focus-modal",
-            size="xl",
-            is_open=False,
-            centered=True,
-        ),
     ],
     fluid=True,
     style={
@@ -606,19 +622,13 @@ def load_mexc_chart_data(_, symbols):
     return {"charts": fetch_candles(symbols)}
 
 
-@callback(
-    Output("mexc-lwc-modal-store", "data"),
-    Input("mexc-modal-symbol-store", "data"),
-    Input("mexc-lwc-timer", "n_intervals"),
-    prevent_initial_call=False,
-)
-def load_mexc_modal_chart_data(sym, _):
-    if not sym:
-        return no_update if ctx.triggered_id == "mexc-lwc-timer" else None
-    data = fetch_candles([sym]).get(sym)
-    if not data:
-        return None
-    return {"symbol": sym, "data": data}
+def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
+    if raw_val in (None, ""):
+        return 0.0
+    try:
+        return max(0.0, float(raw_val)) / 100.0
+    except (TypeError, ValueError):
+        return default_pct
 
 
 @callback(
@@ -631,11 +641,28 @@ def load_mexc_modal_chart_data(sym, _):
     State({"type": "mexc-lev-select", "symbol": ALL}, "id"),
     State({"type": "mexc-qty-input", "symbol": ALL}, "value"),
     State({"type": "mexc-qty-input", "symbol": ALL}, "id"),
+    State({"type": "mexc-sl-pct-input", "symbol": ALL}, "value"),
+    State({"type": "mexc-sl-pct-input", "symbol": ALL}, "id"),
+    State({"type": "mexc-tp-pct-input", "symbol": ALL}, "value"),
+    State({"type": "mexc-tp-pct-input", "symbol": ALL}, "id"),
     State("mexc-trade-log-store", "data"),
     State("mexc-active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade_log, active_levels):
+def handle_mexc_trade_button_click(
+    _,
+    __,
+    lev_vals,
+    lev_ids,
+    qty_vals,
+    qty_ids,
+    sl_vals,
+    sl_ids,
+    tp_vals,
+    tp_ids,
+    trade_log,
+    active_levels,
+):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -653,17 +680,21 @@ def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, 
 
     lev_map = {item["symbol"]: val for item, val in zip(lev_ids, lev_vals)}
     qty_map = {item["symbol"]: val for item, val in zip(qty_ids, qty_vals)}
+    sl_map  = {item["symbol"]: val for item, val in zip(sl_ids, sl_vals)}
+    tp_map  = {item["symbol"]: val for item, val in zip(tp_ids, tp_vals)}
 
     leverage = int(lev_map.get(symbol) or 20)
     qty = float(qty_map.get(symbol) or 0.0)
+    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
+    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
     res = send_market_order(
         symbol=symbol,
         side=side,
         qty=qty,
         leverage=leverage,
-        sl_pct=0.01,
-        tp_pct=0.01,
+        sl_pct=sl_pct,
+        tp_pct=tp_pct,
     )
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
@@ -683,7 +714,7 @@ def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, 
     if res.get("ok"):
         levels = dict(active_levels or {})
         levels[symbol] = {
-            "side": res["side"],
+            "side": side_lbl,
             "entry": res["entry_price"],
             "tp": res["tp_price"],
             "sl": res["sl_price"],
@@ -741,6 +772,66 @@ def handle_mexc_close_position_click(_, trade_log, active_levels):
 
 
 @callback(
+    Output("mexc-toast-container", "children", allow_duplicate=True),
+    Output("mexc-trade-log-store", "data", allow_duplicate=True),
+    Output("mexc-active-levels-store", "data", allow_duplicate=True),
+    Input({"type": "mexc-sl-pct-input", "symbol": ALL}, "value"),
+    Input({"type": "mexc-tp-pct-input", "symbol": ALL}, "value"),
+    State("mexc-trade-log-store", "data"),
+    State("mexc-active-levels-store", "data"),
+    prevent_initial_call=True,
+)
+def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
+    if not ctx.triggered or len(ctx.triggered) != 1 or not isinstance(ctx.triggered_id, dict):
+        return no_update, no_update, no_update
+
+    input_type = ctx.triggered_id.get("type")
+    symbol = ctx.triggered_id.get("symbol")
+    if input_type not in {"mexc-sl-pct-input", "mexc-tp-pct-input"} or not symbol:
+        return no_update, no_update, no_update
+
+    # Csak akkor módosítunk, ha van nyitott pozíció erre a szimbólumra
+    levels = dict(active_levels or {})
+    pos_lvl = levels.get(symbol)
+    if not isinstance(pos_lvl, dict) or not pos_lvl.get("entry"):
+        return no_update, no_update, no_update
+
+    raw_val = ctx.triggered[0].get("value")
+    pct = _parse_pct_input(raw_val, default_pct=0.01)
+
+    res = update_linear_tpsl(
+        symbol=symbol,
+        sl_pct=pct if input_type == "mexc-sl-pct-input" else None,
+        tp_pct=pct if input_type == "mexc-tp-pct-input" else None,
+    )
+
+    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
+    log_entry = {
+        "uid": int(time.time() * 1000),
+        "time": now_str,
+        "symbol": symbol,
+        "side": "TP/SL",
+        "status": res.get("status", "error"),
+        "message": res.get("message", f"{symbol}: TP/SL update error."),
+    }
+
+    updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
+    toast = _build_trade_toast(log_entry)
+
+    if res.get("ok"):
+        levels[symbol] = {
+            "side": res["side"],
+            "entry": res["entry_price"],
+            "tp": res["tp_price"],
+            "sl": res["sl_price"],
+            "updated_at": log_entry["uid"],
+        }
+        return toast, updated_log, levels
+
+    return toast, updated_log, no_update
+
+
+@callback(
     Output("mexc-trade-log-store", "data", allow_duplicate=True),
     Input("mexc-clear-log-btn", "n_clicks"),
     prevent_initial_call=True,
@@ -783,7 +874,7 @@ def render_mexc_execution_log_table(trade_log):
             side_cls = "text-success fw-bold"
         elif side_txt == "SHORT":
             side_cls = "text-danger fw-bold"
-        elif side_txt == "CLOSE":
+        elif side_txt in {"CLOSE", "TP/SL"}:
             side_cls = "text-warning fw-bold"
         else:
             side_cls = "text-secondary"
@@ -824,16 +915,42 @@ def render_mexc_execution_log_table(trade_log):
 @callback(
     Output("mexc-account-summary-panel", "children"),
     Output("mexc-positions-table-panel", "children"),
+    Output("mexc-active-levels-store", "data", allow_duplicate=True),
     Input("mexc-page-load-trigger", "children"),
     Input("mexc-pos-timer", "n_intervals"),
     Input("mexc-active-levels-store", "data"),
-    prevent_initial_call=False,
+    prevent_initial_call="initial_duplicate",
 )
 def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
-    force = ctx.triggered_id == "mexc-active-levels-store"
+    triggered = ctx.triggered_id
+    force = triggered == "mexc-active-levels-store"
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
     positions = state.get("positions", [])
+    levels_map = active_levels or {}
+
+    # Sync live MEXC TP / SL / Entry levels to charts on initial load and timer refresh
+    if state.get("ok") and triggered != "mexc-active-levels-store":
+        live_levels = {}
+        for p in positions:
+            sym = p.get("symbol")
+            if not sym:
+                continue
+            saved = levels_map.get(sym) if isinstance(levels_map.get(sym), dict) else {}
+            live_levels[sym] = {
+                "side": p.get("side"),
+                "entry": p.get("entry_price"),
+                "tp": p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp"),
+                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl"),
+            }
+        clean_current = {
+            k: {fld: v.get(fld) for fld in ("side", "entry", "tp", "sl")}
+            for k, v in levels_map.items()
+            if not k.startswith("_") and isinstance(v, dict)
+        }
+        levels_out = live_levels if live_levels != clean_current else no_update
+    else:
+        levels_out = no_update
 
     upnl_val = float(summary.get("total_upnl") or 0.0)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
@@ -871,7 +988,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
             className="text-warning",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view
+        return kpi_cards, pos_view, levels_out
 
     if not positions:
         pos_view = html.Div(
@@ -879,7 +996,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
             className="text-secondary",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view
+        return kpi_cards, pos_view, levels_out
 
     pos_rows = []
     for p in positions:
@@ -889,17 +1006,26 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         p_upnl_cls = "text-success fw-bold" if p_upnl > 0 else ("text-danger fw-bold" if p_upnl < 0 else "text-secondary")
         lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
 
+        saved = levels_map.get(p["symbol"]) if isinstance(levels_map.get(p["symbol"]), dict) else {}
+        tp_val = p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp")
+        sl_val = p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl")
+
+        coins = float(p.get("coins") or p.get("contracts") or 0.0)
+        contracts = float(p.get("contracts") or 0.0)
+        c_size = float(p.get("contract_size") or 1.0)
+        size_txt = f"{coins:g} ({contracts:g} ct)" if c_size != 1.0 else f"{coins:g}"
+
         pos_rows.append(
             html.Tr(
                 [
                     html.Td(p["symbol"], className="text-light fw-bold"),
                     html.Td(side_badge),
-                    html.Td(f"{p['contracts']:g}", className="text-light"),
+                    html.Td(size_txt, className="text-light"),
                     html.Td(lev_txt, className="text-info"),
                     html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
                     html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
-                    html.Td(_fmt_price(p.get("tp_price")), className="text-success"),
-                    html.Td(_fmt_price(p.get("sl_price")), className="text-danger"),
+                    html.Td(_fmt_price(tp_val), className="text-success"),
+                    html.Td(_fmt_price(sl_val), className="text-danger"),
                     html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
                     html.Td(
@@ -948,66 +1074,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
-    return kpi_cards, pos_table
-
-
-@callback(
-    Output("mexc-focus-modal", "is_open"),
-    Output("mexc-modal-symbol-store", "data"),
-    Output("mexc-focus-modal-title", "children"),
-    Output("mexc-focus-modal-metrics", "children"),
-    Input({"type": "mexc-expand-btn", "symbol": ALL}, "n_clicks"),
-    Input("mexc-focus-modal", "is_open"),
-    prevent_initial_call=True,
-)
-def handle_mexc_focus_modal(_, is_open):
-    triggered = ctx.triggered_id
-
-    if triggered == "mexc-focus-modal":
-        if not is_open:
-            return False, None, no_update, no_update
-        return no_update, no_update, no_update, no_update
-
-    if not triggered or not isinstance(triggered, dict):
-        return no_update, no_update, no_update, no_update
-
-    if not any(ctx.inputs_list[0][i]["value"] for i in range(len(ctx.inputs_list[0]))):
-        return no_update, no_update, no_update, no_update
-
-    sym = triggered.get("symbol")
-    if not is_valid_symbol(sym):
-        return no_update, no_update, no_update, no_update
-
-    screener_df = fetch_screener_df().filter(pl.col("symbol") == sym)
-    if screener_df.height == 0:
-        return True, sym, f"{sym} — Detailed View", [html.Span("No metrics available.")]
-
-    r = screener_df.to_dicts()[0]
-    candle_data = fetch_candles([sym]).get(sym) or {}
-    ind_list = candle_data.get("indicators") or []
-    latest_rsi = ind_list[-1].get("rsi14") if ind_list else None
-
-    r15_t, r15_c = _fmt_pct(r.get("r15"))
-    r1h_t, r1h_c = _fmt_pct(r.get("r1h"))
-    r24_t, r24_c = _fmt_pct(r.get("r24h"))
-    fund_t, fund_c = _fmt_funding(r.get("funding"))
-    obi_t, obi_c = _fmt_obi(r.get("obi_l1"))
-    lev = r.get("max_leverage")
-    lev_str = f" / {int(lev)}x" if _is_valid_num(lev) and lev > 0 else ""
-
-    metrics = [
-        html.Span([html.Span("Last: ", className="text-secondary"), html.Span(_fmt_price(r.get("close")), className="text-light fw-bold")]),
-        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_t, className=r15_c)]),
-        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_t, className=r1h_c)]),
-        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24_t, className=r24_c)]),
-        html.Span([html.Span("RSI14: ", className="text-secondary"), html.Span(f"{latest_rsi:.1f}" if _is_valid_num(latest_rsi) else "—", className="text-light")]),
-        html.Span([html.Span("Funding: ", className="text-secondary"), html.Span(fund_t, className=fund_c)]),
-        html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(_fmt_spread(r.get("spread_bps")), className="text-light")]),
-        html.Span([html.Span("OBI L1: ", className="text-secondary"), html.Span(obi_t, className=obi_c)]),
-        html.Span([html.Span("24h Vol: ", className="text-secondary"), html.Span(_fmt_vol(r.get("turnover24h")), className="text-light")]),
-    ]
-
-    return True, sym, f"{sym} ({r.get('asset_type', 'crypto').upper()} PERP{lev_str})", metrics
+    return kpi_cards, pos_table, levels_out
 
 
 # =========================================================
@@ -1015,23 +1082,13 @@ def handle_mexc_focus_modal(_, is_open):
 # =========================================================
 clientside_callback(
     """
-    function(payload, indicators) {
+    function(payload, indicators, levels) {
         if (!payload || !payload.charts) return window.dash_clientside.no_update;
-        return window.LWCharts(payload, indicators);
+        return window.LWCharts(payload, indicators, levels || {});
     }
     """,
     Output("mexc-lwc-render-trigger", "children"),
     Input("mexc-lwc-store", "data"),
     Input("mexc-indicator-selector", "value"),
-)
-
-clientside_callback(
-    """
-    function(payload, indicators) {
-        return window.LWModal(payload, indicators);
-    }
-    """,
-    Output("mexc-lwc-modal-render-trigger", "children"),
-    Input("mexc-lwc-modal-store", "data"),
-    Input("mexc-indicator-selector", "value"),
+    Input("mexc-active-levels-store", "data"),
 )
