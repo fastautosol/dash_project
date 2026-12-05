@@ -238,6 +238,8 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
                 tradfi_cnt = len(selected) - crypto_cnt
+                print()
+                log.info("[INFO] ----- Cycle Start -----")
                 log.info(
                     f"[TICKER/UNIVERSE] Active: {len(watcher_tasks)} pairs (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
                     f"+{len(added)} / -{len(removed)} | WS shards: {len(ws_clients)}")
