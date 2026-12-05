@@ -232,7 +232,7 @@ async def db_writer_loop(pipeline) -> None:
                 async with state.pipeline_lock:
                     t0 = time.perf_counter()
                     print()
-                    log.info("[INFO] ----- Cycle Start -----")
+                    log.info("----- Cycle Start -----")
                     await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
                     log.info("[DB] %d gyertya mentve (%d pár, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
