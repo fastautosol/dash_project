@@ -794,6 +794,8 @@ def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
         symbol=symbol,
         sl_pct=pct if input_type == "mexc-sl-pct-input" else None,
         tp_pct=pct if input_type == "mexc-tp-pct-input" else None,
+        fallback_sl=pos_lvl.get("sl"),
+        fallback_tp=pos_lvl.get("tp"),
     )
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
