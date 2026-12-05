@@ -506,8 +506,12 @@ def _fetch_position_stop_order(
     return None, None, None
 
 
-def close_linear_position(symbol: str) -> dict:
-    """Close the full open swap position for the symbol using a reduceOnly market order."""
+def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
+    """Close full (fraction=1.0) or partial (e.g. fraction=0.5) open swap position using a reduceOnly market order."""
+    frac = max(0.01, min(1.0, float(fraction)))
+    is_partial = frac < 0.9999
+    action_lbl = "CLOSE 50%" if abs(frac - 0.5) < 1e-6 else ("CLOSE PART" if is_partial else "CLOSE")
+
     try:
         ex = get_mexc_swap()
         ccxt_sym = to_linear_symbol(symbol)
@@ -515,11 +519,12 @@ def close_linear_position(symbol: str) -> dict:
         if ccxt_sym not in ex.markets:
             ex = get_mexc_swap(reload_markets=True)
             if ccxt_sym not in ex.markets:
-                return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"Unknown pair: {ccxt_sym}"}
+                return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"Unknown pair: {ccxt_sym}"}
 
         market = ex.market(ccxt_sym)
         raw_positions = ex.fetch_positions(symbols=[ccxt_sym])
         closed_legs = []
+        any_remaining = False
 
         for p in raw_positions:
             info = p.get("info") or {}
@@ -533,7 +538,17 @@ def close_linear_position(symbol: str) -> dict:
             pos_lbl = "LONG" if is_long else "SHORT"
 
             c_size = float(p.get("contractSize") or market.get("contractSize") or 1.0)
-            norm_contracts = float(ex.amount_to_precision(ccxt_sym, contracts))
+            target_contracts = contracts * frac if is_partial else contracts
+            norm_contracts = float(ex.amount_to_precision(ccxt_sym, target_contracts))
+            if norm_contracts <= 0:
+                return {
+                    "ok": False,
+                    "status": "error",
+                    "symbol": symbol,
+                    "side": action_lbl,
+                    "message": f"{symbol}: Position too small to split ({contracts:g} ct). Use Close.",
+                }
+
             order = ex.create_order(
                 symbol=ccxt_sym,
                 type="market",
@@ -542,29 +557,42 @@ def close_linear_position(symbol: str) -> dict:
                 params={"reduceOnly": True},
             )
 
+            if (contracts - norm_contracts) > 1e-9:
+                any_remaining = True
+
             avg_px = order.get("average") or order.get("price") or p.get("markPrice") or info.get("fairPrice")
             px_txt = f" @ {avg_px}" if avg_px else ""
             coins_closed = norm_contracts * c_size
             closed_legs.append(f"{pos_lbl} {coins_closed:g} ({norm_contracts:g} ct){px_txt}")
 
         if not closed_legs:
-            return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol}: No open position to close."}
+            return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol}: No open position to close."}
 
-        # Cancel any leftover stop orders for this symbol
-        try:
-            so_id, _, _ = _fetch_position_stop_order(ex, market["id"])
-            if so_id:
-                ex.contractPrivatePostStoporderCancel([{"stopPlanOrderId": int(so_id)}])
-        except Exception as cleanup_err:
-            log.debug("[CLOSE STOP CLEANUP WARN] %s: %s", ccxt_sym, cleanup_err)
+        # Cancel leftover stop orders only when the full position is closed
+        if not any_remaining:
+            try:
+                so_id, _, _ = _fetch_position_stop_order(ex, market["id"])
+                if so_id:
+                    ex.contractPrivatePostStoporderCancel([{"stopPlanOrderId": int(so_id)}])
+            except Exception as cleanup_err:
+                log.debug("[CLOSE STOP CLEANUP WARN] %s: %s", ccxt_sym, cleanup_err)
 
-        msg = f"{symbol} position closed ({', '.join(closed_legs)})"
+        verb = "50% closed" if abs(frac - 0.5) < 1e-6 else ("partially closed" if is_partial else "position closed")
+        msg = f"{symbol} {verb} ({', '.join(closed_legs)})"
         log.info("[CLOSE OK] %s", msg)
-        return {"ok": True, "status": "filled", "symbol": symbol, "side": "CLOSE", "message": msg}
+        return {
+            "ok": True,
+            "status": "filled",
+            "symbol": symbol,
+            "side": action_lbl,
+            "closed_full": not any_remaining,
+            "message": msg,
+        }
 
     except Exception as e:
         log.exception("[CLOSE ERROR] %s", symbol)
-        return {"ok": False, "status": "error", "symbol": symbol, "side": "CLOSE", "message": f"{symbol} close error: {e}"}
+        return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol} close error: {e}"}
+
 
 
 def fetch_live_trading_state() -> dict:
