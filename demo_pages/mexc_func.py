@@ -1,4 +1,4 @@
-# 2026.12.05  18.00 — MEXC USDT-M Swap & Bronze Data Engine
+# 2026.12.06  12.00 — MEXC USDT-M Swap & Bronze Data Engine
 import logging
 import os
 import re
@@ -122,7 +122,7 @@ def fetch_candles(symbols) -> dict[str, dict]:
 
 def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS,
     symbols: list[str] | tuple[str, ...] | None = None, include_symbols: list[str] | tuple[str, ...] | None = None) -> pl.DataFrame:
-    """Compute screener returns, volume ratio, orderbook and OI metrics."""
+
     explicit_syms = _safe_symbols(symbols) if symbols is not None else None
     if explicit_syms is not None:
         if not explicit_syms:
@@ -145,31 +145,14 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
 
     return _pg_pl(f"""
         WITH recent AS (
-            SELECT
-                symbol,
-                asset_type,
-                timestamp,
-                close,
-                volume,
-                bid,
-                ask,
-                turnover24h,
-                price24hpcnt,
-                funding,
-                max_leverage,
+            SELECT symbol,  asset_type, timestamp, close, volume, bid, ask, turnover24h, price24hpcnt, funding,  max_leverage,
                 LAG(close, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
                 LAG(close, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
                 LAG(close, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
-                volume / NULLIF(
-                    AVG(volume) OVER (
-                        PARTITION BY symbol ORDER BY timestamp
-                        ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
-                    ), 0
-                ) AS vol_ratio
+                volume / NULLIF( AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
             FROM bronze.mexc_candles
-            WHERE timestamp >= NOW() - INTERVAL '90 minutes'
-              {asset_filter}
-        ),
+            WHERE timestamp >= NOW() - INTERVAL '90 minutes' {asset_filter}),
+            
         candles_latest AS (
             SELECT DISTINCT ON (symbol)
                 symbol,
