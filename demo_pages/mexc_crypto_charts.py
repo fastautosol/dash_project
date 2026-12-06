@@ -997,7 +997,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         coins = float(p.get("coins") or p.get("contracts") or 0.0)
         contracts = float(p.get("contracts") or 0.0)
         c_size = float(p.get("contract_size") or 1.0)
-        size_txt = f"{coins:g} ({contracts:g} ct)" if c_size != 1.0 else f"{coins:g}"
+        size_txt = f"{coins:g}"
 
         pos_rows.append(
             html.Tr(
