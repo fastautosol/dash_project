@@ -936,7 +936,9 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         levels_out = no_update
 
     upnl_val = float(summary.get("total_upnl") or 0.0)
+    upnl_pct = float(p.get("upnl_pct") or 0.0)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
+    upnl_txt = f"{upnl_val:+.2f} USDT ({upnl_pct:+.2f}%)"
 
     kpi_items = [
         ("Available USDT", _fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
