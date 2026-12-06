@@ -679,27 +679,10 @@ def fetch_live_trading_state() -> dict:
             )
 
             lev = p.get("leverage") or info.get("leverage") or ""
-            lev_int = int(float(lev)) if lev not in (None, "") else None
             upnl = float(p.get("unrealizedPnl") or info.get("unrealisedPnl") or 0.0)
             c_size = float(p.get("contractSize") or market.get("contractSize") or 1.0)
             coins = contracts * c_size
             notional = abs(float(p.get("notional") or info.get("positionValue") or (coins * mark_px)))
-
-            init_margin = float(p.get("initialMargin") or info.get("im") or info.get("positionMargin") or 0.0)
-            if init_margin <= 0:
-                entry_notional = (coins * entry_px) if entry_px > 0 else notional
-                if entry_notional > 0 and lev_int and lev_int > 0:
-                    init_margin = entry_notional / lev_int
-
-            if p.get("percentage") not in (None, ""):
-                upnl_pct = float(p["percentage"])
-            elif init_margin > 0:
-                upnl_pct = (upnl / init_margin) * 100.0
-            elif entry_px > 0 and mark_px > 0:
-                raw_move = ((mark_px - entry_px) / entry_px) if is_long else ((entry_px - mark_px) / entry_px)
-                upnl_pct = raw_move * 100.0 * (lev_int or 1)
-            else:
-                upnl_pct = 0.0
 
             so_id, ord_tp, ord_sl = _fetch_position_stop_order(ex, market_id, pos_id)
             tp_raw = p.get("takeProfitPrice") or info.get("takeProfitPrice")
@@ -725,7 +708,6 @@ def fetch_live_trading_state() -> dict:
                 "sl_price": sl_px,
                 "notional": notional,
                 "upnl": upnl,
-                "upnl_pct": upnl_pct
             })
 
         return {
