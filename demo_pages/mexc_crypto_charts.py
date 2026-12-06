@@ -987,6 +987,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         side_badge = dbc.Badge("LONG", color="success") if is_long else dbc.Badge("SHORT", color="danger")
         p_upnl = float(p.get("upnl") or 0.0)
         p_upnl_cls = "text-success fw-bold" if p_upnl > 0 else ("text-danger fw-bold" if p_upnl < 0 else "text-secondary")
+        p_upnl_pct_txt, p_upnl_pct_cls = _fmt_pct(p.get("upnl_pct"))
         lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
 
         saved = levels_map.get(p["symbol"]) if isinstance(levels_map.get(p["symbol"]), dict) else {}
@@ -1011,6 +1012,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(_fmt_price(sl_val), className="text-danger"),
                     html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                     
                     html.Td(
                         html.Div(
@@ -1042,6 +1044,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Stop Loss"),
                     html.Th("Notional"),
                     html.Th("uPnL"),
+                    html.Th("uPnL %"),
                     html.Th("Action", className="text-end"),
                 ]),
                 className="text-secondary",
