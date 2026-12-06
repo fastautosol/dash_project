@@ -466,6 +466,25 @@ layout = dbc.Container(
 
 
 # =========================================================
+def _extract_open_symbols(active_levels: dict | None) -> list[str]:
+    if not isinstance(active_levels, dict):
+        return []
+    return sorted(sym for sym, val in active_levels.items() if not str(sym).startswith("_") and isinstance(val, dict))
+
+@callback(
+    Output("mexc-open-symbols-store", "data"),
+    Input("mexc-active-levels-store", "data"),
+    State("mexc-open-symbols-store", "data"),
+    prevent_initial_call=False)
+
+def sync_mexc_open_symbols(active_levels, current_open_syms):
+    new_syms = _extract_open_symbols(active_levels)
+    if new_syms == (current_open_syms or []):
+        return no_update
+    return new_syms
+
+
+# =========================================================
 # 5. CALLBACKS
 # =========================================================
 @callback(
@@ -474,13 +493,37 @@ layout = dbc.Container(
     Input("mexc-page-load-trigger", "children"),
     Input("mexc-sort-by-dropdown", "value"),
     Input("mexc-card-limit-dropdown", "value"),
-    prevent_initial_call=False,
-)
-def build_mexc_chart_grid(_, sort_val, card_limit):
+    Input("mexc-open-symbols-store", "data"),
+    State("mexc-trade-log-store", "data"),
+    prevent_initial_call=False)
+
+def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, trade_log):
+    open_syms = list(open_symbols or [])
+    is_active_view = sort_val == "active_trades"
+
+    # Normál screener nézetben friss pozíciónyitáskor maradjon kint a kártya a TP/SL vonalakkal;
+    # csak nézetváltáskor vagy frissítéskor tűnjön el a screenerből.
+    if not is_active_view and ctx.triggered_id == "mexc-open-symbols-store" and bool(trade_log):
+        return no_update, no_update
+
+    if is_active_view:
+        if not open_syms:
+            return [dbc.Alert("No active trades open.", color="secondary")], []
+
+        active_df = fetch_screener_df(symbols=open_syms)
+        if active_df.height == 0:
+            return [dbc.Alert("No candle data available for active positions.", color="warning")], []
+
+        rows_by_sym = {r["symbol"]: r for r in active_df.to_dicts()}
+        rows = [rows_by_sym[s] for s in open_syms if s in rows_by_sym]
+        return [build_chart_card(r) for r in rows], [r["symbol"] for r in rows]
+
     crypto_df = fetch_screener_df()
+    if open_syms and crypto_df.height > 0:
+        crypto_df = crypto_df.filter(~pl.col("symbol").is_in(open_syms))
 
     if crypto_df.height == 0:
-        empty_msg = dbc.Alert("Waiting for MEXC crypto market data (bronze.mexc_candles is empty)...", color="warning")
+        empty_msg = dbc.Alert("No instruments match the current market filters.", color="warning")
         return [empty_msg], []
 
     if sort_val and ":" in sort_val:
@@ -507,14 +550,16 @@ def build_mexc_chart_grid(_, sort_val, card_limit):
     Output("mexc-market-summary-badges", "children"),
     Input("mexc-lwc-timer", "n_intervals"),
     Input("mexc-grid-symbols-store", "data"),
-    prevent_initial_call=False,
-)
-def refresh_mexc_card_stats(_, __):
+    State("mexc-open-symbols-store", "data"),
+    prevent_initial_call=False)
+
+def refresh_mexc_card_stats(_, __, open_symbols):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
     meta_ids  = [o["id"]["symbol"] for o in ctx.outputs_list[2]]
 
-    df = fetch_screener_df()
+    open_syms = list(open_symbols or [])
+    df = fetch_screener_df(include_symbols=open_syms)
     if df.height == 0:
         return (
             [no_update] * len(price_ids),
@@ -523,10 +568,12 @@ def refresh_mexc_card_stats(_, __):
             [],
         )
 
-    green_cnt = df.filter(pl.col("r1h") > 0).height
-    red_cnt = df.filter(pl.col("r1h") < 0).height
+    market_df = df.filter(pl.col("spread_bps").is_not_null() & (pl.col("spread_bps") < MAX_SPREAD_BPS))
+    green_cnt = market_df.filter(pl.col("r1h") > 0).height
+    red_cnt = market_df.filter(pl.col("r1h") < 0).height
     badges = [
-        dbc.Badge(f"Crypto: {df.height}", color="secondary", className="px-2 py-1"),
+        dbc.Badge(f"Crypto: {market_df.height}", color="secondary", className="px-2 py-1"),
+        dbc.Badge(f"Active: {len(open_syms)}", color="info", className="px-2 py-1"),
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
         dbc.Badge(f"Timeframe: {CANDLE_MINUTES}m", color="dark", className="border border-secondary px-2 py-1"),
     ]
@@ -542,8 +589,8 @@ def refresh_mexc_card_stats(_, __):
     Output("mexc-lwc-store", "data"),
     Input("mexc-lwc-timer", "n_intervals"),
     Input("mexc-grid-symbols-store", "data"),
-    prevent_initial_call=False,
-)
+    prevent_initial_call=False)
+
 def load_mexc_chart_data(_, symbols):
     if not symbols:
         return {}
