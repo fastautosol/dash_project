@@ -1,4 +1,4 @@
-# 2026.12.05 — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.06 12.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -70,6 +70,7 @@ LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 SORT_OPTIONS = [
+    {"label": "Active Trades", "value": "active_trades"},
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
     {"label": "15m Long (%)", "value": "r15:desc"},
     {"label": "30m Long (%)", "value": "r30:desc"},    
