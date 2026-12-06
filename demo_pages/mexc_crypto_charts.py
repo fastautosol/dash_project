@@ -353,6 +353,7 @@ layout = dbc.Container(
         dcc.Store(id="mexc-grid-symbols-store", data=[]),
         dcc.Store(id="mexc-active-levels-store", data={}),
         dcc.Store(id="mexc-trade-log-store", data=[]),
+        dcc.Store(id="mexc-open-symbols-store", data=[]),
 
         # Floating Toast container (top-right)
         html.Div(
