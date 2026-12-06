@@ -13,6 +13,7 @@ import dash_bootstrap_components as dbc
 try:
     from demo_pages.mexc_func import (
         CANDLE_MINUTES,
+        MAX_SPREAD_BPS,
         fetch_candles,
         fetch_screener_df,
         send_market_order,
@@ -23,6 +24,7 @@ try:
 except ImportError:
     from mexc_func import (
         CANDLE_MINUTES,
+        MAX_SPREAD_BPS,
         fetch_candles,
         fetch_screener_df,
         send_market_order,
