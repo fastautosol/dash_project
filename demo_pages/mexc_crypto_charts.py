@@ -1013,6 +1013,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(_fmt_price(sl_val), className="text-danger"),
                     html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(upnl_txt, className=upnl_cls, style={"whiteSpace": "nowrap"}),
 
                     html.Td(
                         html.Div(
