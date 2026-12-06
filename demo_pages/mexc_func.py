@@ -120,50 +120,103 @@ def fetch_candles(symbols) -> dict[str, dict]:
     return out
 
 
-def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS) -> pl.DataFrame:
-    asset_filter = f"AND asset_type = {_sql_lit(asset_type)}" if asset_type else ""
-    spread_filter = (f"WHERE c.spread_bps IS NOT NULL AND c.spread_bps < {float(max_spread_bps)}" if max_spread_bps is not None else "")
+def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS,
+    symbols: list[str] | tuple[str, ...] | None = None, include_symbols: list[str] | tuple[str, ...] | None = None) -> pl.DataFrame:
+    """Compute screener returns, volume ratio, orderbook and OI metrics."""
+    explicit_syms = _safe_symbols(symbols) if symbols is not None else None
+    if explicit_syms is not None:
+        if not explicit_syms:
+            return pl.DataFrame()
+        in_list = ", ".join(_sql_lit(s) for s in explicit_syms)
+        asset_filter = ""
+        where_clause = f"WHERE c.symbol IN ({in_list})"
+    else:
+        asset_filter = f"AND asset_type = {_sql_lit(asset_type)}" if asset_type else ""
+        extra_syms = _safe_symbols(include_symbols)
+        if max_spread_bps is not None:
+            spread_cond = f"(c.spread_bps IS NOT NULL AND c.spread_bps < {float(max_spread_bps)})"
+            if extra_syms:
+                extra_list = ", ".join(_sql_lit(s) for s in extra_syms)
+                where_clause = f"WHERE {spread_cond} OR c.symbol IN ({extra_list})"
+            else:
+                where_clause = f"WHERE {spread_cond}"
+        else:
+            where_clause = ""
+
     return _pg_pl(f"""
         WITH recent AS (
-            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, turnover24h, price24hpcnt, funding, max_leverage,
+            SELECT
+                symbol,
+                asset_type,
+                timestamp,
+                close,
+                volume,
+                bid,
+                ask,
+                turnover24h,
+                price24hpcnt,
+                funding,
+                max_leverage,
                 LAG(close, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
                 LAG(close, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
                 LAG(close, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
-                volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
+                volume / NULLIF(
+                    AVG(volume) OVER (
+                        PARTITION BY symbol ORDER BY timestamp
+                        ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING
+                    ), 0
+                ) AS vol_ratio
             FROM bronze.mexc_candles
-            WHERE timestamp >= NOW() - INTERVAL '90 minutes' {asset_filter}
+            WHERE timestamp >= NOW() - INTERVAL '90 minutes'
+              {asset_filter}
         ),
         candles_latest AS (
-            SELECT DISTINCT ON (symbol) symbol, timestamp, asset_type, max_leverage, close,
+            SELECT DISTINCT ON (symbol)
+                symbol,
+                timestamp,
+                asset_type,
+                max_leverage,
+                close,
                 CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
                 CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
                 CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                (price24hpcnt * 100.0) AS r24h, vol_ratio,
-                CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps, 
-                funding, turnover24h
+                (price24hpcnt * 100.0) AS r24h,
+                vol_ratio,
+                CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
+                funding,
+                turnover24h
             FROM recent
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
             ORDER BY symbol, timestamp DESC
         ),
         oi_recent AS (
-            SELECT symbol, timestamp, open_interest_usdt AS oi_usdt,
+            SELECT
+                symbol,
+                timestamp,
+                open_interest_usdt AS oi_usdt,
                 LAG(open_interest_usdt, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
                 LAG(open_interest_usdt, 24) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h
             FROM bronze.mexc_snapshots
             WHERE timestamp >= NOW() - INTERVAL '90 minutes'
         ),
         oi_latest AS (
-            SELECT DISTINCT ON (symbol) symbol, oi_usdt,
+            SELECT DISTINCT ON (symbol)
+                symbol,
+                oi_usdt,
                 CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
                 CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
             FROM oi_recent
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
             ORDER BY symbol, timestamp DESC
         )
-        SELECT c.*, o.oi_usdt, o.oi_chg_15m, o.oi_chg_1h
+        SELECT
+            c.*,
+            o.oi_usdt,
+            o.oi_chg_15m,
+            o.oi_chg_1h
         FROM candles_latest c
         LEFT JOIN oi_latest o USING (symbol)
-        {spread_filter}
+        {where_clause}
     """)
 
 # =========================================================
