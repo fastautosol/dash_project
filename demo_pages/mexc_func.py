@@ -154,34 +154,24 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
             WHERE timestamp >= NOW() - INTERVAL '90 minutes' {asset_filter}),
             
         candles_latest AS (
-            SELECT DISTINCT ON (symbol)
-                symbol,
-                timestamp,
-                asset_type,
-                max_leverage,
-                close,
+            SELECT DISTINCT ON (symbol) symbol, timestamp, asset_type, max_leverage, close,
                 CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
                 CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
                 CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                (price24hpcnt * 100.0) AS r24h,
-                vol_ratio,
+                (price24hpcnt * 100.0) AS r24h, vol_ratio,
                 CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
-                funding,
-                turnover24h
+                funding, turnover24h
             FROM recent
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-            ORDER BY symbol, timestamp DESC
-        ),
+            ORDER BY symbol, timestamp DESC),
+            
         oi_recent AS (
-            SELECT
-                symbol,
-                timestamp,
-                open_interest_usdt AS oi_usdt,
+            SELECT symbol, timestamp, open_interest_usdt AS oi_usdt,
                 LAG(open_interest_usdt, 6)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
                 LAG(open_interest_usdt, 24) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h
             FROM bronze.mexc_snapshots
-            WHERE timestamp >= NOW() - INTERVAL '90 minutes'
-        ),
+            WHERE timestamp >= NOW() - INTERVAL '90 minutes'),
+            
         oi_latest AS (
             SELECT DISTINCT ON (symbol)
                 symbol,
