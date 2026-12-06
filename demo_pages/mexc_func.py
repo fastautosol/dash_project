@@ -683,6 +683,7 @@ def fetch_live_trading_state() -> dict:
             c_size = float(p.get("contractSize") or market.get("contractSize") or 1.0)
             coins = contracts * c_size
             notional = abs(float(p.get("notional") or info.get("positionValue") or (coins * mark_px)))
+            upnl_pct = (upnl / notional * 100.0) if notional > 0 else None
 
             so_id, ord_tp, ord_sl = _fetch_position_stop_order(ex, market_id, pos_id)
             tp_raw = p.get("takeProfitPrice") or info.get("takeProfitPrice")
@@ -708,6 +709,7 @@ def fetch_live_trading_state() -> dict:
                 "sl_price": sl_px,
                 "notional": notional,
                 "upnl": upnl,
+                "upnl_pct": upnl_pct,
             })
 
         return {
