@@ -173,23 +173,14 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
             WHERE timestamp >= NOW() - INTERVAL '90 minutes'),
             
         oi_latest AS (
-            SELECT DISTINCT ON (symbol)
-                symbol,
-                oi_usdt,
+            SELECT DISTINCT ON (symbol) symbol, oi_usdt,
                 CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
                 CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
             FROM oi_recent
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-            ORDER BY symbol, timestamp DESC
-        )
-        SELECT
-            c.*,
-            o.oi_usdt,
-            o.oi_chg_15m,
-            o.oi_chg_1h
-        FROM candles_latest c
-        LEFT JOIN oi_latest o USING (symbol)
-        {where_clause}
+            ORDER BY symbol, timestamp DESC)
+            
+        SELECT c.*, o.oi_usdt, o.oi_chg_15m, o.oi_chg_1h FROM candles_latest c LEFT JOIN oi_latest o USING (symbol) {where_clause}
     """)
 
 # =========================================================
