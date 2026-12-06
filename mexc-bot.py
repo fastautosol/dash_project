@@ -1,4 +1,4 @@
-# 2026.12.05  17.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
+# 2026.12.06  12.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -321,7 +321,7 @@ async def db_writer_loop(pipeline) -> None:
                         for old_ts in sorted(f_map.keys())[:-4]:
                             del f_map[old_ts]
 
-                log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
+                #log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
 
