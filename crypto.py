@@ -1,4 +1,4 @@
-# 2026.12.07 14.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.07 15.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -237,14 +237,11 @@ def build_chart_card(row: dict) -> dbc.Col:
                             [
                             html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
                             html.Span(badge_txt, className="badge bg-dark text-secondary border border-secondary", style={"fontSize": "0.65rem"}),
-                            ], className="d-flex align-items-center",
-                        ),
+                            ], className="d-flex align-items-center"),
                         html.Div(
                             [
-                            html.Span(_fmt_price(row.get("close")), id={"type": "mexc-card-price", "symbol": sym}, className="text-light me-2",
-                                style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
-                            ], className="d-flex align-items-center",
-                        ),
+                            html.Span(_fmt_price(row.get("close")), id={"type": "mexc-card-price", "symbol": sym}, className="text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
+                            ], className="d-flex align-items-center"),
                     ], className="d-flex justify-content-between align-items-center mb-1",
                 ),
                 html.Div(_stats_children(row), id={"type": "mexc-card-stats", "symbol": sym}, className="d-flex justify-content-between mb-1",
@@ -255,7 +252,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                 trade_footer,
             ],
             style=CARD_STYLE,
-        ), xs=12, sm=6, md=4, lg=4, xl=4,
+        ), xs=12, sm=6, md=6, lg=3, xl=3,  
     )
 
 
@@ -327,7 +324,7 @@ app.layout = dbc.Container(
                 ),
                 dbc.Col(
                     dcc.Dropdown(
-                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
+                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [8, 12, 16, 20, 24]],
                         value=12, clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ), xs=6, sm=4, lg=2,
@@ -682,13 +679,7 @@ def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
     toast = _build_trade_toast(log_entry)
 
     if res.get("ok"):
-        levels[symbol] = {
-            "side": res["side"],
-            "entry": res["entry_price"],
-            "tp": res["tp_price"],
-            "sl": res["sl_price"],
-            "updated_at": log_entry["uid"],
-        }
+        levels[symbol] = {"side": res["side"], "entry": res["entry_price"], "tp": res["tp_price"], "sl": res["sl_price"], "updated_at": log_entry["uid"]}
         return toast, updated_log, levels
 
     return toast, updated_log, no_update
@@ -708,16 +699,12 @@ def clear_mexc_execution_log(n_clicks):
 @callback(
     Output("mexc-execution-log-panel", "children"),
     Input("mexc-trade-log-store", "data"),
-    prevent_initial_call=False,
-)
+    prevent_initial_call=False)
+
 def render_mexc_execution_log_table(trade_log):
     entries = trade_log or []
     if not entries:
-        return html.Div(
-            "No order events recorded in this session yet.",
-            className="text-secondary",
-            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
-        )
+        return html.Div("No order events recorded in this session yet.", className="text-secondary", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
 
     rows = []
     for item in entries:
@@ -822,8 +809,8 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
             dbc.Col(
                 html.Div(
                     [
-                        html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
-                        html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                    html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
+                    html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
                     ], style=PANEL_STYLE,
                 ), xs=6, sm=4, lg=True)
             for title, val_str, val_cls in kpi_items
