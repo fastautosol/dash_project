@@ -17,7 +17,7 @@ try:
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
-app = dash.Dash(__name__, assets_folder="crypto_assets", suppress_callback_exceptions=True,
+app = dash.Dash(__name__, assets_folder="crypto_assets", name="MEXC CRYPTO", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY,"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
     external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
 
