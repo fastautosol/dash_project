@@ -54,6 +54,27 @@ def _pg_pl(sql: str) -> pl.DataFrame:
         return local_conn.sql(f"SELECT * FROM postgres_query('pg', {_sql_lit(sql)})").pl()
 
 
+def _add_smoothed_ha(df: pl.DataFrame) -> pl.DataFrame:
+    """Smoothed Heikin Ashi: EMA(OHLC) -> Heikin Ashi."""
+    sm = df.select(*[pl.col(c).ewm_mean(span=SHA_LEN, adjust=False).alias(c) for c in ("open", "high", "low", "close")])
+    o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
+
+    ha_o, ha_h, ha_l, ha_c = [], [], [], []
+    for i in range(len(c)):
+        hc = (o[i] + h[i] + l[i] + c[i]) / 4.0
+        ho = (o[i] + c[i]) / 2.0 if i == 0 else (ha_o[-1] + ha_c[-1]) / 2.0
+        ha_o.append(ho)
+        ha_c.append(hc)
+        ha_h.append(max(h[i], ho, hc))
+        ha_l.append(min(l[i], ho, hc))
+
+    return df.with_columns(
+        pl.Series("sha_open", ha_o, dtype=pl.Float64),
+        pl.Series("sha_high", ha_h, dtype=pl.Float64),
+        pl.Series("sha_low", ha_l, dtype=pl.Float64),
+        pl.Series("sha_close", ha_c, dtype=pl.Float64),
+    )
+
 # =========================================================
 # 2. POLARS INDICATOR & SCREENER DATA FUNCTIONS
 # =========================================================
