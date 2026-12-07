@@ -25,30 +25,10 @@ STATE_TTL_SEC    = 5.0      # Server-side cache for MEXC account/positions
 POS_REFRESH_MS   = 15_000
 CHART_REFRESH_MS = 30_000
 
-CARD_STYLE = {
-    "backgroundColor": "#111317",
-    "borderRadius": "10px",
-    "padding": "10px",
-    "height": "100%",
-    "border": "1px solid #23272f",
-}
+CARD_STYLE = {"backgroundColor": "#111317", "borderRadius": "10px", "padding": "10px", "height": "100%", "border": "1px solid #23272f"}
+PANEL_STYLE = {"backgroundColor": "#111317", "borderRadius": "10px", "padding": "14px", "border": "1px solid #23272f"}
 
-PANEL_STYLE = {
-    "backgroundColor": "#111317",
-    "borderRadius": "10px",
-    "padding": "14px",
-    "border": "1px solid #23272f",
-}
-
-TRADE_INPUT_STYLE = {
-    "backgroundColor": "#161920",
-    "color": "#f8f9fa",
-    "border": "1px solid #2c313c",
-    "fontFamily": "monospace",
-    "fontSize": "0.73rem",
-    "height": "28px",
-    "padding": "2px 5px",
-}
+TRADE_INPUT_STYLE = {"backgroundColor": "#161920", "color": "#f8f9fa", "border": "1px solid #2c313c", "fontFamily": "monospace", "fontSize": "0.73rem", "height": "28px", "padding": "2px 5px"}
 
 LEVERAGE_VALUES = [10, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
@@ -68,8 +48,7 @@ SORT_OPTIONS = [
     {"label": "OI 15m (%)", "value": "oi_chg_15m:desc"},
     {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
     {"label": "Funding High (%)", "value": "funding:desc"},
-    {"label": "Funding Low (%)", "value": "funding:asc"},
-]
+    {"label": "Funding Low (%)", "value": "funding:asc"}]
 _SORT_COLUMNS = {opt["value"].split(":")[0] for opt in SORT_OPTIONS}
 
 INDICATOR_OPTIONS = [
@@ -77,8 +56,7 @@ INDICATOR_OPTIONS = [
     {"label": " SMA50", "value": "sma50"},
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
-    {"label": " VWAP", "value": "vwap"},
-]
+    {"label": " VWAP", "value": "vwap"}]
 
 
 # =========================================================
@@ -86,7 +64,6 @@ INDICATOR_OPTIONS = [
 # =========================================================
 _STATE_CACHE = {"ts": 0.0, "val": None}
 _STATE_LOCK = threading.Lock()
-
 
 def get_trading_state(force: bool = False) -> dict:
     with _STATE_LOCK:
@@ -103,14 +80,12 @@ def get_trading_state(force: bool = False) -> dict:
 def _is_valid_num(val) -> bool:
     return val is not None and not (isinstance(val, float) and math.isnan(val))
 
-
 def _fmt_pct(val) -> tuple[str, str]:
     if not _is_valid_num(val):
         return "—", "text-secondary"
     sign = "+" if val > 0 else ""
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
     return f"{sign}{val:.1f}%", color
-
 
 def _fmt_price(val) -> str:
     if not _is_valid_num(val):
@@ -121,7 +96,6 @@ def _fmt_price(val) -> str:
         return f"{val:.4f}"
     return f"{val:.6f}"
 
-
 def _fmt_vol(val) -> str:
     if not _is_valid_num(val) or val <= 0:
         return "—"
@@ -131,13 +105,11 @@ def _fmt_vol(val) -> str:
         return f"${val / 1_000_000:.1f}M"
     return f"${val / 1_000:.0f}K"
 
-
 def _fmt_usdt(val: float, signed: bool = False) -> str:
     if signed:
         sign = "+" if val > 0 else ""
         return f"{sign}{val:,.2f} USDT"
     return f"{val:,.2f} USDT"
-
 
 def _fmt_funding(val) -> tuple[str, str]:
     if not _is_valid_num(val):
@@ -147,12 +119,10 @@ def _fmt_funding(val) -> tuple[str, str]:
     cls = "text-warning" if abs(pct) >= 0.03 else ("text-success" if pct < 0 else "text-light")
     return f"{sign}{pct:.4f}%", cls
 
-
 def _fmt_spread(val) -> str:
     if not _is_valid_num(val):
         return "—"
     return f"{val:.1f} bps"
-
 
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
     if not _is_valid_num(oi_usdt) or oi_usdt <= 0:
@@ -163,14 +133,12 @@ def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
         parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
     return parts
 
-
 def _pick_default_leverage(max_lev) -> int:
     if not _is_valid_num(max_lev) or max_lev <= 0:
         return 20
     cap = min(25, int(max_lev))
     valid = [v for v in LEVERAGE_VALUES if v <= cap]
     return valid[-1] if valid else LEVERAGE_VALUES[0]
-
 
 def _stats_children(row: dict) -> list:
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
@@ -215,7 +183,7 @@ def build_chart_card(row: dict) -> dbc.Col:
             ),
             dbc.Input(
                 id={"type": "mexc-qty-input", "symbol": sym}, type="number",
-                value=0.1, min=0.1, step="0.1", placeholder="Size", size="sm",
+                value=1, min=0.1, step="0.1", placeholder="Size", size="sm",
                 style={**TRADE_INPUT_STYLE, "minWidth": "50px", "flex": "1"},
             ),
             dbc.Input(
@@ -248,47 +216,27 @@ def build_chart_card(row: dict) -> dbc.Col:
                     [
                         html.Div(
                             [
-                                html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
-                                html.Span(badge_txt, className="badge bg-dark text-secondary border border-secondary", style={"fontSize": "0.65rem"}),
-                            ],
-                            className="d-flex align-items-center",
+                            html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                            html.Span(badge_txt, className="badge bg-dark text-secondary border border-secondary", style={"fontSize": "0.65rem"}),
+                            ], className="d-flex align-items-center",
                         ),
                         html.Div(
                             [
-                                html.Span(
-                                    _fmt_price(row.get("close")),
-                                    id={"type": "mexc-card-price", "symbol": sym},
-                                    className="text-light me-2",
-                                    style={"fontFamily": "monospace", "fontSize": "0.85rem"},
-                                ),
-                            ],
-                            className="d-flex align-items-center",
+                            html.Span(_fmt_price(row.get("close")), id={"type": "mexc-card-price", "symbol": sym}, className="text-light me-2",
+                                style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
+                            ], className="d-flex align-items-center",
                         ),
-                    ],
-                    className="d-flex justify-content-between align-items-center mb-1",
+                    ], className="d-flex justify-content-between align-items-center mb-1",
                 ),
-                html.Div(
-                    _stats_children(row),
-                    id={"type": "mexc-card-stats", "symbol": sym},
-                    className="d-flex justify-content-between mb-1",
-                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
-                ),
-                html.Div(
-                    _meta_children(row),
-                    id={"type": "mexc-card-meta", "symbol": sym},
-                    className="d-flex justify-content-between mb-2",
-                    style={"fontSize": "0.70rem", "fontFamily": "monospace"},
-                ),
+                html.Div(_stats_children(row), id={"type": "mexc-card-stats", "symbol": sym}, className="d-flex justify-content-between mb-1",
+                    style={"fontSize": "0.68rem", "fontFamily": "monospace"}),
+                html.Div(_meta_children(row), id={"type": "mexc-card-meta", "symbol": sym}, className="d-flex justify-content-between mb-2",
+                    style={"fontSize": "0.70rem", "fontFamily": "monospace"}),
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "170px"}),
                 trade_footer,
             ],
             style=CARD_STYLE,
-        ),
-        xs=12,
-        sm=6,
-        md=4,
-        lg=4,
-        xl=4,
+        ), xs=12, sm=6, md=4, lg=4, xl=4,
     )
 
 
@@ -313,11 +261,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
     return dbc.Toast(
         html.Div(entry.get("message", ""), style={"fontFamily": "monospace", "fontSize": "0.8rem", "color": text_col}),
         id=f"mexc-toast-{entry.get('uid', int(time.time() * 1000))}",
-        header=f"{header_txt} ({entry.get('time', '')})",
-        icon=icon,
-        duration=5000,
-        is_open=True,
-        dismissable=True,
+        header=f"{header_txt} ({entry.get('time', '')})", icon=icon, duration=5000, is_open=True, dismissable=True,
         style={"backgroundColor": "#161920", "color": "#f8f9fa", "border": f"1px solid {border_col}", "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)", "pointerEvents": "auto"},
     )
 
@@ -340,17 +284,13 @@ layout = dbc.Container(
         dcc.Store(id="mexc-open-symbols-store", data=[]),
 
         # Floating Toast container (top-right)
-        html.Div(
-            id="mexc-toast-container",
-            style={"position": "fixed","top":"16px", "right":"16px", "zIndex":9999, "width":"400px", "maxWidth":"92vw", "pointerEvents": "none"},
-        ),
+        html.Div(id="mexc-toast-container", style={"position": "fixed","top":"16px", "right":"16px", "zIndex":9999, "width":"400px", "maxWidth":"92vw", "pointerEvents": "none"}),
 
         html.Div(
             [
-                html.H3("MEXC Crypto Screener", className="text-light fw-bold mb-0 me-3"),
-                html.Div(id="mexc-market-summary-badges", className="d-flex gap-2 flex-wrap"),
-            ],
-            className="d-flex align-items-center flex-wrap gap-2 mb-3",
+            html.H3("MEXC Crypto Screener", className="text-light fw-bold mb-0 me-3"),
+            html.Div(id="mexc-market-summary-badges", className="d-flex gap-2 flex-wrap"),
+            ], className="d-flex align-items-center flex-wrap gap-2 mb-3",
         ),
 
         dbc.Row(
@@ -395,21 +335,14 @@ layout = dbc.Container(
                 # 2. Active Positions & TP/SL Levels
                 html.Div(
                     [
-                        html.Div(
-                            [
-                                html.Span("Active Positions & TP/SL Levels", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
-                                html.Span(
-                                    f"Live MEXC USDT-M Swap ({POS_REFRESH_MS // 1000}s refresh)",
-                                    className="text-secondary",
-                                    style={"fontSize": "0.75rem", "fontFamily": "monospace"},
-                                ),
-                            ],
-                            className="d-flex justify-content-between align-items-center mb-2",
-                        ),
-                        html.Div(id="mexc-positions-table-panel"),
-                    ],
-                    style=PANEL_STYLE,
-                    className="mb-3",
+                    html.Div(
+                        [
+                        html.Span("Active Positions & TP/SL Levels", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                        html.Span(f"Live MEXC USDT-M Swap ({POS_REFRESH_MS // 1000}s refresh)", className="text-secondary",
+                            style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
+                        ], className="d-flex justify-content-between align-items-center mb-2"),
+                    html.Div(id="mexc-positions-table-panel"),
+                    ], style=PANEL_STYLE, className="mb-3",
                 ),
 
                 # 3. Execution Log
