@@ -201,7 +201,7 @@ def build_chart_card(row: dict) -> dbc.Col:
             dbc.Input(
                 id={"type": "mexc-qty-input", "symbol": sym}, type="number",
                 value=1, min=0.1, step="0.1", placeholder="Size", size="sm",
-                style={**TRADE_INPUT_STYLE, "minWidth": "50px", "flex": "1"},
+                style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
             ),
             dbc.Input(
                 id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
