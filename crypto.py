@@ -1,4 +1,4 @@
-# 2026.12.07 15.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.07 18.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -70,6 +70,7 @@ _SORT_COLUMNS = {opt["value"].split(":")[0] for opt in SORT_OPTIONS}
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
+    {"label": " SHA50", "value": "sha50"},
     {"label": " SMA50", "value": "sma50"},
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
