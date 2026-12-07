@@ -26,8 +26,7 @@ WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50 and EMA50
 CANDLE_MINUTES = 5        # bronze.mexc_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
-SHA_LEN1 = 25   # első simítás (OHLC EMA)
-SHA_LEN2 = 10   # második simítás (HA EMA)
+SHA_LEN1 = 50             # (OHLC EMA)
 
 _IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 
@@ -56,10 +55,8 @@ def _pg_pl(sql: str) -> pl.DataFrame:
 
 
 def _add_smoothed_ha(df: pl.DataFrame) -> pl.DataFrame:
-    """Smoothed Heikin Ashi: EMA(OHLC) -> Heikin Ashi -> EMA(HA)."""
-    sm = df.select(
-        *[pl.col(c).ewm_mean(span=SHA_LEN1, adjust=False).alias(c) for c in ("open", "high", "low", "close")]
-    )
+    """Smoothed Heikin Ashi: EMA(OHLC) -> Heikin Ashi."""
+    sm = df.select(*[pl.col(c).ewm_mean(span=SHA_LEN, adjust=False).alias(c) for c in ("open", "high", "low", "close")])
     o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
 
     ha_o, ha_h, ha_l, ha_c = [], [], [], []
@@ -72,10 +69,10 @@ def _add_smoothed_ha(df: pl.DataFrame) -> pl.DataFrame:
         ha_l.append(min(l[i], ho, hc))
 
     return df.with_columns(
-        pl.Series("sha_open", ha_o, dtype=pl.Float64).ewm_mean(span=SHA_LEN2, adjust=False),
-        pl.Series("sha_high", ha_h, dtype=pl.Float64).ewm_mean(span=SHA_LEN2, adjust=False),
-        pl.Series("sha_low", ha_l, dtype=pl.Float64).ewm_mean(span=SHA_LEN2, adjust=False),
-        pl.Series("sha_close", ha_c, dtype=pl.Float64).ewm_mean(span=SHA_LEN2, adjust=False),
+        pl.Series("sha_open", ha_o, dtype=pl.Float64),
+        pl.Series("sha_high", ha_h, dtype=pl.Float64),
+        pl.Series("sha_low", ha_l, dtype=pl.Float64),
+        pl.Series("sha_close", ha_c, dtype=pl.Float64),
     )
 
 # =========================================================
