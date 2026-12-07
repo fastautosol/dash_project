@@ -541,20 +541,7 @@ def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
     State("mexc-active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_mexc_trade_button_click(
-    _,
-    __,
-    lev_vals,
-    lev_ids,
-    qty_vals,
-    qty_ids,
-    sl_vals,
-    sl_ids,
-    tp_vals,
-    tp_ids,
-    trade_log,
-    active_levels,
-):
+def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, sl_vals, sl_ids, tp_vals, tp_ids, trade_log, active_levels):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -580,38 +567,18 @@ def handle_mexc_trade_button_click(
     sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
     tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
-    res = send_market_order(
-        symbol=symbol,
-        side=side,
-        qty=qty,
-        leverage=leverage,
-        sl_pct=sl_pct,
-        tp_pct=tp_pct,
-    )
+    res = send_market_order(symbol=symbol, side=side, qty=qty, leverage=leverage, sl_pct=sl_pct, tp_pct=tp_pct)
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
-    log_entry = {
-        "uid": int(time.time() * 1000),
-        "time": now_str,
-        "symbol": symbol,
-        "side": side_lbl,
-        "leverage": leverage,
-        "status": res.get("status", "error"),
-        "message": res.get("message", "Unknown error during order execution."),
-    }
+    log_entry = {"uid": int(time.time() * 1000), "time": now_str, "symbol": symbol, "side": side_lbl, "leverage": leverage,
+        "status": res.get("status", "error"), "message": res.get("message", "Unknown error during order execution.")}
 
     updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
     toast = _build_trade_toast(log_entry)
 
     if res.get("ok"):
         levels = dict(active_levels or {})
-        levels[symbol] = {
-            "side": side_lbl,
-            "entry": res["entry_price"],
-            "tp": res["tp_price"],
-            "sl": res["sl_price"],
-            "updated_at": log_entry["uid"],
-        }
+        levels[symbol] = {"side": side_lbl, "entry": res["entry_price"], "tp": res["tp_price"], "sl": res["sl_price"], "updated_at": log_entry["uid"]}
         return toast, updated_log, levels
 
     return toast, updated_log, no_update
@@ -647,14 +614,9 @@ def handle_mexc_close_position_click(_, __, trade_log, active_levels):
     res = close_linear_position(symbol=symbol, fraction=0.5 if is_half else 1.0)
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
-    log_entry = {
-        "uid": int(time.time() * 1000),
-        "time": now_str,
-        "symbol": symbol,
+    log_entry = {"uid": int(time.time() * 1000), "time": now_str, "symbol": symbol,
         "side": res.get("side", "CLOSE 50%" if is_half else "CLOSE"),
-        "status": res.get("status", "error"),
-        "message": res.get("message", f"{symbol}: Unknown close error."),
-    }
+        "status": res.get("status", "error"), "message": res.get("message", f"{symbol}: Unknown close error.")}
 
     updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
     toast = _build_trade_toast(log_entry)
@@ -695,23 +657,14 @@ def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
     raw_val = ctx.triggered[0].get("value")
     pct = _parse_pct_input(raw_val, default_pct=0.01)
 
-    res = update_linear_tpsl(
-        symbol=symbol,
+    res = update_linear_tpsl(symbol=symbol,
         sl_pct=pct if input_type == "mexc-sl-pct-input" else None,
         tp_pct=pct if input_type == "mexc-tp-pct-input" else None,
-        fallback_sl=pos_lvl.get("sl"),
-        fallback_tp=pos_lvl.get("tp"),
-    )
+        fallback_sl=pos_lvl.get("sl"), fallback_tp=pos_lvl.get("tp"))
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
-    log_entry = {
-        "uid": int(time.time() * 1000),
-        "time": now_str,
-        "symbol": symbol,
-        "side": "TP/SL",
-        "status": res.get("status", "error"),
-        "message": res.get("message", f"{symbol}: TP/SL update error."),
-    }
+    log_entry = {"uid": int(time.time() * 1000), "time": now_str, "symbol": symbol, "side": "TP/SL",
+        "status": res.get("status", "error"), "message": res.get("message", f"{symbol}: TP/SL update error.")}
 
     updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
     toast = _build_trade_toast(log_entry)
