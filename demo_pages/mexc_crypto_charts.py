@@ -889,11 +889,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         return kpi_cards, pos_view, levels_out
 
     if not positions:
-        pos_view = html.Div(
-            "No open swap positions.",
-            className="text-secondary",
-            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
-        )
+        pos_view = html.Div("No open swap positions.", className="text-secondary", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
         return kpi_cards, pos_view, levels_out
 
     pos_rows = []
@@ -937,9 +933,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                             dbc.Button("Close", id={"type": "mexc-close-pos-btn", "symbol": p["symbol"]}, color="danger", outline=True, size="sm",
                                     n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"}),
                             ], className="d-flex justify-content-end gap-1",
-                        ),
-                        className="text-end",
-                    ),
+                        ), className="text-end"),
                 ],
                 className="align-middle",
             )
@@ -965,13 +959,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                 className="text-secondary",
             ),
             html.Tbody(pos_rows),
-        ],
-        color="dark",
-        hover=True,
-        responsive=True,
-        size="sm",
-        className="mb-0",
-        style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        ], color="dark", hover=True, responsive=True, size="sm", className="mb-0", style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
     return kpi_cards, pos_table, levels_out
