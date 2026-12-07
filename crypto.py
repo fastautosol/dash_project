@@ -19,7 +19,7 @@ except ImportError:
 
 app = dash.Dash(__name__, assets_folder="crypto_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY,"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
-    external_scripts=["https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"])
+    external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
 
 server = FastAPI(title="FastAutoSol Crypto App")
 
