@@ -1,4 +1,4 @@
-# 2026.12.07  11.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.07  15.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
