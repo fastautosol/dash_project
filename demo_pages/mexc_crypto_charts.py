@@ -478,12 +478,7 @@ def refresh_mexc_card_stats(_, __, open_symbols):
     open_syms = list(open_symbols or [])
     df = fetch_screener_df(include_symbols=open_syms)
     if df.height == 0:
-        return (
-            [no_update] * len(price_ids),
-            [no_update] * len(stats_ids),
-            [no_update] * len(meta_ids),
-            [],
-        )
+        return ([no_update] * len(price_ids), [no_update] * len(stats_ids), [no_update] * len(meta_ids), [])
 
     market_df = df.filter(pl.col("spread_bps").is_not_null() & (pl.col("spread_bps") < MAX_SPREAD_BPS))
     green_cnt = market_df.filter(pl.col("r1h") > 0).height
@@ -753,14 +748,7 @@ def render_mexc_execution_log_table(trade_log):
                 className="text-secondary",
             ),
             html.Tbody(rows),
-        ],
-        color="dark",
-        hover=True,
-        responsive=True,
-        size="sm",
-        className="mb-0",
-        style={"fontFamily": "monospace", "fontSize": "0.8rem"},
-    )
+        ], color="dark", hover=True, responsive=True, size="sm", className="mb-0", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
 
 
 @callback(
@@ -788,17 +776,15 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
             if not sym:
                 continue
             saved = levels_map.get(sym) if isinstance(levels_map.get(sym), dict) else {}
-            live_levels[sym] = {
-                "side": p.get("side"),
-                "entry": p.get("entry_price"),
+            live_levels[sym] = {"side": p.get("side"), "entry": p.get("entry_price"),
                 "tp": p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp"),
-                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl"),
-            }
+                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl")}
+            
         clean_current = {
             k: {fld: v.get(fld) for fld in ("side", "entry", "tp", "sl")}
             for k, v in levels_map.items()
-            if not k.startswith("_") and isinstance(v, dict)
-        }
+            if not k.startswith("_") and isinstance(v, dict)}
+        
         levels_out = live_levels if live_levels != clean_current else no_update
     else:
         levels_out = no_update
@@ -821,24 +807,14 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     [
                         html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
                         html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
-                    ],
-                    style=PANEL_STYLE,
-                ),
-                xs=6,
-                sm=4,
-                lg=True,
-            )
+                    ], style=PANEL_STYLE,
+                ), xs=6, sm=4, lg=True)
             for title, val_str, val_cls in kpi_items
-        ],
-        className="g-2",
+        ], className="g-2",
     )
 
     if not state.get("ok"):
-        pos_view = html.Div(
-            f"MEXC API unavailable: {state.get('error', 'unknown error')}",
-            className="text-warning",
-            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
-        )
+        pos_view = html.Div(f"MEXC API unavailable: {state.get('error', 'unknown error')}", className="text-warning", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
         return kpi_cards, pos_view, levels_out
 
     if not positions:
