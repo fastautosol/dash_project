@@ -9,7 +9,7 @@ import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
 from fastapi import FastAPI
-from fastapi.middleware.wsgi import WSGIMiddleware
+from a2wsgi import WSGIMiddleware
 from fastapi.staticfiles import StaticFiles
 
 try:
