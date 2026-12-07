@@ -1,4 +1,4 @@
-# 2026.12.06 18.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.07 8.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -11,27 +11,9 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from demo_pages.mexc_func import (
-        CANDLE_MINUTES,
-        MAX_SPREAD_BPS,
-        fetch_candles,
-        fetch_screener_df,
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-        update_linear_tpsl,
-    )
+    from demo_pages.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 except ImportError:
-    from mexc_func import (
-        CANDLE_MINUTES,
-        MAX_SPREAD_BPS,
-        fetch_candles,
-        fetch_screener_df,
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-        update_linear_tpsl,
-    )
+    from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
@@ -68,7 +50,7 @@ TRADE_INPUT_STYLE = {
     "padding": "2px 5px",
 }
 
-LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
+LEVERAGE_VALUES = [10, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 SORT_OPTIONS = [
