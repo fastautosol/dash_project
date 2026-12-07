@@ -917,7 +917,7 @@ clientside_callback(
     """
     function(payload, indicators, levels) {
         if (!payload || !payload.charts) return window.dash_clientside.no_update;
-        return window.LWCharts(payload, indicators, levels || {});
+        return window.MEXC_Charts(payload, indicators, levels || {});
     }
     """,
     Output("mexc-lwc-render-trigger", "children"),
