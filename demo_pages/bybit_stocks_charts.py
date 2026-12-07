@@ -1014,7 +1014,7 @@ clientside_callback(
     """
     function(payload, indicators) {
         if (!payload || !payload.charts) return "";
-        return window.LWCharts(payload, indicators);
+        return window.Bybit_Charts(payload, indicators);
     }
     """,
     Output("xs-lwc-render-trigger", "children"),
