@@ -126,9 +126,9 @@
                 borderColor: "#23272f",
                 timeVisible: true,
                 secondsVisible: false,
-                barSpacing: 4,      // Vastagabb gyertyák (6 felett szélesít, pl. 8–10 ideális)
+                barSpacing: 3,      // Vastagabb gyertyák (6 felett szélesít, pl. 8–10 ideális)
                 minBarSpacing: 1,   // Kicsinyítésnél sem engedi ennél sűrűbbre
-                rightOffset: 3,     // 4 gyertyányi hely a jobb szélen, hogy ne takarja ki a skála
+                rightOffset: 2,     // 4 gyertyányi hely a jobb szélen, hogy ne takarja ki a skála
             },
             crosshair: {
                 mode: 1,
@@ -186,7 +186,7 @@
         return state;
     }
 
-    window.LWCharts = function (payload, indicators, levels = {}) {
+    window.Bybit_Charts = function (payload, indicators, levels = {}) {
         if (!window.LightweightCharts || !payload || !payload.charts) {
             return window.dash_clientside.no_update;
         }
