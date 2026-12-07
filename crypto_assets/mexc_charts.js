@@ -1,4 +1,4 @@
-// 2026.12.07  17.00 — TradingView Lightweight Charts  (Europe/Budapest TZ)
+// 2026.12.07  18.00 — TradingView Lightweight Charts  (Europe/Budapest TZ)
 (() => {
     const chartRegistry = new Map();
     const TZ = "Europe/Budapest";
