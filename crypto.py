@@ -210,7 +210,7 @@ def build_chart_card(row: dict) -> dbc.Col:
             ),
             dbc.Input(
                 id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
-                value=3.0, min=1, max=10.0, step=0.5, debounce=True, placeholder="TP%", size="sm",
+                value=3.0, min=1, max=15.0, step=0.5, debounce=True, placeholder="TP%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
             ),
             dbc.Button(
