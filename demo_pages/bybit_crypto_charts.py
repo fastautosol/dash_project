@@ -1072,7 +1072,7 @@ clientside_callback(
     """
     function(payload, indicators, levels) {
         if (!payload || !payload.charts) return window.dash_clientside.no_update;
-        return window.LWCharts(payload, indicators, levels || {});
+        return window.Bybit_Charts(payload, indicators, levels || {});
     }
     """,
     Output("lwc-render-trigger", "children"),
