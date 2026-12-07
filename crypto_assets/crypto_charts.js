@@ -1,4 +1,4 @@
-// 2026.12.07  11.00 — TradingView Lightweight Charts v5 Multi-Grid
+// 2026.12.07  12.00 — TradingView Lightweight Charts v5 Multi-Grid
 (() => {
     const chartRegistry = new Map();
 
