@@ -385,7 +385,7 @@ app.layout = dbc.Container(
     ],
     fluid=True,
     style={
-        "backgroundColor": "transparent",
+        "backgroundColor": "#111317",
         "--bs-table-bg": "transparent",
         "--bs-table-accent-bg": "transparent",
         "minHeight": "100vh",
