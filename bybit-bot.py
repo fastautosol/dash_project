@@ -1,4 +1,4 @@
-# 2026.12.05  10.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.07  11.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -25,12 +25,12 @@ PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
-TIMEFRAME          = "5m"
+TIMEFRAME          = "3m"
 MIN_LEVERAGE       = 20.0
 MIN_TURNOVER       = 1_000_000   # USDT / 24h (linear párokra)
 
 POLL_INTERVAL      = 30          # Másodperc a DB mentések között
-TICKER_INTERVAL    = 300         # Másodperc a ticker + aktív lista frissítése között
+TICKER_INTERVAL    = 180         # Másodperc a ticker + aktív lista frissítése között
 MARKET_REFRESH_SEC = 3600        # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
 CLEANUP_HOURS      = 60          # Megőrzött adatok hossza (óra)
 
