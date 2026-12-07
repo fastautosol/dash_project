@@ -1,6 +1,41 @@
-// 2026.12.07  12.00 — TradingView Lightweight Charts v5 Multi-Grid
+// 2026.12.07  17.00 — TradingView Lightweight Charts  (Europe/Budapest TZ)
 (() => {
     const chartRegistry = new Map();
+    const TZ = "Europe/Budapest";
+
+    const fmtCrosshair = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ,
+        day: "2-digit",
+        month: "short",
+        year: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    });
+
+    const fmtTime = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    });
+
+    const fmtDay = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ,
+        day: "2-digit",
+        month: "short",
+    });
+
+    const fmtMonth = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ,
+        month: "short",
+        year: "2-digit",
+    });
+
+    const fmtYear = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ,
+        year: "numeric",
+    });
 
     const addCandles = (chart, opts) =>
         typeof chart.addCandlestickSeries === "function"
@@ -115,6 +150,10 @@
                 fontSize: 11,
                 fontFamily: "monospace",
             },
+            localization: {
+                timeFormatter: (unixSec) =>
+                    fmtCrosshair.format(new Date(Number(unixSec) * 1000)).replace(",", ""),
+            },
             grid: {
                 vertLines: { color: "#1c2028" },
                 horzLines: { color: "#1c2028" },
@@ -130,6 +169,13 @@
                 barSpacing: 4,      // Vastagabb gyertyák (6 felett szélesít, pl. 8–10 ideális)
                 minBarSpacing: 1,   // Kicsinyítésnél sem engedi ennél sűrűbbre
                 rightOffset: 3,     // 4 gyertyányi hely a jobb szélen, hogy ne takarja ki a skála
+                tickMarkFormatter: (unixSec, tickMarkType) => {
+                    const d = new Date(Number(unixSec) * 1000);
+                    if (tickMarkType === 0) return fmtYear.format(d);
+                    if (tickMarkType === 1) return fmtMonth.format(d);
+                    if (tickMarkType === 2) return fmtDay.format(d);
+                    return fmtTime.format(d);
+                },
             },
             crosshair: {
                 mode: 1,
@@ -238,7 +284,6 @@
                 state.chart.timeScale().scrollToRealTime();
                 state.initializedFit = true;
             }
-            
         }
 
         return Date.now();
