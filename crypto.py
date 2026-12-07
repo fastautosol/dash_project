@@ -1,4 +1,4 @@
-# 2026.12.07 8.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.07 11.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -11,7 +11,7 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from demo_pages.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
+    from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
@@ -269,7 +269,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/mexc", name="MEXC Crypto Charts", order=6, assets_folder="demo_assets")
+dash.register_page(__name__, path="/", name="MEXC Crypto Charts", order=0, assets_folder="cerypto_assets")
 
 layout = dbc.Container(
     [
