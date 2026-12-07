@@ -121,7 +121,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     sha50 = (processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"]).select(["time", 
         pl.col("sha_open").alias("open"), pl.col("sha_high").alias("high"), pl.col("sha_low").alias("low"), pl.col("sha_close").alias("close")]).to_dicts())
 
-    return {"candles": candles, "indicators": indicators, "sha": sha50}
+    return {"candles": candles, "indicators": indicators, "sha50": sha50}
 
 
 def fetch_candles(symbols) -> dict[str, dict]:
