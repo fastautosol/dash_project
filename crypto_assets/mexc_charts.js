@@ -276,9 +276,9 @@
             state.candleSeries.applyOptions({ priceFormat: getPriceFormat(candles) });
             state.candleSeries.setData(candles);
             
-            const showSha = activeIndicators.has("sha");
+            const showSha = activeIndicators.has("sha50");
             state.shaSeries.applyOptions({ priceFormat: getPriceFormat(candles) });
-            state.shaSeries.setData(showSha ? (data.sha || []) : []);
+            state.shaSeries.setData(showSha ? (data.sha50 || []) : []);
 
             state.seriesMap.ema50.setData(activeIndicators.has("ema50") ? extractLinePoints(indRows, "ema50") : []);
             state.seriesMap.sma50.setData(activeIndicators.has("sma50") ? extractLinePoints(indRows, "sma50") : []);
