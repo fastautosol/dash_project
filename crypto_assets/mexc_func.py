@@ -80,7 +80,7 @@ def _add_smoothed_ha(df: pl.DataFrame) -> pl.DataFrame:
 # =========================================================
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if df_symbol_pl.height == 0:
-        return {"candles": [], "indicators": [], "sha": []}
+        return {"candles": [], "indicators": [], "sha50": []}
 
     ts_utc = pl.col("timestamp")
     if df_symbol_pl.schema["timestamp"].time_zone is None:
@@ -118,10 +118,10 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
 
-    sha = (processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"]).select(["time", 
+    sha50 = (processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"]).select(["time", 
         pl.col("sha_open").alias("open"), pl.col("sha_high").alias("high"), pl.col("sha_low").alias("low"), pl.col("sha_close").alias("close")]).to_dicts())
 
-    return {"candles": candles, "indicators": indicators, "sha": sha}
+    return {"candles": candles, "indicators": indicators, "sha": sha50}
 
 
 def fetch_candles(symbols) -> dict[str, dict]:
@@ -142,7 +142,7 @@ def fetch_candles(symbols) -> dict[str, dict]:
     out = {}
     for sym in syms:
         df_c = parts.get((sym,))
-        out[sym] = process_symbol_candles_polars(df_c) if df_c is not None else {"candles": [], "indicators": [], "sha": []}
+        out[sym] = process_symbol_candles_polars(df_c) if df_c is not None else {"candles": [], "indicators": [], "sha50": []}
     return out
 
 
