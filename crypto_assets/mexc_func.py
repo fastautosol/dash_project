@@ -26,7 +26,7 @@ WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50 and EMA50
 CANDLE_MINUTES = 5        # bronze.mexc_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
-SHA_LEN1 = 50             # (OHLC EMA)
+SHA_LEN = 50              # (OHLC EMA)
 
 _IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 
