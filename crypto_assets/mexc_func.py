@@ -1,4 +1,4 @@
-# 2026.12.07  15.00 — MEXC USDT-M Swap & Bronze Data Engine
+# 2026.12.07  18.00 — MEXC USDT-M Swap & Bronze Data Engine
 import logging
 import os
 import re
@@ -26,6 +26,7 @@ WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50 and EMA50
 CANDLE_MINUTES = 5        # bronze.mexc_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
+SHA_LEN = 50   # első simítás (OHLC EMA)
 
 _IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 
