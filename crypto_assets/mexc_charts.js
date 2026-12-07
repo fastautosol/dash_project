@@ -182,6 +182,17 @@
             },
         });
 
+        const shaSeries = addCandles(chart, {
+            upColor: "rgba(34, 197, 94, 0.35)",
+            downColor: "rgba(239, 68, 68, 0.35)",
+            borderUpColor: "rgba(34, 197, 94, 0.5)",
+            borderDownColor: "rgba(239, 68, 68, 0.5)",
+            wickUpColor: "rgba(34, 197, 94, 0.5)",
+            wickDownColor: "rgba(239, 68, 68, 0.5)",
+            lastValueVisible: false,
+            priceLineVisible: false,
+        });
+
         const candleSeries = addCandles(chart, {
             upColor: "#198754",
             downColor: "#dc3545",
@@ -224,6 +235,7 @@
             container,
             chart,
             candleSeries,
+            shaSeries,   
             seriesMap,
             priceLines: [],
             resizeObserver,
