@@ -80,7 +80,7 @@ def _add_smoothed_ha(df: pl.DataFrame) -> pl.DataFrame:
 # =========================================================
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if df_symbol_pl.height == 0:
-        return {"candles": [], "indicators": []}
+        return {"candles": [], "indicators": [], "sha": []}
 
     ts_utc = pl.col("timestamp")
     if df_symbol_pl.schema["timestamp"].time_zone is None:
@@ -142,7 +142,7 @@ def fetch_candles(symbols) -> dict[str, dict]:
     out = {}
     for sym in syms:
         df_c = parts.get((sym,))
-        out[sym] = process_symbol_candles_polars(df_c) if df_c is not None else {"candles": [], "indicators": []}
+        out[sym] = process_symbol_candles_polars(df_c) if df_c is not None else {"candles": [], "indicators": [], "sha": []}
     return out
 
 
