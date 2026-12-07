@@ -187,7 +187,7 @@
         return state;
     }
 
-    window.LWCharts = function (payload, indicators, levels = {}) {
+    window.MEXC_Charts = function (payload, indicators, levels = {}) {
         if (!window.LightweightCharts || !payload || !payload.charts) {
             return window.dash_clientside.no_update;
         }
