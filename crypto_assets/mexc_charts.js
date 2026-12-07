@@ -183,12 +183,12 @@
         });
 
         const shaSeries = addCandles(chart, {
-            upColor: "rgba(34, 197, 94, 0.35)",
-            downColor: "rgba(239, 68, 68, 0.35)",
-            borderUpColor: "rgba(34, 197, 94, 0.5)",
-            borderDownColor: "rgba(239, 68, 68, 0.5)",
-            wickUpColor: "rgba(34, 197, 94, 0.5)",
-            wickDownColor: "rgba(239, 68, 68, 0.5)",
+            upColor: "orange",
+            downColor: "purple",
+            borderUpColor: "orange",
+            borderDownColor: "purple",
+            wickUpColor: "orange",
+            wickDownColor: "purple",
             lastValueVisible: false,
             priceLineVisible: false,
         });
@@ -210,7 +210,7 @@
         };
 
         const seriesMap = {
-            ema50: addLine(chart, { ...baseLineOpts, color: "#f59e0b" }),
+            ema50: addLine(chart, { ...baseLineOpts, color: "aqua" }),
             sma50: addLine(chart, { ...baseLineOpts, color: "#3b82f6" }),
             vwap: addLine(chart, { ...baseLineOpts, color: "#a855f7", lineWidth: 2 }),
             bb_upper: addLine(chart, { ...baseLineOpts, color: "rgba(56, 189, 248, 0.55)" }),
