@@ -40,15 +40,13 @@ server.mount("/", WSGIMiddleware(app.server))
 MAX_LOG_ENTRIES  = 25
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
-STATE_TTL_SEC    = 5.0      # Server-side cache for MEXC account/positions
+STATE_TTL_SEC    = 5.0  # Server-side cache
 POS_REFRESH_MS   = 15_000
 CHART_REFRESH_MS = 30_000
 
 CARD_STYLE = {"backgroundColor": "#111317", "borderRadius": "10px", "padding": "10px", "height": "100%", "border": "1px solid #23272f"}
 PANEL_STYLE = {"backgroundColor": "#111317", "borderRadius": "10px", "padding": "14px", "border": "1px solid #23272f"}
-
 TRADE_INPUT_STYLE = {"backgroundColor": "#161920", "color": "#f8f9fa", "border": "1px solid #2c313c", "fontFamily": "monospace", "fontSize": "0.73rem", "height": "28px", "padding": "2px 5px"}
-
 LEVERAGE_VALUES = [10, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
