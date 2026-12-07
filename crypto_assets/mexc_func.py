@@ -91,6 +91,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     base = (
         df_symbol_pl.with_columns(ts_utc.dt.epoch("s").alias("time"), ts_utc.dt.date().alias("day"), *[pl.col(c).cast(pl.Float64) for c in ("open", "high", "low", "close", "volume")])
         .sort("time").unique(subset=["time"], keep="last", maintain_order=True))
+    base = _add_smoothed_ha(base)
 
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
     cum_vol_day = pl.col("volume").cum_sum().over("day")
@@ -117,7 +118,10 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
 
-    return {"candles": candles, "indicators": indicators}
+    sha = (processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"]).select(["time", 
+        pl.col("sha_open").alias("open"), pl.col("sha_high").alias("high"), pl.col("sha_low").alias("low"), pl.col("sha_close").alias("close")]).to_dicts())
+
+    return {"candles": candles, "indicators": indicators, "sha": sha}
 
 
 def fetch_candles(symbols) -> dict[str, dict]:
