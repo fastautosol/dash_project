@@ -15,6 +15,18 @@ try:
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
+
+server = FastAPI(title="FastAutoSol Store App")
+
+@server.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+server.mount("/store_assets", StaticFiles(directory="store_assets"), name="store_assets")
+server.mount("/", WSGIMiddleware(app.server))
+
+
 # =========================================================
 # 1. UI CONSTANTS & STYLES
 # =========================================================
