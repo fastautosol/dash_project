@@ -50,7 +50,7 @@ ALERT_MIN_VOL_RATIO    = float(os.getenv("ALERT_MIN_VOL_RATIO", "1.5"))         
 ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "8.0"))        # max 8.0 bps spread
 ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "5000000"))  # min $5M 24h forgalom
 ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "2700"))           # 45 perc cooldown
-ALERT_RECENT_HOURS     = int(os.getenv("ALERT_RECENT_HOURS", "24"))             # UI dropdown visszatekintés (óra)
+ALERT_RECENT_HOURS     = int(os.getenv("ALERT_RECENT_HOURS", "3"))             # UI dropdown visszatekintés (óra)
 
 PG_ALERTS_TABLE = "bronze.mexc_alerts"       # postgres_query('pg', ...) számára
 DUCK_DST_TABLE  = "pg.bronze.mexc_alerts"    # közvetlen DuckDB ATTACH-hez
