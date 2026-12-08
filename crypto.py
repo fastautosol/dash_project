@@ -133,7 +133,7 @@ def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
 def _pick_default_leverage(max_lev) -> int:
     if not is_valid_num(max_lev) or max_lev <= 0:
         return 20
-    cap = min(25, int(max_lev))
+    cap = min(50, int(max_lev))
     valid = [v for v in LEVERAGE_VALUES if v <= cap]
     return valid[-1] if valid else LEVERAGE_VALUES[0]
 
