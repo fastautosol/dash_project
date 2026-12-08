@@ -218,7 +218,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                             ], className="d-flex align-items-center"),
                         html.Div(
                             [
-                            html.Span(_fmt_price(row.get("close")), id={"type": "mexc-card-price", "symbol": sym}, className="text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
+                            html.Span(fmt_price(row.get("close")), id={"type": "mexc-card-price", "symbol": sym}, className="text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
                             ], className="d-flex align-items-center"),
                     ], className="d-flex justify-content-between align-items-center mb-1",
                 ),
@@ -505,7 +505,7 @@ def refresh_mexc_card_stats(_, __, open_symbols):
     ]
 
     rows = {r["symbol"]: r for r in df.to_dicts()}
-    prices = [_fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
+    prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
     stats  = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
     metas  = [_meta_children(rows[s]) if s in rows else no_update for s in meta_ids]
     return prices, stats, metas, badges
