@@ -414,7 +414,7 @@ def sync_mexc_open_symbols(active_levels, current_open_syms):
     State("mexc-active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log):
+def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, active_levels):
     open_syms = list(open_symbols or [])
     is_active_view = sort_val == "active_trades"
     is_alerts_view = sort_val == "recent_alerts"
