@@ -797,11 +797,11 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
 
     kpi_items = [
-        ("Available USDT", _fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
-        ("Total Equity", _fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Used Margin", _fmt_usdt(summary.get("used_usdt", 0.0)), "text-warning"),
-        ("Open Notional", _fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
-        ("Unrealized PnL", _fmt_usdt(upnl_val, signed=True), upnl_cls),
+        ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
+        ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
+        ("Used Margin", fmt_usdt(summary.get("used_usdt", 0.0)), "text-warning"),
+        ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
+        ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
 
     kpi_cards = dbc.Row(
