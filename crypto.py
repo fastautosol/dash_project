@@ -416,6 +416,7 @@ def sync_mexc_open_symbols(active_levels, current_open_syms):
     Input("mexc-open-symbols-store", "data"),
     Input("mexc-alert-cursor-store", "data"),
     State("mexc-trade-log-store", "data"),
+    State("mexc-active-levels-store", "data"),
     prevent_initial_call=False,
 )
 def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log):
@@ -455,9 +456,10 @@ def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log):
         if active_df.height == 0:
             return [dbc.Alert("No candle data available for active positions.", color="warning")], []
 
+        levels_map = active_levels or {}
         rows_by_sym = {r["symbol"]: r for r in active_df.to_dicts()}
         rows = [rows_by_sym[s] for s in open_syms if s in rows_by_sym]
-        return [build_chart_card(r) for r in rows], [r["symbol"] for r in rows]
+        return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
     crypto_df = fetch_screener_df()
     if open_syms and crypto_df.height > 0:
