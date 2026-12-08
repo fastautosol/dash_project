@@ -38,6 +38,7 @@ services:
         aliases:
           - postgresql
 
+
   n8n:
     image: docker.n8n.io/n8nio/n8n:2.50.7
     container_name: n8n
@@ -86,6 +87,7 @@ services:
     networks:
       - n8n-shared-net
 
+
   crucix:
     build:
       context: https://github.com/calesthio/Crucix.git#master
@@ -111,6 +113,7 @@ services:
       n8n-shared-net:
         aliases:
           - crucix
+
 
 volumes:
   n8n-data:
