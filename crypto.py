@@ -107,14 +107,14 @@ def get_trading_state(force: bool = False) -> dict:
 # =========================================================
 
 def _fmt_pct(val) -> tuple[str, str]:
-    if not _is_valid_num(val):
+    if not is_valid_num(val):
         return "—", "text-secondary"
     sign = "+" if val > 0 else ""
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
     return f"{sign}{val:.1f}%", color
 
 def _fmt_funding(val) -> tuple[str, str]:
-    if not _is_valid_num(val):
+    if not is_valid_num(val):
         return "—", "text-secondary"
     pct = val * 100.0
     sign = "+" if pct > 0 else ""
@@ -122,16 +122,16 @@ def _fmt_funding(val) -> tuple[str, str]:
     return f"{sign}{pct:.4f}%", cls
 
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
-    if not _is_valid_num(oi_usdt) or oi_usdt <= 0:
+    if not is_valid_num(oi_usdt) or oi_usdt <= 0:
         return [html.Span("—", className="text-secondary")]
-    parts = [html.Span(_fmt_vol(oi_usdt), className="text-light")]
-    if _is_valid_num(oi_chg_15m):
+    parts = [html.Span(fmt_vol(oi_usdt), className="text-light")]
+    if is_valid_num(oi_chg_15m):
         chg_txt, chg_cls = _fmt_pct(oi_chg_15m)
         parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
     return parts
 
 def _pick_default_leverage(max_lev) -> int:
-    if not _is_valid_num(max_lev) or max_lev <= 0:
+    if not is_valid_num(max_lev) or max_lev <= 0:
         return 20
     cap = min(25, int(max_lev))
     valid = [v for v in LEVERAGE_VALUES if v <= cap]
