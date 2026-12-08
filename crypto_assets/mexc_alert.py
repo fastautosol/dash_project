@@ -1,4 +1,4 @@
-# 2026.12.08  16.00  — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
+# 2026.12.08  18.00  — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
 import json
 import logging
 import math
@@ -7,35 +7,12 @@ import threading
 import time
 import urllib.request
 from datetime import UTC, datetime
-
 import polars as pl
 
 try:
-    from crypto_assets.mexc_func import (
-        CANDLE_MINUTES,
-        FETCH_HOURS,
-        TZ_BUDAPEST,
-        _pg_pl,
-        _safe_symbols,
-        _sql_lit,
-        add_smoothed_ha,
-        duck_conn,
-        fmt_price,
-        fmt_vol,
-    )
+    from crypto_assets.mexc_func import (CANDLE_MINUTES, FETCH_HOURS, TZ_BUDAPEST, _pg_pl, _safe_symbols, _sql_lit, add_smoothed_ha, duck_conn, fmt_price, fmt_vol)
 except ImportError:
-    from mexc_func import (
-        CANDLE_MINUTES,
-        FETCH_HOURS,
-        TZ_BUDAPEST,
-        _pg_pl,
-        _safe_symbols,
-        _sql_lit,
-        add_smoothed_ha,
-        duck_conn,
-        fmt_price,
-        fmt_vol,
-    )
+    from mexc_func import (CANDLE_MINUTES, FETCH_HOURS, TZ_BUDAPEST, _pg_pl, _safe_symbols, _sql_lit, add_smoothed_ha, duck_conn, fmt_price, fmt_vol)
 
 log = logging.getLogger("mexc_alert")
 
@@ -47,10 +24,10 @@ N8N_ALERT_WEBHOOK_URL  = os.getenv("N8N_ALERT_WEBHOOK_URL", "https://n8n.fastaut
 ALERT_MIN_BUFFER_PCT   = float(os.getenv("ALERT_MIN_BUFFER_PCT", "0.0015"))     # 0.15% min elszakadás
 ALERT_ATR_MULT         = float(os.getenv("ALERT_ATR_MULT", "0.35"))             # 0.35 * ATR(14)
 ALERT_MIN_VOL_RATIO    = float(os.getenv("ALERT_MIN_VOL_RATIO", "1.5"))         # min 1.5x 1h átlagvolumen
-ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "8.0"))        # max 8.0 bps spread
-ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "5000000"))  # min $5M 24h forgalom
-ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "2700"))           # 45 perc cooldown
-ALERT_RECENT_HOURS     = int(os.getenv("ALERT_RECENT_HOURS", "3"))             # UI dropdown visszatekintés (óra)
+ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "10.0"))       # max 10.0 bps spread
+ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "1500000"))  # min $1.5M 24h forgalom
+ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "1800"))           # 30 perc cooldown
+ALERT_RECENT_HOURS     = int(os.getenv("ALERT_RECENT_HOURS", "3"))              # UI dropdown visszatekintés (óra)
 
 PG_ALERTS_TABLE = "bronze.mexc_alerts"       # postgres_query('pg', ...) számára
 DUCK_DST_TABLE  = "pg.bronze.mexc_alerts"    # közvetlen DuckDB ATTACH-hez
@@ -94,14 +71,12 @@ def _hydrate_alerts_once() -> None:
 
     try:
         df_hist = _pg_pl(f"""
-            SELECT uid, event, symbol, side, timeframe, bar_time, time_cet,
-                   close, sha_level, buffer, atr14, vol_ratio, spread_bps, turnover24h,
-                   webhook_ok, webhook_info, message,
-                   EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
+            SELECT uid, event, symbol, side, timeframe, bar_time, time_cet, close, sha_level, buffer, atr14, vol_ratio, spread_bps, turnover24h,
+                   webhook_ok, webhook_info, message, EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
             FROM {PG_ALERTS_TABLE}
             ORDER BY uid DESC
-            LIMIT 50
-        """)
+            LIMIT 50""")
+        
         if df_hist.height == 0:
             return
 
@@ -116,10 +91,8 @@ def _hydrate_alerts_once() -> None:
                 if 0.0 <= age < ALERT_COOLDOWN_SEC:
                     key = (r["symbol"], r["side"])
                     if key not in _SENT_ALERT_STATE:
-                        _SENT_ALERT_STATE[key] = {
-                            "bar_time": int(r["bar_time"]),
-                            "sent_mono": now_mono - age,
-                        }
+                        _SENT_ALERT_STATE[key] = {"bar_time": int(r["bar_time"]), "sent_mono": now_mono - age}
+                        
     except Exception:
         # A tábla az első riasztás mentésekor jön létre automatikusan
         pass
@@ -131,12 +104,7 @@ def _save_alerts_to_pg(alerts: list[dict]) -> None:
 
     cols = list(ALERT_SCHEMA.keys())
     cols_sql = ", ".join(cols)
-    df_alerts = (
-        pl.DataFrame(alerts)
-        .with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at"))
-        .select(cols)
-        .cast(ALERT_SCHEMA)
-    )
+    df_alerts = (pl.DataFrame(alerts).with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at")).select(cols).cast(ALERT_SCHEMA))
 
     try:
         with duck_conn.cursor() as local_conn:
@@ -158,12 +126,7 @@ def _post_n8n_webhook(payload: dict) -> tuple[bool, str]:
         return False, "N8N_ALERT_WEBHOOK_URL not configured"
     try:
         body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            N8N_ALERT_WEBHOOK_URL,
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        req = urllib.request.Request(N8N_ALERT_WEBHOOK_URL, data=body, headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=5) as resp:
             return 200 <= resp.status < 300, f"HTTP {resp.status}"
     except Exception as exc:
@@ -185,14 +148,7 @@ def get_recent_alert_symbols(limit: int = 12, lookback_hours: int = ALERT_RECENT
     hrs = max(1, int(lookback_hours or ALERT_RECENT_HOURS))
 
     try:
-        df = _pg_pl(f"""
-            SELECT symbol
-            FROM {PG_ALERTS_TABLE}
-            WHERE created_at >= NOW() - INTERVAL '{hrs} hours'
-            GROUP BY symbol
-            ORDER BY MAX(uid) DESC
-            LIMIT {lim}
-        """)
+        df = _pg_pl(f"SELECT symbol FROM {PG_ALERTS_TABLE} WHERE created_at >= NOW() - INTERVAL '{hrs} hours' GROUP BY symbol ORDER BY MAX(uid) DESC LIMIT {lim}")
         return [s for s in df["symbol"].to_list() if s] if df.height > 0 else []
     except Exception:
         with _ALERT_LOCK:
@@ -222,11 +178,8 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
     df_all = _pg_pl(f"""
         SELECT symbol, timestamp, open, high, low, close, volume, bid, ask, turnover24h
         FROM bronze.mexc_candles
-        WHERE asset_type = 'crypto'
-          AND timestamp >= NOW() - INTERVAL '{FETCH_HOURS} hours'
-          {sym_filter}
-        ORDER BY symbol, timestamp
-    """)
+        WHERE asset_type = 'crypto' AND timestamp >= NOW() - INTERVAL '{FETCH_HOURS} hours' {sym_filter}
+        ORDER BY symbol, timestamp""")
 
     if df_all.height == 0:
         return {"ok": True, "evaluated": 0, "triggered": 0, "alerts": []}
@@ -238,31 +191,18 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
     for key, df_sym in parts.items():
         sym = key[0]
         ts_dtype = df_sym.schema["timestamp"]
-        ts_expr = (
-            pl.col("timestamp").dt.replace_time_zone("UTC")
-            if getattr(ts_dtype, "time_zone", None) is None
-            else pl.col("timestamp").dt.convert_time_zone("UTC")
-        )
+        ts_expr = (pl.col("timestamp").dt.replace_time_zone("UTC") if getattr(ts_dtype, "time_zone", None) is None else pl.col("timestamp").dt.convert_time_zone("UTC"))
 
         base = (
-            df_sym.with_columns(
-                ts_expr.dt.epoch("s").alias("time"),
-                *[pl.col(c).cast(pl.Float64) for c in ("open", "high", "low", "close", "volume", "bid", "ask", "turnover24h")],
-            )
-            .sort("time")
-            .unique(subset=["time"], keep="last", maintain_order=True)
-        )
+            df_sym.with_columns(ts_expr.dt.epoch("s").alias("time"), *[pl.col(c).cast(pl.Float64) for c in ("open", "high", "low", "close", "volume", "bid", "ask", "turnover24h")])
+            .sort("time").unique(subset=["time"], keep="last", maintain_order=True))
 
         if base.height < 65:
             continue
 
         base = add_smoothed_ha(base)
         prev_close = pl.col("close").shift(1)
-        tr = pl.max_horizontal(
-            pl.col("high") - pl.col("low"),
-            (pl.col("high") - prev_close).abs(),
-            (pl.col("low") - prev_close).abs(),
-        )
+        tr = pl.max_horizontal(pl.col("high") - pl.col("low"), (pl.col("high") - prev_close).abs(), (pl.col("low") - prev_close).abs())
         avg_vol_1h = pl.col("volume").shift(1).rolling_mean(window_size=12)
 
         calc = (
@@ -270,18 +210,10 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
                 pl.max_horizontal("sha_open", "sha_close").alias("sha_top"),
                 pl.min_horizontal("sha_open", "sha_close").alias("sha_bottom"),
                 tr.ewm_mean(alpha=1.0 / 14.0, adjust=False).alias("atr14"),
-                pl.when(avg_vol_1h > 0)
-                .then(pl.col("volume") / avg_vol_1h)
-                .otherwise(None)
-                .alias("vol_ratio"),
-                pl.when((pl.col("ask") + pl.col("bid")) > 0)
-                .then(((pl.col("ask") - pl.col("bid")) / ((pl.col("ask") + pl.col("bid")) / 2.0)) * 10000.0)
-                .otherwise(None)
-                .alias("spread_bps"),
+                pl.when(avg_vol_1h > 0).then(pl.col("volume") / avg_vol_1h).otherwise(None).alias("vol_ratio"),
+                pl.when((pl.col("ask") + pl.col("bid")) > 0).then(((pl.col("ask") - pl.col("bid")) / ((pl.col("ask") + pl.col("bid")) / 2.0)) * 10000.0).otherwise(None).alias("spread_bps"),
             )
-            .with_columns(
-                pl.max_horizontal(pl.col("close") * ALERT_MIN_BUFFER_PCT, pl.col("atr14") * ALERT_ATR_MULT).alias("buffer")
-            )
+            .with_columns(pl.max_horizontal(pl.col("close") * ALERT_MIN_BUFFER_PCT, pl.col("atr14") * ALERT_ATR_MULT).alias("buffer"))
             .with_columns(
                 (pl.col("sha_top") + pl.col("buffer")).alias("upper_band"),
                 (pl.col("sha_bottom") - pl.col("buffer")).alias("lower_band"),
@@ -303,10 +235,7 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
         spread_bps  = curr_row.get("spread_bps")
         turnover24h = curr_row.get("turnover24h")
 
-        if any(
-            v is None or not math.isfinite(float(v))
-            for v in (c_close, p_close, c_upper, p_upper, c_lower, p_lower, vol_ratio, spread_bps, turnover24h)
-        ):
+        if any(v is None or not math.isfinite(float(v)) for v in (c_close, p_close, c_upper, p_upper, c_lower, p_lower, vol_ratio, spread_bps, turnover24h)):
             continue
 
         # 1. Volumen- és mikrostruktúra-szűrő
@@ -353,23 +282,9 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
         )
 
         uid = int(time.time() * 1000) + len(triggered_alerts)
-        alert_obj = {
-            "uid": uid,
-            "event": "sha50_breakout",
-            "symbol": sym,
-            "side": side,
-            "timeframe": f"{CANDLE_MINUTES}m",
-            "bar_time": bar_time,
-            "time_cet": bar_dt_cet,
-            "close": round(float(c_close), 8),
-            "sha_level": round(sha_ref, 8),
-            "buffer": round(buf_val, 8),
-            "atr14": round(atr_val, 8),
-            "vol_ratio": round(float(vol_ratio), 2),
-            "spread_bps": round(float(spread_bps), 2),
-            "turnover24h": round(float(turnover24h), 2),
-            "message": tg_msg,
-        }
+        alert_obj = {"uid": uid, "event": "sha50_breakout", "symbol": sym, "side": side, "timeframe": f"{CANDLE_MINUTES}m", "bar_time": bar_time, "time_cet": bar_dt_cet,
+            "close": round(float(c_close), 8), "sha_level": round(sha_ref, 8), "buffer": round(buf_val, 8), "atr14": round(atr_val, 8), "vol_ratio": round(float(vol_ratio), 2),
+            "spread_bps": round(float(spread_bps), 2), "turnover24h": round(float(turnover24h), 2), "message": tg_msg}
 
         webhook_ok, webhook_info = _post_n8n_webhook(alert_obj)
         alert_obj["webhook_ok"] = webhook_ok
