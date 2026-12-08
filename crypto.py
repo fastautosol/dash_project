@@ -304,6 +304,7 @@ app.layout = dbc.Container(
         dcc.Store(id="mexc-active-levels-store", data={}),
         dcc.Store(id="mexc-trade-log-store", data=[]),
         dcc.Store(id="mexc-open-symbols-store", data=[]),
+        dcc.Store(id="mexc-alert-cursor-store", data=0),
 
         # Floating Toast container (top-right)
         html.Div(id="mexc-toast-container", style={"position": "fixed","top":"16px", "right":"16px", "zIndex":9999, "width":"400px", "maxWidth":"92vw", "pointerEvents": "none"}),
