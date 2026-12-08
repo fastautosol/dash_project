@@ -60,6 +60,7 @@ LEVERAGE_VALUES = [10, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 SORT_OPTIONS = [
+    {"label": "Recent Trading Alerts", "value": "recent_alerts"},
     {"label": "Active Trades", "value": "active_trades"},
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
     {"label": "15m Long (%)", "value": "r15:desc"},
