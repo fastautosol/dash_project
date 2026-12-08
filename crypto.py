@@ -14,11 +14,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 try:
-    from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from crypto_assets.mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
     from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 except ImportError:
-    from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
     from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 
@@ -167,13 +167,23 @@ def build_chart_card(row: dict) -> dbc.Col:
 
     lev = row.get("max_leverage")
     badge_txt = f"{int(lev)}x" if is_valid_num(lev) and lev > 0 else "PERP"
-    default_lev = _pick_default_leverage(lev)
+
+    if isinstance(active_pos, dict):
+        active_lev = active_pos.get("leverage")
+        default_lev = int(active_lev) if is_valid_num(active_lev) and int(active_lev) > 0 else _pick_default_leverage(lev)
+        sl_val, tp_val = calc_active_tpsl_pct(active_pos)
+    else:
+        default_lev = _pick_default_leverage(lev)
+        sl_val, tp_val = 3.0, 3.0
+
+    lev_vals = sorted(set(LEVERAGE_VALUES) | {default_lev})
+    lev_options = [{"label": f"{v}x", "value": v} for v in lev_vals]
 
     trade_footer = html.Div(
         [
             dbc.Select(
                 id={"type": "mexc-lev-select", "symbol": sym},
-                options=LEVERAGE_OPTIONS,
+                options=lev_options,
                 value=default_lev,
                 size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
@@ -185,12 +195,12 @@ def build_chart_card(row: dict) -> dbc.Col:
             ),
             dbc.Input(
                 id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
-                value=3.0, min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
+                value=sl_val, min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
             ),
             dbc.Input(
                 id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
-                value=3.0, min=1, max=15.0, step=1, debounce=True, placeholder="TP%", size="sm",
+                value=tp_val, min=1, max=15.0, step=1, debounce=True, placeholder="TP%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
             ),
             dbc.Button(
