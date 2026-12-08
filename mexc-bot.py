@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 # CONFIGURATION
 # =========================
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
-ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "http://crypto.fastautosol.com/api/alerts/evaluate")
+ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
 TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
 POLL_INTERVAL      = 30        # DB upsert interval (sec)
