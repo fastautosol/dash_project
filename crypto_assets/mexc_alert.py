@@ -52,7 +52,9 @@ ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "5000000"))  
 ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "2700"))           # 45 perc cooldown
 ALERT_RECENT_HOURS     = int(os.getenv("ALERT_RECENT_HOURS", "24"))             # UI dropdown visszatekintés (óra)
 
-DST_TABLE = "pg.bronze.mexc_alerts"
+PG_ALERTS_TABLE = "bronze.mexc_alerts"       # postgres_query('pg', ...) számára
+DUCK_DST_TABLE  = "pg.bronze.mexc_alerts"    # közvetlen DuckDB ATTACH-hez
+
 ALERT_SCHEMA: dict[str, pl.DataType] = {
     "uid":          pl.Int64,
     "created_at":   pl.Datetime("us", "UTC"),
@@ -96,7 +98,7 @@ def _hydrate_alerts_once() -> None:
                    close, sha_level, buffer, atr14, vol_ratio, spread_bps, turnover24h,
                    webhook_ok, webhook_info, message,
                    EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
-            FROM {DST_TABLE}
+            FROM {PG_ALERTS_TABLE}
             ORDER BY uid DESC
             LIMIT 50
         """)
@@ -139,10 +141,10 @@ def _save_alerts_to_pg(alerts: list[dict]) -> None:
     try:
         with duck_conn.cursor() as local_conn:
             local_conn.execute("CREATE SCHEMA IF NOT EXISTS pg.bronze;")
-            local_conn.execute(f"CREATE TABLE IF NOT EXISTS {DST_TABLE} AS SELECT {cols_sql} FROM df_alerts LIMIT 0;")
-            local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_created_at ON {DST_TABLE} (created_at DESC);")
-            local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_symbol ON {DST_TABLE} (symbol, created_at DESC);")
-            local_conn.execute(f"INSERT INTO {DST_TABLE} ({cols_sql}) SELECT {cols_sql} FROM df_alerts;")
+            local_conn.execute(f"CREATE TABLE IF NOT EXISTS {DUCK_DST_TABLE} AS SELECT {cols_sql} FROM df_alerts LIMIT 0;")
+            local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_created_at ON {DUCK_DST_TABLE} (created_at DESC);")
+            local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_symbol ON {DUCK_DST_TABLE} (symbol, created_at DESC);")
+            local_conn.execute(f"INSERT INTO {DUCK_DST_TABLE} ({cols_sql}) SELECT {cols_sql} FROM df_alerts;")
     except Exception as exc:
         log.warning("[ALERTS SAVE ERROR] %s", exc)
 
@@ -176,7 +178,7 @@ def get_recent_alerts(since_uid: int = 0) -> list[dict]:
 
 
 def get_recent_alert_symbols(limit: int = 12, lookback_hours: int = ALERT_RECENT_HOURS) -> list[str]:
-    """Return distinct recently alerted symbols from pg.bronze.mexc_alerts ordered by latest alert."""
+    """Return distinct recently alerted symbols from bronze.mexc_alerts ordered by latest alert."""
     _hydrate_alerts_once()
     lim = max(1, min(100, int(limit or 12)))
     hrs = max(1, int(lookback_hours or ALERT_RECENT_HOURS))
@@ -184,7 +186,7 @@ def get_recent_alert_symbols(limit: int = 12, lookback_hours: int = ALERT_RECENT
     try:
         df = _pg_pl(f"""
             SELECT symbol
-            FROM {DST_TABLE}
+            FROM {PG_ALERTS_TABLE}
             WHERE created_at >= NOW() - INTERVAL '{hrs} hours'
             GROUP BY symbol
             ORDER BY MAX(uid) DESC
@@ -218,7 +220,7 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
 
     df_all = _pg_pl(f"""
         SELECT symbol, timestamp, open, high, low, close, volume, bid, ask, turnover24h
-        FROM pg.bronze.mexc_candles
+        FROM bronze.mexc_candles
         WHERE asset_type = 'crypto'
           AND timestamp >= NOW() - INTERVAL '{FETCH_HOURS} hours'
           {sym_filter}
