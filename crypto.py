@@ -161,7 +161,7 @@ def _meta_children(row: dict) -> list:
     ]
 
 
-def build_chart_card(row: dict) -> dbc.Col:
+def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     sym = row["symbol"]
     safe_id = sym.replace("/", "-")
 
