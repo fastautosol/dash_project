@@ -105,8 +105,6 @@ def get_trading_state(force: bool = False) -> dict:
 # =========================================================
 # 3. FORMATTING & CARD BUILDERS
 # =========================================================
-def _is_valid_num(val) -> bool:
-    return val is not None and not (isinstance(val, float) and math.isnan(val))
 
 def _fmt_pct(val) -> tuple[str, str]:
     if not _is_valid_num(val):
@@ -115,30 +113,6 @@ def _fmt_pct(val) -> tuple[str, str]:
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
     return f"{sign}{val:.1f}%", color
 
-def _fmt_price(val) -> str:
-    if not _is_valid_num(val):
-        return "—"
-    if val >= 1000:
-        return f"{val:,.2f}"
-    if val >= 1:
-        return f"{val:.4f}"
-    return f"{val:.6f}"
-
-def _fmt_vol(val) -> str:
-    if not _is_valid_num(val) or val <= 0:
-        return "—"
-    if val >= 1_000_000_000:
-        return f"${val / 1_000_000_000:.2f}B"
-    if val >= 1_000_000:
-        return f"${val / 1_000_000:.1f}M"
-    return f"${val / 1_000:.0f}K"
-
-def _fmt_usdt(val: float, signed: bool = False) -> str:
-    if signed:
-        sign = "+" if val > 0 else ""
-        return f"{sign}{val:,.2f} USDT"
-    return f"{val:,.2f} USDT"
-
 def _fmt_funding(val) -> tuple[str, str]:
     if not _is_valid_num(val):
         return "—", "text-secondary"
@@ -146,11 +120,6 @@ def _fmt_funding(val) -> tuple[str, str]:
     sign = "+" if pct > 0 else ""
     cls = "text-warning" if abs(pct) >= 0.03 else ("text-success" if pct < 0 else "text-light")
     return f"{sign}{pct:.4f}%", cls
-
-def _fmt_spread(val) -> str:
-    if not _is_valid_num(val):
-        return "—"
-    return f"{val:.1f} bps"
 
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
     if not _is_valid_num(oi_usdt) or oi_usdt <= 0:
