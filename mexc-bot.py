@@ -6,6 +6,8 @@ from datetime import datetime, UTC, timedelta
 import time
 import logging
 import os
+import json
+import urllib.request
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
@@ -15,6 +17,7 @@ log = logging.getLogger(__name__)
 # CONFIGURATION
 # =========================
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
+ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "http://crypto.fastautosol.com/api/alerts/evaluate")
 
 TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
 POLL_INTERVAL      = 30        # DB upsert interval (sec)
@@ -256,6 +259,29 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
         log.info("[WS] All watchers stopped. WebSocket clients closed.")
 
 
+_alert_eval_in_flight = False
+def _push_alert_evaluation() -> None:
+    global _alert_eval_in_flight
+    if not ALERT_EVAL_URL or _alert_eval_in_flight:
+        return
+    _alert_eval_in_flight = True
+    try:
+        req = urllib.request.Request(
+            ALERT_EVAL_URL,
+            data=json.dumps({}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            if res.get("triggered", 0) > 0:
+                log.info(f"[ALERT] Triggered {res['triggered']} signal(s) out of {res.get('evaluated', 0)}")
+    except Exception as e:
+        log.warning(f"[ALERT] Evaluation push failed: {type(e).__name__}: {e}")
+    finally:
+        _alert_eval_in_flight = False
+
+
 # =========================
 # DB WRITER & CLEANUP LOOP
 # =========================
@@ -322,6 +348,8 @@ async def db_writer_loop(pipeline) -> None:
                             del f_map[old_ts]
 
                 log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
+                asyncio.create_task(asyncio.to_thread(_push_alert_evaluation))
+       
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
 
