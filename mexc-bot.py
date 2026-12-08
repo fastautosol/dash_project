@@ -1,4 +1,4 @@
-# 2026.12.06  14.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
+# 2026.12.08  15.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
