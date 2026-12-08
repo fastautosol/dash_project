@@ -147,13 +147,13 @@ def _stats_children(row: dict) -> list:
         html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
         html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
         html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
-        html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
+        html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
     ]
 
 
 def _meta_children(row: dict) -> list:
     fund_txt, fund_cls = _fmt_funding(row.get("funding"))
-    spread_txt = _fmt_spread(row.get("spread_bps"))
+    spread_txt = fmt_spread(row.get("spread_bps"))
     return [
         html.Span([html.Span("Fund: ", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
         html.Span([html.Span("OI: ", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
