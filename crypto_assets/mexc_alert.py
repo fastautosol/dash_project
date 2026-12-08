@@ -1,6 +1,7 @@
-# 2026.12.08  12.00 — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
+# 2026.12.08  14.00  — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -103,10 +104,10 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
 
     for key, df_sym in parts.items():
         sym = key[0]
-        ts_utc = df_sym["timestamp"]
+        ts_dtype = df_sym.schema["timestamp"]
         ts_expr = (
             pl.col("timestamp").dt.replace_time_zone("UTC")
-            if ts_utc.time_zone is None
+            if getattr(ts_dtype, "time_zone", None) is None
             else pl.col("timestamp").dt.convert_time_zone("UTC")
         )
 
@@ -129,13 +130,17 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
             (pl.col("high") - prev_close).abs(),
             (pl.col("low") - prev_close).abs(),
         )
+        avg_vol_1h = pl.col("volume").shift(1).rolling_mean(window_size=12)
 
         calc = (
             base.with_columns(
                 pl.max_horizontal("sha_open", "sha_close").alias("sha_top"),
                 pl.min_horizontal("sha_open", "sha_close").alias("sha_bottom"),
                 tr.ewm_mean(alpha=1.0 / 14.0, adjust=False).alias("atr14"),
-                (pl.col("volume") / pl.col("volume").shift(1).rolling_mean(window_size=12)).alias("vol_ratio"),
+                pl.when(avg_vol_1h > 0)
+                .then(pl.col("volume") / avg_vol_1h)
+                .otherwise(None)
+                .alias("vol_ratio"),
                 pl.when((pl.col("ask") + pl.col("bid")) > 0)
                 .then(((pl.col("ask") - pl.col("bid")) / ((pl.col("ask") + pl.col("bid")) / 2.0)) * 10000.0)
                 .otherwise(None)
@@ -165,7 +170,10 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
         spread_bps  = curr_row.get("spread_bps")
         turnover24h = curr_row.get("turnover24h")
 
-        if any(v is None for v in (c_close, p_close, c_upper, p_upper, c_lower, p_lower, vol_ratio, spread_bps, turnover24h)):
+        if any(
+            v is None or not math.isfinite(float(v))
+            for v in (c_close, p_close, c_upper, p_upper, c_lower, p_lower, vol_ratio, spread_bps, turnover24h)
+        ):
             continue
 
         # 1. Volumen- és mikrostruktúra-szűrő
