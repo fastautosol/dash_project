@@ -1,4 +1,4 @@
-# 2026.12.08 9.00  — MEXC Core Data Engine, Formatting & Polars Indicators
+# 2026.12.08  12.00  — MEXC Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
