@@ -435,17 +435,38 @@ def sync_mexc_open_symbols(active_levels, current_open_syms):
     Input("mexc-sort-by-dropdown", "value"),
     Input("mexc-card-limit-dropdown", "value"),
     Input("mexc-open-symbols-store", "data"),
+    Input("mexc-alert-cursor-store", "data"),
     State("mexc-trade-log-store", "data"),
-    prevent_initial_call=False)
-
-def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, trade_log):
+    prevent_initial_call=False,
+)
+def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log):
     open_syms = list(open_symbols or [])
     is_active_view = sort_val == "active_trades"
+    is_alerts_view = sort_val == "recent_alerts"
 
-    # Normál screener nézetben friss pozíciónyitáskor maradjon kint a kártya a TP/SL vonalakkal;
-    # csak nézetváltáskor vagy frissítéskor tűnjön el a screenerből.
-    if not is_active_view and ctx.triggered_id == "mexc-open-symbols-store" and bool(trade_log):
+    # Új alert érkezésekor csak akkor építjük újra a gridet, ha a Recent Trading Alerts nézet aktív
+    if ctx.triggered_id == "mexc-alert-cursor-store" and not is_alerts_view:
         return no_update, no_update
+
+    # Pozíciólista változásakor ne zavarjuk meg az alert vagy a normál screener nézetet
+    if ctx.triggered_id == "mexc-open-symbols-store":
+        if is_alerts_view:
+            return no_update, no_update
+        if not is_active_view and bool(trade_log):
+            return no_update, no_update
+
+    if is_alerts_view:
+        alert_syms = get_recent_alert_symbols(limit=int(card_limit or 12))
+        if not alert_syms:
+            return [dbc.Alert("No recent trading alerts recorded yet.", color="secondary")], []
+
+        alerts_df = fetch_screener_df(symbols=alert_syms)
+        if alerts_df.height == 0:
+            return [dbc.Alert("No candle data available for recent alerts.", color="warning")], []
+
+        rows_by_sym = {r["symbol"]: r for r in alerts_df.to_dicts()}
+        rows = [rows_by_sym[s] for s in alert_syms if s in rows_by_sym]
+        return [build_chart_card(r) for r in rows], [r["symbol"] for r in rows]
 
     if is_active_view:
         if not open_syms:
