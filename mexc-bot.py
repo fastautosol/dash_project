@@ -1,4 +1,4 @@
-# 2026.12.06  12.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
+# 2026.12.06  14.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -85,7 +85,6 @@ class MarketState:
         self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
 
-
 state = MarketState()
 
 
@@ -149,8 +148,6 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     state.leverage_map = new_lev_map
     state.contract_size_map = new_csize_map
     state.asset_type_map = new_atype_map
-    state.active_symbols = selected
-
     state.active_symbols = selected
     state.ticker_updated_at = datetime.now(UTC).replace(second=0, microsecond=0)
 
@@ -266,12 +263,7 @@ def _push_alert_evaluation() -> None:
         return
     _alert_eval_in_flight = True
     try:
-        req = urllib.request.Request(
-            ALERT_EVAL_URL,
-            data=json.dumps({}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        req = urllib.request.Request(ALERT_EVAL_URL, data=json.dumps({}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=10) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             if res.get("triggered", 0) > 0:
@@ -366,25 +358,13 @@ async def db_writer_loop(pipeline) -> None:
                     csize = state.contract_size_map.get(sym, 1.0)
                     ref_px = mark or last
 
-                    snapshots.append({
-                        "symbol": sym,
-                        "timestamp": snap_ts,
-                        "open_interest": hold,
+                    snapshots.append({"symbol": sym, "timestamp": snap_ts, "open_interest": hold,
                         "open_interest_usdt": (hold * csize * ref_px) if (hold is not None and ref_px is not None) else None,
-                        "funding": _safe_float(info.get("fundingRate"), default=None),
-                        "last_price": last,
-                        "mark_price": mark,
-                    })
+                        "funding": _safe_float(info.get("fundingRate"), default=None), "last_price": last, "mark_price": mark})
 
                 if snapshots:
                     async with state.pipeline_lock:
-                        await asyncio.to_thread(
-                            pipeline.run,
-                            snapshots,
-                            table_name="mexc_snapshots",
-                            write_disposition="merge",
-                            primary_key=["symbol", "timestamp"],
-                        )
+                        await asyncio.to_thread(pipeline.run, snapshots, table_name="mexc_snapshots", write_disposition="merge", primary_key=["symbol", "timestamp"])
                     state.last_snapshot_ts = snap_ts
                     #log.info(f"[DB] Upserted {len(snapshots)} snapshot rows")
             except Exception as e:
