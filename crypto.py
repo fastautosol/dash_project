@@ -850,12 +850,12 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(side_badge),
                     html.Td(size_txt, className="text-light"),
                     html.Td(lev_txt, className="text-info"),
-                    html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
-                    html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
-                    html.Td(_fmt_price(tp_val), className="text-success"),
-                    html.Td(_fmt_price(sl_val), className="text-danger"),
-                    html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
-                    html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(fmt_price(p.get("entry_price")), className="text-light"),
+                    html.Td(fmt_price(p.get("mark_price")), className="text-secondary"),
+                    html.Td(fmt_price(tp_val), className="text-success"),
+                    html.Td(fmt_price(sl_val), className="text-danger"),
+                    html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                    html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
                     html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                     
                     html.Td(
