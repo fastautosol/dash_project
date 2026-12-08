@@ -166,7 +166,7 @@ def build_chart_card(row: dict) -> dbc.Col:
     safe_id = sym.replace("/", "-")
 
     lev = row.get("max_leverage")
-    badge_txt = f"{int(lev)}x" if _is_valid_num(lev) and lev > 0 else "PERP"
+    badge_txt = f"{int(lev)}x" if is_valid_num(lev) and lev > 0 else "PERP"
     default_lev = _pick_default_leverage(lev)
 
     trade_footer = html.Div(
