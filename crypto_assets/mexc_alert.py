@@ -145,6 +145,7 @@ def _save_alerts_to_pg(alerts: list[dict]) -> None:
             local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_created_at ON {DUCK_DST_TABLE} (created_at DESC);")
             local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_symbol ON {DUCK_DST_TABLE} (symbol, created_at DESC);")
             local_conn.execute(f"INSERT INTO {DUCK_DST_TABLE} ({cols_sql}) SELECT {cols_sql} FROM df_alerts;")
+            local_conn.execute(f"DELETE FROM {DUCK_DST_TABLE} WHERE created_at < NOW() - INTERVAL '30 days';")
     except Exception as exc:
         log.warning("[ALERTS SAVE ERROR] %s", exc)
 
