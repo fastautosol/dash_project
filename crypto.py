@@ -676,6 +676,14 @@ def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
         return no_update, no_update, no_update
 
     raw_val = ctx.triggered[0].get("value")
+    if raw_val in (None, ""):
+        return no_update, no_update, no_update
+    cur_sl_pct, cur_tp_pct = calc_active_tpsl_pct(pos_lvl)
+    if input_type == "mexc-sl-pct-input" and cur_sl_pct is not None and abs(float(raw_val) - cur_sl_pct) < 1e-6:
+        return no_update, no_update, no_update
+    if input_type == "mexc-tp-pct-input" and cur_tp_pct is not None and abs(float(raw_val) - cur_tp_pct) < 1e-6:
+        return no_update, no_update, no_update
+    
     pct = _parse_pct_input(raw_val, default_pct=0.01)
 
     res = update_linear_tpsl(symbol=symbol,
