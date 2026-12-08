@@ -29,10 +29,7 @@ _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
 duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
-duck_conn.execute(
-    f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);"
-)
-
+duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
 
 # =========================================================
 # 2. GENERAL HELPERS, VALIDATION & FORMATTING
@@ -40,23 +37,18 @@ duck_conn.execute(
 def _sql_lit(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
-
 def is_valid_symbol(symbol: str | None) -> bool:
     return bool(symbol and _SYMBOL_RE.match(symbol))
 
-
 def _safe_symbols(symbols) -> list[str]:
     return [s for s in dict.fromkeys(symbols or []) if is_valid_symbol(s)]
-
 
 def _pg_pl(sql: str) -> pl.DataFrame:
     with duck_conn.cursor() as local_conn:
         return local_conn.sql(f"SELECT * FROM postgres_query('pg', {_sql_lit(sql)})").pl()
 
-
 def is_valid_num(val) -> bool:
     return val is not None and not (isinstance(val, float) and math.isnan(val))
-
 
 def fmt_price(val: float | None) -> str:
     if not is_valid_num(val):
@@ -70,7 +62,6 @@ def fmt_price(val: float | None) -> str:
         return f"{v:.6f}"
     return f"{v:.8f}".rstrip("0").rstrip(".")
 
-
 def fmt_vol(val: float | None) -> str:
     if not is_valid_num(val) or float(val) <= 0:
         return "—"
@@ -80,6 +71,26 @@ def fmt_vol(val: float | None) -> str:
     if v >= 1_000_000:
         return f"${v / 1_000_000:.1f}M"
     return f"${v / 1_000:.0f}K"
+
+def fmt_usdt(val: float, signed: bool = False) -> str:
+    if signed:
+        sign = "+" if val > 0 else ""
+        return f"{sign}{val:,.2f} USDT"
+    return f"{val:,.2f} USDT"
+
+def fmt_spread(val) -> str:
+    if not is_valid_num(val):
+        return "—"
+    return f"{val:.1f} bps"
+
+def calc_pos_margin(p: dict) -> float:
+    for key in ("initial_margin", "margin", "used_margin"):
+        val = p.get(key)
+        if is_valid_num(val) and float(val) > 0:
+            return float(val)
+    notional = float(p.get("notional") or 0.0)
+    leverage = float(p.get("leverage") or 0.0)
+    return (notional / leverage) if (notional > 0 and leverage > 0) else 0.0
 
 
 # =========================================================
