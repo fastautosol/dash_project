@@ -1,4 +1,4 @@
-# 2026.12.08 — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
+# 2026.12.08  12.00 — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
 import json
 import logging
 import os
