@@ -1,4 +1,4 @@
-# 2026.12.08 12.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.08  16.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -16,11 +16,11 @@ from pydantic import BaseModel
 try:
     from crypto_assets.mexc_func import CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, fmt_price
     from crypto_assets.mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
-    from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts
+    from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 except ImportError:
     from mexc_func import CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, fmt_price
     from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
-    from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts
+    from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 
 app = dash.Dash(__name__, title="MEXC CRYPTO", assets_folder="crypto_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY,"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
