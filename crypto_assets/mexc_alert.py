@@ -1,4 +1,4 @@
-# 2026.12.08  14.00  — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
+# 2026.12.08  16.00  — MEXC SHA50 Breakout Alert Engine & N8N Webhook Dispatcher
 import json
 import logging
 import math
@@ -6,7 +6,7 @@ import os
 import threading
 import time
 import urllib.request
-from datetime import datetime
+from datetime import UTC, datetime
 
 import polars as pl
 
@@ -19,6 +19,7 @@ try:
         _safe_symbols,
         _sql_lit,
         add_smoothed_ha,
+        duck_conn,
         fmt_price,
         fmt_vol,
     )
@@ -31,6 +32,7 @@ except ImportError:
         _safe_symbols,
         _sql_lit,
         add_smoothed_ha,
+        duck_conn,
         fmt_price,
         fmt_vol,
     )
@@ -48,12 +50,106 @@ ALERT_MIN_VOL_RATIO    = float(os.getenv("ALERT_MIN_VOL_RATIO", "1.5"))         
 ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "8.0"))        # max 8.0 bps spread
 ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "5000000"))  # min $5M 24h forgalom
 ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "2700"))           # 45 perc cooldown
+ALERT_RECENT_HOURS     = int(os.getenv("ALERT_RECENT_HOURS", "24"))             # UI dropdown visszatekintés (óra)
+
+DST_TABLE = "pg.bronze.mexc_alerts"
+ALERT_SCHEMA: dict[str, pl.DataType] = {
+    "uid":          pl.Int64,
+    "created_at":   pl.Datetime("us", "UTC"),
+    "event":        pl.Utf8,
+    "symbol":       pl.Utf8,
+    "side":         pl.Utf8,
+    "timeframe":    pl.Utf8,
+    "bar_time":     pl.Int64,
+    "time_cet":     pl.Utf8,
+    "close":        pl.Float64,
+    "sha_level":    pl.Float64,
+    "buffer":       pl.Float64,
+    "atr14":        pl.Float64,
+    "vol_ratio":    pl.Float64,
+    "spread_bps":   pl.Float64,
+    "turnover24h":  pl.Float64,
+    "webhook_ok":   pl.Boolean,
+    "webhook_info": pl.Utf8,
+    "message":      pl.Utf8,
+}
 
 _ALERT_LOCK = threading.Lock()
 _SENT_ALERT_STATE: dict[tuple[str, str], dict] = {}
 _RECENT_ALERTS: list[dict] = []
+_HYDRATED = False
 
 
+# =========================================================
+# 2. DUCKDB -> POSTGRES PERSISTENCE
+# =========================================================
+def _hydrate_alerts_once() -> None:
+    """Restore recent alerts & active cooldowns from Postgres if the table already exists."""
+    global _HYDRATED
+    if _HYDRATED:
+        return
+    _HYDRATED = True
+
+    try:
+        df_hist = _pg_pl(f"""
+            SELECT uid, event, symbol, side, timeframe, bar_time, time_cet,
+                   close, sha_level, buffer, atr14, vol_ratio, spread_bps, turnover24h,
+                   webhook_ok, webhook_info, message,
+                   EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
+            FROM {DST_TABLE}
+            ORDER BY uid DESC
+            LIMIT 50
+        """)
+        if df_hist.height == 0:
+            return
+
+        now_mono = time.monotonic()
+        rows = df_hist.to_dicts()
+        with _ALERT_LOCK:
+            if not _RECENT_ALERTS:
+                for r in rows:
+                    _RECENT_ALERTS.append({k: v for k, v in r.items() if k != "age_sec"})
+            for r in reversed(rows):
+                age = float(r.get("age_sec") or 0.0)
+                if 0.0 <= age < ALERT_COOLDOWN_SEC:
+                    key = (r["symbol"], r["side"])
+                    if key not in _SENT_ALERT_STATE:
+                        _SENT_ALERT_STATE[key] = {
+                            "bar_time": int(r["bar_time"]),
+                            "sent_mono": now_mono - age,
+                        }
+    except Exception:
+        # A tábla az első riasztás mentésekor jön létre automatikusan
+        pass
+
+
+def _save_alerts_to_pg(alerts: list[dict]) -> None:
+    if not alerts:
+        return
+
+    cols = list(ALERT_SCHEMA.keys())
+    cols_sql = ", ".join(cols)
+    df_alerts = (
+        pl.DataFrame(alerts)
+        .with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at"))
+        .select(cols)
+        .cast(ALERT_SCHEMA)
+    )
+
+    try:
+        with duck_conn.cursor() as local_conn:
+            local_conn.execute("CREATE SCHEMA IF NOT EXISTS pg.bronze;")
+            local_conn.execute(f"CREATE TABLE IF NOT EXISTS {DST_TABLE} AS SELECT {cols_sql} FROM df_alerts LIMIT 0;")
+            local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_created_at ON {DST_TABLE} (created_at DESC);")
+            local_conn.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_symbol ON {DST_TABLE} (symbol, created_at DESC);")
+            local_conn.execute(f"INSERT INTO {DST_TABLE} ({cols_sql}) SELECT {cols_sql} FROM df_alerts;")
+    except Exception as exc:
+        log.warning("[ALERTS SAVE ERROR] %s", exc)
+
+
+# =========================================================
+# 3. N8N WEBHOOK & UI QUERY HELPERS
+# =========================================================
 def _post_n8n_webhook(payload: dict) -> tuple[bool, str]:
     if not N8N_ALERT_WEBHOOK_URL:
         return False, "N8N_ALERT_WEBHOOK_URL not configured"
@@ -74,12 +170,46 @@ def _post_n8n_webhook(payload: dict) -> tuple[bool, str]:
 
 def get_recent_alerts(since_uid: int = 0) -> list[dict]:
     """Return in-memory alerts newer than since_uid for Dash UI Toast notifications."""
+    _hydrate_alerts_once()
     with _ALERT_LOCK:
         return [a for a in _RECENT_ALERTS if int(a.get("uid", 0)) > int(since_uid)]
 
 
+def get_recent_alert_symbols(limit: int = 12, lookback_hours: int = ALERT_RECENT_HOURS) -> list[str]:
+    """Return distinct recently alerted symbols from pg.bronze.mexc_alerts ordered by latest alert."""
+    _hydrate_alerts_once()
+    lim = max(1, min(100, int(limit or 12)))
+    hrs = max(1, int(lookback_hours or ALERT_RECENT_HOURS))
+
+    try:
+        df = _pg_pl(f"""
+            SELECT symbol
+            FROM {DST_TABLE}
+            WHERE created_at >= NOW() - INTERVAL '{hrs} hours'
+            GROUP BY symbol
+            ORDER BY MAX(uid) DESC
+            LIMIT {lim}
+        """)
+        return [s for s in df["symbol"].to_list() if s] if df.height > 0 else []
+    except Exception:
+        with _ALERT_LOCK:
+            seen: list[str] = []
+            for a in _RECENT_ALERTS:
+                sym = a.get("symbol")
+                if sym and sym not in seen:
+                    seen.append(sym)
+                    if len(seen) >= lim:
+                        break
+            return seen
+
+
+# =========================================================
+# 4. SIGNAL EVALUATION ENGINE
+# =========================================================
 def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
     """Evaluate SHA50 + Breakout Buffer/ATR + Volume/Microstructure alerts and push to N8N."""
+    _hydrate_alerts_once()
+
     syms = _safe_symbols(symbols) if symbols else None
     sym_filter = ""
     if syms:
@@ -88,7 +218,7 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
 
     df_all = _pg_pl(f"""
         SELECT symbol, timestamp, open, high, low, close, volume, bid, ask, turnover24h
-        FROM bronze.mexc_candles
+        FROM pg.bronze.mexc_candles
         WHERE asset_type = 'crypto'
           AND timestamp >= NOW() - INTERVAL '{FETCH_HOURS} hours'
           {sym_filter}
@@ -248,6 +378,9 @@ def evaluate_sha_breakout_alerts(symbols: list[str] | None = None) -> dict:
 
         triggered_alerts.append(alert_obj)
         log.info("[ALERT %s] %s @ %s (vol=%.2fx, spread=%.1fbps, n8n=%s)", side, sym, c_close, vol_ratio, spread_bps, webhook_info)
+
+    if triggered_alerts:
+        _save_alerts_to_pg(triggered_alerts)
 
     return {
         "ok": True,
