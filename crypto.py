@@ -46,7 +46,7 @@ server.mount("/", WSGIMiddleware(app.server))
 # =========================================================
 # 1. UI CONSTANTS & STYLES
 # =========================================================
-MAX_LOG_ENTRIES  = 25
+MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
 STATE_TTL_SEC    = 5.0  # Server-side cache
@@ -321,7 +321,7 @@ app.layout = dbc.Container(
             [
                 dbc.Col(
                     dbc.Checklist(
-                        id="mexc-indicator-selector", options=INDICATOR_OPTIONS, value=["ema50", "sma50"],
+                        id="mexc-indicator-selector", options=INDICATOR_OPTIONS, value=["ema50"],
                         inline=True, switch=True, className="text-light", style={"fontSize": "0.85rem"},
                         input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
                     ), xs=12, lg=8, className="mb-2 mb-lg-0",
@@ -334,7 +334,7 @@ app.layout = dbc.Container(
                 ),
                 dbc.Col(
                     dcc.Dropdown(
-                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [8, 12, 16, 20, 24]],
+                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [8, 12, 16, 20, 40]],
                         value=12, clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ), xs=6, sm=4, lg=2,
