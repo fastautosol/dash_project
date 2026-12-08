@@ -14,11 +14,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 try:
-    from crypto_assets.mexc_func import CANDLE_MINUTES, fetch_candles, fetch_screener_df, fmt_price
+    from crypto_assets.mexc_func import CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, fmt_price
     from crypto_assets.mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
     from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts
 except ImportError:
-    from mexc_func import CANDLE_MINUTES, fetch_candles, fetch_screener_df, fmt_price
+    from mexc_func import CANDLE_MINUTES, MAX_SPREAD_BPS, fetch_candles, fetch_screener_df, fmt_price
     from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
     from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts
 
