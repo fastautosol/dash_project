@@ -39,6 +39,7 @@ services:
     networks:
       - n8n-shared-net
 
+
   crypto-dash-app:
     image: custom-dash-app:latest
     pull_policy: never
