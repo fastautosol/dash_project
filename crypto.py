@@ -22,7 +22,6 @@ except ImportError:
     from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
     from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts
 
-
 app = dash.Dash(__name__, title="MEXC CRYPTO", assets_folder="crypto_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY,"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
     external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
@@ -33,9 +32,13 @@ server = FastAPI(title="FastAutoSol Crypto App")
 def health():
     return {"status": "ok"}
 
-# A későbbi Alert trading signal webhookot IDE (a mount("/", ...) ELÉ) kell majd felvenni:
-# @server.post("/api/alert")
-# def receive_alert(...): ...
+class AlertEvalRequest(BaseModel):
+    symbols: list[str] | None = None
+
+@server.post("/api/alerts/evaluate")
+def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
+    syms = req.symbols if req else None
+    return evaluate_sha_breakout_alerts(symbols=syms)
 
 server.mount("/crypto_assets", StaticFiles(directory="crypto_assets"), name="crypto_assets")
 server.mount("/", WSGIMiddleware(app.server))
