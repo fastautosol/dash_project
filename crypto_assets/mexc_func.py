@@ -93,6 +93,36 @@ def calc_pos_margin(p: dict) -> float:
     return (notional / leverage) if (notional > 0 and leverage > 0) else 0.0
 
 
+def calc_active_tpsl_pct(pos: dict | None) -> tuple[float | None, int | None]:
+    """Visszaszámolja az aktív SL% (0.5 step) és TP% (1 step) értékeket az entry árból."""
+    if not isinstance(pos, dict):
+        return None, None
+
+    entry = float(pos.get("entry") or 0.0)
+    if entry <= 0:
+        return None, None
+
+    side = str(pos.get("side") or "").upper()
+    sl = pos.get("sl")
+    tp = pos.get("tp")
+
+    sl_pct = None
+    if is_valid_num(sl) and float(sl) > 0:
+        sl_f = float(sl)
+        raw_sl = ((entry - sl_f) / entry * 100.0) if side == "LONG" else ((sl_f - entry) / entry * 100.0)
+        if raw_sl > 0:
+            sl_pct = max(0.5, round(raw_sl * 2.0) / 2.0)
+
+    tp_pct = None
+    if is_valid_num(tp) and float(tp) > 0:
+        tp_f = float(tp)
+        raw_tp = ((tp_f - entry) / entry * 100.0) if side == "LONG" else ((entry - tp_f) / entry * 100.0)
+        if raw_tp > 0:
+            tp_pct = max(1, int(round(raw_tp)))
+
+    return sl_pct, tp_pct
+
+
 # =========================================================
 # 3. TECHNICAL INDICATORS & POLARS PIPELINE
 # =========================================================
