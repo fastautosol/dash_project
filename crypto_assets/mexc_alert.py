@@ -39,7 +39,7 @@ log = logging.getLogger("mexc_alert")
 # =========================================================
 # 1. ALERT THRESHOLDS & N8N WEBHOOK CONFIG
 # =========================================================
-N8N_ALERT_WEBHOOK_URL  = os.getenv("N8N_ALERT_WEBHOOK_URL", "")  # pl. http://n8n:5678/webhook/mexc-alert
+N8N_ALERT_WEBHOOK_URL  = os.getenv("N8N_ALERT_WEBHOOK_URL", "https://crypto.fastautosol.com/webhook/mexc-alert")
 
 ALERT_MIN_BUFFER_PCT   = float(os.getenv("ALERT_MIN_BUFFER_PCT", "0.0015"))     # 0.15% min elszakadás
 ALERT_ATR_MULT         = float(os.getenv("ALERT_ATR_MULT", "0.35"))             # 0.35 * ATR(14)
