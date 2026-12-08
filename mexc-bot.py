@@ -339,7 +339,7 @@ async def db_writer_loop(pipeline) -> None:
                         for old_ts in sorted(f_map.keys())[:-4]:
                             del f_map[old_ts]
 
-                log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
+                #log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
                 asyncio.create_task(asyncio.to_thread(_push_alert_evaluation))
        
         except Exception as e:
@@ -366,7 +366,7 @@ async def db_writer_loop(pipeline) -> None:
                     async with state.pipeline_lock:
                         await asyncio.to_thread(pipeline.run, snapshots, table_name="mexc_snapshots", write_disposition="merge", primary_key=["symbol", "timestamp"])
                     state.last_snapshot_ts = snap_ts
-                    #log.info(f"[DB] Upserted {len(snapshots)} snapshot rows")
+                    log.info(f"[DB] Upserted {len(snapshots)} snapshot rows")
             except Exception as e:
                 log.error(f"[DB] Snapshot upsert failed: {type(e).__name__}: {e}")
 
