@@ -167,23 +167,18 @@ def build_chart_card(row: dict) -> dbc.Col:
 
     lev = row.get("max_leverage")
     badge_txt = f"{int(lev)}x" if is_valid_num(lev) and lev > 0 else "PERP"
+    default_lev = _pick_default_leverage(lev)
 
     if isinstance(active_pos, dict):
-        active_lev = active_pos.get("leverage")
-        default_lev = int(active_lev) if is_valid_num(active_lev) and int(active_lev) > 0 else _pick_default_leverage(lev)
         sl_val, tp_val = calc_active_tpsl_pct(active_pos)
     else:
-        default_lev = _pick_default_leverage(lev)
         sl_val, tp_val = 3.0, 3.0
-
-    lev_vals = sorted(set(LEVERAGE_VALUES) | {default_lev})
-    lev_options = [{"label": f"{v}x", "value": v} for v in lev_vals]
 
     trade_footer = html.Div(
         [
             dbc.Select(
                 id={"type": "mexc-lev-select", "symbol": sym},
-                options=lev_options,
+                options=LEVERAGE_OPTIONS,
                 value=default_lev,
                 size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
