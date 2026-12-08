@@ -793,13 +793,18 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     else:
         levels_out = no_update
 
+    # ----- 1. Pozíciónkénti és összesített margin számítása -----
+    pos_margins = [calc_pos_margin(p) for p in positions]
+    api_used_margin = float(summary.get("used_usdt") or 0.0)
+    total_used_margin = api_used_margin if api_used_margin > 0 else sum(pos_margins)
+
     upnl_val = float(summary.get("total_upnl") or 0.0)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
 
     kpi_items = [
         ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
         ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Used Margin", fmt_usdt(summary.get("used_usdt", 0.0)), "text-warning"),
+        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),  # <-- total_used_margin
         ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
         ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
@@ -809,12 +814,16 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
             dbc.Col(
                 html.Div(
                     [
-                    html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
-                    html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
-                    ], style=PANEL_STYLE,
-                ), xs=6, sm=4, lg=True)
+                        html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
+                        html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                    ],
+                    style=PANEL_STYLE,
+                ),
+                xs=6, sm=4, lg=True,
+            )
             for title, val_str, val_cls in kpi_items
-        ], className="g-2",
+        ],
+        className="g-2",
     )
 
     if not state.get("ok"):
@@ -826,7 +835,8 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         return kpi_cards, pos_view, levels_out
 
     pos_rows = []
-    for p in positions:
+    # <-- 2. A pozíciók mellett végigmegyünk a kiszámolt pos_margins listán is
+    for p, p_margin in zip(positions, pos_margins):
         is_long = p["side"] == "LONG"
         side_badge = dbc.Badge("LONG", color="success") if is_long else dbc.Badge("SHORT", color="danger")
         p_upnl = float(p.get("upnl") or 0.0)
@@ -839,8 +849,6 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         sl_val = p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl")
 
         coins = float(p.get("coins") or p.get("contracts") or 0.0)
-        contracts = float(p.get("contracts") or 0.0)
-        c_size = float(p.get("contract_size") or 1.0)
         size_txt = f"{coins:g}"
 
         pos_rows.append(
@@ -855,18 +863,25 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(fmt_price(tp_val), className="text-success"),
                     html.Td(fmt_price(sl_val), className="text-danger"),
                     html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                    html.Td(fmt_usdt(p_margin), className="text-warning"),  # <-- Új Margin cella
                     html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
                     html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
-                    
                     html.Td(
                         html.Div(
                             [
-                            dbc.Button("Close Half", id={"type": "mexc-close-half-btn", "symbol": p["symbol"]}, color="warning", outline=True, size="sm",
-                                    n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"}),
-                            dbc.Button("Close", id={"type": "mexc-close-pos-btn", "symbol": p["symbol"]}, color="danger", outline=True, size="sm",
-                                    n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"}),
-                            ], className="d-flex justify-content-end gap-1",
-                        ), className="text-end"),
+                                dbc.Button(
+                                    "Close Half", id={"type": "mexc-close-half-btn", "symbol": p["symbol"]}, color="warning", outline=True, size="sm",
+                                    n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"},
+                                ),
+                                dbc.Button(
+                                    "Close", id={"type": "mexc-close-pos-btn", "symbol": p["symbol"]}, color="danger", outline=True, size="sm",
+                                    n_clicks=0, className="fw-bold", style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"},
+                                ),
+                            ],
+                            className="d-flex justify-content-end gap-1",
+                        ),
+                        className="text-end",
+                    ),
                 ],
                 className="align-middle",
             )
@@ -885,6 +900,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Take Profit"),
                     html.Th("Stop Loss"),
                     html.Th("Notional"),
+                    html.Th("Margin"),  # <-- 3. Új Margin oszlopfejléc
                     html.Th("uPnL"),
                     html.Th("uPnL %"),
                     html.Th("Action", className="text-end"),
@@ -892,7 +908,8 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                 className="text-secondary",
             ),
             html.Tbody(pos_rows),
-        ], color="dark", hover=True, responsive=True, size="sm", className="mb-0", style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        ],
+        color="dark", hover=True, responsive=True, size="sm", className="mb-0", style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
     return kpi_cards, pos_table, levels_out
