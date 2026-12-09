@@ -52,7 +52,7 @@ sidebar = html.Div([
 
     dbc.Nav([
         dbc.NavLink([
-            html.Div([html.I(className="fa-solid fa-chart-line me-2"), html.Span("MEXC Crypto"), html.I(className="fa-solid fa-arrow-up-right-from-square ms-auto me-2 small text-info"),
+            html.Div([html.I(className="fa-solid fa-chart-line me-2"), html.Span("MEXC Crypto"),
             ], className="d-flex align-items-center w-100")
         ], href="https://crypto.fastautosol.com", external_link=True, target="_blank", className="mb-2 py-2 ps-2 rounded-3 text-light"),
         *[
