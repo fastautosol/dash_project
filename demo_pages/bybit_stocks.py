@@ -23,7 +23,7 @@ try:
         is_valid_num,
     )
     from demo_pages.bybit_trading import (
-        send_market_order,
+        send_ioc_limit_order,
         close_linear_position,
         fetch_live_trading_state,
         update_linear_tpsl,
@@ -42,7 +42,7 @@ except ImportError:
         is_valid_num,
     )
     from bybit_trading import (
-        send_market_order,
+        send_ioc_limit_order,
         close_linear_position,
         fetch_live_trading_state,
         update_linear_tpsl,
@@ -641,7 +641,7 @@ def handle_xstocks_trade_button_click(
     sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
     tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
-    res = send_market_order(
+    res = send_ioc_limit_order(
         symbol=symbol,
         side=side,
         qty=qty,
