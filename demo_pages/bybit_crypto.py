@@ -125,15 +125,12 @@ def _pick_default_leverage(max_lev) -> int:
 
 
 def _stats_children(row: dict) -> list:
-    r15_txt, r15_cls = _fmt_pct(row.get("r15"))
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     spread_txt = fmt_spread(row.get("spread_bps"))
-
     return [
-        html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
         html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
-        html.Span([html.Span("OI: ", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
-        html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
+        html.Span([html.Span("OI:", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
+        html.Span([html.Span("Sp:", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
         html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
     ]
 
