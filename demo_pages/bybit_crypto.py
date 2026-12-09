@@ -239,30 +239,16 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                         ),
                         html.Div(
                             [
-                                html.Span(
-                                    fmt_price(row.get("close")),
-                                    id={"type": "card-price", "symbol": sym},
-                                    className="text-light me-2",
-                                    style={"fontFamily": "monospace", "fontSize": "0.85rem"},
-                                ),
-                            ],
-                            className="d-flex align-items-center",
+                                html.Span(fmt_price(row.get("close")), id={"type": "card-price", "symbol": sym}, className="text-light me-2",
+                                    style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
+                            ], className="d-flex align-items-center",
                         ),
                     ],
                     className="d-flex justify-content-between align-items-center mb-1",
                 ),
-                html.Div(
-                    _stats_children(row),
-                    id={"type": "card-stats", "symbol": sym},
-                    className="d-flex justify-content-between mb-1",
-                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
-                ),
-                html.Div(
-                    _meta_children(row),
-                    id={"type": "card-meta", "symbol": sym},
-                    className="d-flex justify-content-between mb-2",
-                    style={"fontSize": "0.70rem", "fontFamily": "monospace"},
-                ),
+                html.Div(_stats_children(row), id={"type": "card-stats", "symbol": sym}, className="d-flex justify-content-between mb-1",
+                    style={"fontSize": "0.68rem", "fontFamily": "monospace"}),
+            
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "170px"}),
                 trade_footer,
             ],
