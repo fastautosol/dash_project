@@ -1,4 +1,4 @@
-# 2026.12.09 14.00 — Bybit Core Data Engine, Formatting & Polars Indicators
+# 2026.12.09 18.00 — Bybit Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
@@ -229,7 +229,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
         ])
         .to_dicts()
     )
-    oi_series = processed.select(["time", "oi", "oi_value", "funding"]).to_dicts() if has_oi else []
+    oi_series = processed.select(["time", "oi", "oi_value"]).to_dicts() if has_oi else []
 
     return {"candles": candles, "indicators": indicators, "sha50": sha50, "oi": oi_series}
 
@@ -242,7 +242,7 @@ def fetch_candles(symbols) -> dict[str, dict]:
 
     in_list = ", ".join(_sql_lit(s) for s in syms)
     candles_pl = _pg_pl(f"""
-        SELECT symbol, timestamp, open, high, low, close, volume, oi, oi_value, funding
+        SELECT symbol, timestamp, open, high, low, close, volume, oi, oi_value
         FROM bronze.bybit_candles
         WHERE symbol IN ({in_list})
           AND timestamp >= LEAST((date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), NOW() - INTERVAL '{FETCH_HOURS} hours')
@@ -261,13 +261,9 @@ def fetch_candles(symbols) -> dict[str, dict]:
     return out
 
 
-def fetch_screener_df(
-    asset_type: str | None = "crypto",
-    max_spread_bps: float | None = MAX_SPREAD_BPS,
-    symbols: list[str] | tuple[str, ...] | None = None,
-    include_symbols: list[str] | tuple[str, ...] | None = None,
-) -> pl.DataFrame:
-    """Compute screener returns, volume ratio, orderbook, funding, and OI metrics from bronze.bybit_candles."""
+def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS,
+    symbols: list[str] | tuple[str, ...] | None = None, include_symbols: list[str] | tuple[str, ...] | None = None) -> pl.DataFrame:
+    """Compute screener returns, volume ratio, orderbook, and OI metrics from bronze.bybit_candles."""
     explicit_syms = _safe_symbols(symbols) if symbols is not None else None
     if explicit_syms is not None:
         if not explicit_syms:
@@ -290,7 +286,7 @@ def fetch_screener_df(
 
     return _pg_pl(f"""
         WITH base AS (
-            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, bid1_size, ask1_size, turnover24h, price_24h_pcnt, funding, max_leverage,
+            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, bid1_size, ask1_size, turnover24h, price_24h_pcnt, max_leverage,
                 COALESCE(oi_value, oi * COALESCE(mark_price, close)) AS oi_usdt
             FROM bronze.bybit_candles
             WHERE timestamp >= NOW() - INTERVAL '90 minutes'
@@ -315,7 +311,7 @@ def fetch_screener_df(
                 (price_24h_pcnt * 100.0) AS r24h, vol_ratio,
                 CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
                 CASE WHEN (bid1_size + ask1_size) > 0 THEN (bid1_size - ask1_size) / (bid1_size + ask1_size) ELSE NULL END AS obi_l1,
-                funding, turnover24h, oi_usdt,
+                turnover24h, oi_usdt,
                 CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
                 CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
             FROM recent
@@ -326,4 +322,3 @@ def fetch_screener_df(
         FROM latest
         {where_clause}
     """)
-
