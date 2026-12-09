@@ -1,5 +1,4 @@
-# 2026.12.09 12.00  — Bybit Crypto Screener & Lightweight Charts Dash Page
-import math
+# 2026.12.09 14.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 import threading
 from datetime import datetime
@@ -13,9 +12,20 @@ import dash_bootstrap_components as dbc
 try:
     from demo_pages.bybit_func import (
         CANDLE_MINUTES,
+        MAX_SPREAD_BPS,
+        calc_active_tpsl_pct,
+        calc_pos_margin,
         fetch_candles,
         fetch_screener_df,
+        fmt_price,
+        fmt_spread,
+        fmt_usdt,
+        fmt_vol,
+        is_valid_num,
+    )
+    from demo_pages.bybit_trading import (
         send_market_order,
+        send_ioc_limit_order,
         close_linear_position,
         fetch_live_trading_state,
         update_linear_tpsl,
@@ -23,17 +33,30 @@ try:
 except ImportError:
     from bybit_func import (
         CANDLE_MINUTES,
+        MAX_SPREAD_BPS,
+        calc_active_tpsl_pct,
+        calc_pos_margin,
         fetch_candles,
         fetch_screener_df,
+        fmt_price,
+        fmt_spread,
+        fmt_usdt,
+        fmt_vol,
+        is_valid_num,
+    )
+    from bybit_trading import (
         send_market_order,
+        send_ioc_limit_order,
         close_linear_position,
         fetch_live_trading_state,
+        update_linear_tpsl,
     )
+
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
 # =========================================================
-MAX_LOG_ENTRIES  = 25
+MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
 STATE_TTL_SEC    = 5.0      # Server-side cache for Bybit account/positions
@@ -68,18 +91,16 @@ TRADE_INPUT_STYLE = {
 LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
-TPSL_PCT_VALUES = [round(0.5 + i * 0.1, 1) for i in range(26)]  # 0.5% .. 3.0%
-TPSL_PCT_OPTIONS = [{"label": f"{v:.1f}%", "value": v} for v in TPSL_PCT_VALUES]
-
 SORT_OPTIONS = [
+    {"label": "Active Trades", "value": "active_trades"},
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
     {"label": "15m Long (%)", "value": "r15:desc"},
-    {"label": "15m Short (%)", "value": "r15:asc"},
     {"label": "30m Long (%)", "value": "r30:desc"},
-    {"label": "30m Short (%)", "value": "r30:asc"},
     {"label": "1h Long (%)", "value": "r1h:desc"},
-    {"label": "1h Short (%)", "value": "r1h:asc"},
     {"label": "24h Long (%)", "value": "r24h:desc"},
+    {"label": "15m Short (%)", "value": "r15:asc"},
+    {"label": "30m Short (%)", "value": "r30:asc"},
+    {"label": "1h Short (%)", "value": "r1h:asc"},
     {"label": "24h Short (%)", "value": "r24h:asc"},
     {"label": "OI (USDT)", "value": "oi_usdt:desc"},
     {"label": "OI 15m (%)", "value": "oi_chg_15m:desc"},
@@ -91,6 +112,7 @@ _SORT_COLUMNS = {opt["value"].split(":")[0] for opt in SORT_OPTIONS}
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
+    {"label": " SHA50", "value": "sha50"},
     {"label": " SMA50", "value": "sma50"},
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
@@ -117,47 +139,16 @@ def get_trading_state(force: bool = False) -> dict:
 # =========================================================
 # 3. FORMATTING & CARD BUILDERS
 # =========================================================
-def _is_valid_num(val) -> bool:
-    return val is not None and not (isinstance(val, float) and math.isnan(val))
-
-
 def _fmt_pct(val) -> tuple[str, str]:
-    if not _is_valid_num(val):
+    if not is_valid_num(val):
         return "—", "text-secondary"
     sign = "+" if val > 0 else ""
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
     return f"{sign}{val:.1f}%", color
 
 
-def _fmt_price(val) -> str:
-    if not _is_valid_num(val):
-        return "—"
-    if val >= 1000:
-        return f"{val:,.2f}"
-    if val >= 1:
-        return f"{val:.4f}"
-    return f"{val:.6f}"
-
-
-def _fmt_vol(val) -> str:
-    if not _is_valid_num(val) or val <= 0:
-        return "—"
-    if val >= 1_000_000_000:
-        return f"${val / 1_000_000_000:.2f}B"
-    if val >= 1_000_000:
-        return f"${val / 1_000_000:.1f}M"
-    return f"${val / 1_000:.0f}K"
-
-
-def _fmt_usdt(val: float, signed: bool = False) -> str:
-    if signed:
-        sign = "+" if val > 0 else ""
-        return f"{sign}{val:,.2f} USDT"
-    return f"{val:,.2f} USDT"
-
-
 def _fmt_funding(val) -> tuple[str, str]:
-    if not _is_valid_num(val):
+    if not is_valid_num(val):
         return "—", "text-secondary"
     pct = val * 100.0
     sign = "+" if pct > 0 else ""
@@ -165,33 +156,20 @@ def _fmt_funding(val) -> tuple[str, str]:
     return f"{sign}{pct:.4f}%", cls
 
 
-def _fmt_spread(val) -> str:
-    if not _is_valid_num(val):
-        return "—"
-    return f"{val:.1f} bps"
-
-
-def _fmt_obi(val) -> tuple[str, str]:
-    if not _is_valid_num(val):
-        return "—", "text-secondary"
-    cls = "text-success" if val > 0.15 else ("text-danger" if val < -0.15 else "text-info")
-    return f"{val:+.2f}", cls
-
-
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
-    if not _is_valid_num(oi_usdt) or oi_usdt <= 0:
+    if not is_valid_num(oi_usdt) or oi_usdt <= 0:
         return [html.Span("—", className="text-secondary")]
-    parts = [html.Span(_fmt_vol(oi_usdt), className="text-light")]
-    if _is_valid_num(oi_chg_15m):
+    parts = [html.Span(fmt_vol(oi_usdt), className="text-light")]
+    if is_valid_num(oi_chg_15m):
         chg_txt, chg_cls = _fmt_pct(oi_chg_15m)
         parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
     return parts
 
 
 def _pick_default_leverage(max_lev) -> int:
-    if not _is_valid_num(max_lev) or max_lev <= 0:
+    if not is_valid_num(max_lev) or max_lev <= 0:
         return 20
-    cap = min(25, int(max_lev))
+    cap = min(50, int(max_lev))
     valid = [v for v in LEVERAGE_VALUES if v <= cap]
     return valid[-1] if valid else LEVERAGE_VALUES[0]
 
@@ -206,13 +184,13 @@ def _stats_children(row: dict) -> list:
         html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
         html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
         html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
-        html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
+        html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
     ]
 
 
 def _meta_children(row: dict) -> list:
     fund_txt, fund_cls = _fmt_funding(row.get("funding"))
-    spread_txt = _fmt_spread(row.get("spread_bps"))
+    spread_txt = fmt_spread(row.get("spread_bps"))
     return [
         html.Span([html.Span("Fund: ", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
         html.Span([html.Span("OI: ", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
@@ -220,14 +198,19 @@ def _meta_children(row: dict) -> list:
     ]
 
 
-def build_chart_card(row: dict) -> dbc.Col:
+def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     sym = row["symbol"]
     safe_id = sym.replace("/", "-")
 
     is_spot = row.get("market_type") == "spot"
     lev = row.get("max_leverage")
-    badge_txt = "SPOT" if is_spot else (f"{int(lev)}x" if _is_valid_num(lev) and lev > 0 else "PERP")
+    badge_txt = "SPOT" if is_spot else (f"{int(lev)}x" if is_valid_num(lev) and lev > 0 else "PERP")
     default_lev = _pick_default_leverage(lev)
+
+    if isinstance(active_pos, dict):
+        sl_val, tp_val = calc_active_tpsl_pct(active_pos)
+    else:
+        sl_val, tp_val = 1.0, 1.0
 
     if is_spot:
         trade_footer = html.Div(
@@ -243,41 +226,41 @@ def build_chart_card(row: dict) -> dbc.Col:
                     options=LEVERAGE_OPTIONS,
                     value=default_lev,
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "60px", "flexShrink": "0"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
                 ),
                 dbc.Input(
                     id={"type": "qty-input", "symbol": sym},
                     type="number",
                     value=0.1,
                     min=0.1,
-                    step=0.1,
+                    step="0.1",
                     placeholder="Size",
                     size="sm",
                     style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
                 ),
-               dbc.Input(
+                dbc.Input(
                     id={"type": "sl-pct-input", "symbol": sym},
                     type="number",
-                    value=1.0,
+                    value=sl_val,
                     min=0.0,
                     max=7.0,
                     step=0.5,
                     debounce=True,
                     placeholder="SL%",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Input(
                     id={"type": "tp-pct-input", "symbol": sym},
                     type="number",
-                    value=1.0,
-                    min=1.0,
+                    value=tp_val,
+                    min=0.0,
                     max=15.0,
                     step=1,
                     debounce=True,
                     placeholder="TP%",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "52px", "flexShrink": "0", "borderColor": "#1f4e38"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
                 ),
                 dbc.Button(
                     "LONG",
@@ -317,7 +300,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                         html.Div(
                             [
                                 html.Span(
-                                    _fmt_price(row.get("close")),
+                                    fmt_price(row.get("close")),
                                     id={"type": "card-price", "symbol": sym},
                                     className="text-light me-2",
                                     style={"fontFamily": "monospace", "fontSize": "0.85rem"},
@@ -347,9 +330,9 @@ def build_chart_card(row: dict) -> dbc.Col:
         ),
         xs=12,
         sm=6,
-        md=4,
-        lg=4,
-        xl=4,
+        md=6,
+        lg=3,
+        xl=3,
     )
 
 
@@ -404,6 +387,7 @@ layout = dbc.Container(
         dcc.Store(id="grid-symbols-store", data=[]),
         dcc.Store(id="active-levels-store", data={}),
         dcc.Store(id="trade-log-store", data=[]),
+        dcc.Store(id="open-symbols-store", data=[]),
 
         # Floating Toast container (top-right)
         html.Div(
@@ -460,7 +444,7 @@ layout = dbc.Container(
                 dbc.Col(
                     dcc.Dropdown(
                         id="card-limit-dropdown",
-                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
+                        options=[{"label": f"{n} charts", "value": n} for n in [8, 12, 16, 20, 40]],
                         value=12,
                         clearable=False,
                         searchable=False,
@@ -534,23 +518,74 @@ layout = dbc.Container(
         ),
     ],
     fluid=True,
-    style={"backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent", "minHeight": "100vh", "paddingBottom": "32px"},
+    style={
+        "backgroundColor": "transparent",
+        "--bs-table-bg": "transparent",
+        "--bs-table-accent-bg": "transparent",
+        "minHeight": "100vh",
+        "paddingBottom": "32px",
+    },
 )
 
 
 # =========================================================
 # 5. CALLBACKS
 # =========================================================
+def _extract_open_symbols(active_levels: dict | None) -> list[str]:
+    if not isinstance(active_levels, dict):
+        return []
+    return sorted(sym for sym, val in active_levels.items() if not str(sym).startswith("_") and isinstance(val, dict))
+
+
+@callback(
+    Output("open-symbols-store", "data"),
+    Input("active-levels-store", "data"),
+    State("open-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def sync_bybit_open_symbols(active_levels, current_open_syms):
+    new_syms = _extract_open_symbols(active_levels)
+    if new_syms == (current_open_syms or []):
+        return no_update
+    return new_syms
+
+
 @callback(
     Output("charts-grid-container", "children"),
     Output("grid-symbols-store", "data"),
     Input("page-load-trigger", "children"),
     Input("sort-by-dropdown", "value"),
     Input("card-limit-dropdown", "value"),
+    Input("open-symbols-store", "data"),
+    State("trade-log-store", "data"),
+    State("active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def build_bybit_chart_grid(_, sort_val, card_limit):
+def build_bybit_chart_grid(_, sort_val, card_limit, open_symbols, trade_log, active_levels):
+    open_syms = list(open_symbols or [])
+    is_active_view = sort_val == "active_trades"
+
+    # Pozíciólista változásakor ne zavarjuk meg a normál screener nézetet aktív trade közben
+    if ctx.triggered_id == "open-symbols-store":
+        if not is_active_view and bool(trade_log):
+            return no_update, no_update
+
+    if is_active_view:
+        if not open_syms:
+            return [dbc.Alert("No active trades open.", color="secondary")], []
+
+        active_df = fetch_screener_df(symbols=open_syms)
+        if active_df.height == 0:
+            return [dbc.Alert("No candle data available for active positions.", color="warning")], []
+
+        levels_map = active_levels or {}
+        rows_by_sym = {r["symbol"]: r for r in active_df.to_dicts()}
+        rows = [rows_by_sym[s] for s in open_syms if s in rows_by_sym]
+        return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
+
     crypto_df = fetch_screener_df()
+    if open_syms and crypto_df.height > 0:
+        crypto_df = crypto_df.filter(~pl.col("symbol").is_in(open_syms))
 
     if crypto_df.height == 0:
         empty_msg = dbc.Alert("Waiting for Bybit crypto market data (bronze.bybit_candles is empty)...", color="warning")
@@ -580,14 +615,16 @@ def build_bybit_chart_grid(_, sort_val, card_limit):
     Output("market-summary-badges", "children"),
     Input("lwc-timer", "n_intervals"),
     Input("grid-symbols-store", "data"),
+    State("open-symbols-store", "data"),
     prevent_initial_call=False,
 )
-def refresh_bybit_card_stats(_, __):
+def refresh_bybit_card_stats(_, __, open_symbols):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
     meta_ids  = [o["id"]["symbol"] for o in ctx.outputs_list[2]]
 
-    df = fetch_screener_df()
+    open_syms = list(open_symbols or [])
+    df = fetch_screener_df(include_symbols=open_syms)
     if df.height == 0:
         return (
             [no_update] * len(price_ids),
@@ -596,16 +633,18 @@ def refresh_bybit_card_stats(_, __):
             [],
         )
 
-    green_cnt = df.filter(pl.col("r1h") > 0).height
-    red_cnt = df.filter(pl.col("r1h") < 0).height
+    market_df = df.filter(pl.col("spread_bps").is_not_null() & (pl.col("spread_bps") < MAX_SPREAD_BPS))
+    green_cnt = market_df.filter(pl.col("r1h") > 0).height
+    red_cnt = market_df.filter(pl.col("r1h") < 0).height
     badges = [
-        dbc.Badge(f"Crypto: {df.height}", color="secondary", className="px-2 py-1"),
+        dbc.Badge(f"Crypto: {market_df.height}", color="secondary", className="px-2 py-1"),
+        dbc.Badge(f"Active: {len(open_syms)}", color="info", className="px-2 py-1"),
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
         dbc.Badge(f"Timeframe: {CANDLE_MINUTES}m", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
     rows = {r["symbol"]: r for r in df.to_dicts()}
-    prices = [_fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
+    prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
     stats  = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
     metas  = [_meta_children(rows[s]) if s in rows else no_update for s in meta_ids]
     return prices, stats, metas, badges
@@ -621,6 +660,7 @@ def load_bybit_chart_data(_, symbols):
     if not symbols:
         return {}
     return {"charts": fetch_candles(symbols)}
+
 
 def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
     if raw_val in (None, ""):
@@ -714,7 +754,7 @@ def handle_trade_button_click(
     if res.get("ok"):
         levels = dict(active_levels or {})
         levels[symbol] = {
-            "side": res["side"],
+            "side": side_lbl,
             "entry": res["entry_price"],
             "tp": res["tp_price"],
             "sl": res["sl_price"],
@@ -730,11 +770,12 @@ def handle_trade_button_click(
     Output("trade-log-store", "data", allow_duplicate=True),
     Output("active-levels-store", "data", allow_duplicate=True),
     Input({"type": "close-pos-btn", "symbol": ALL}, "n_clicks"),
+    Input({"type": "close-half-btn", "symbol": ALL}, "n_clicks"),
     State("trade-log-store", "data"),
     State("active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_close_position_click(_, trade_log, active_levels):
+def handle_close_position_click(_, __, trade_log, active_levels):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -742,21 +783,23 @@ def handle_close_position_click(_, trade_log, active_levels):
     if not clicks or clicks <= 0:
         return no_update, no_update, no_update
 
-    if ctx.triggered_id.get("type") != "close-pos-btn":
+    btn_type = ctx.triggered_id.get("type")
+    if btn_type not in {"close-pos-btn", "close-half-btn"}:
         return no_update, no_update, no_update
 
     symbol = ctx.triggered_id.get("symbol")
     if not symbol:
         return no_update, no_update, no_update
 
-    res = close_linear_position(symbol=symbol)
+    is_half = btn_type == "close-half-btn"
+    res = close_linear_position(symbol=symbol, fraction=0.5 if is_half else 1.0)
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
     log_entry = {
         "uid": int(time.time() * 1000),
         "time": now_str,
         "symbol": symbol,
-        "side": "CLOSE",
+        "side": res.get("side", "CLOSE 50%" if is_half else "CLOSE"),
         "status": res.get("status", "error"),
         "message": res.get("message", f"{symbol}: Unknown close error."),
     }
@@ -765,7 +808,8 @@ def handle_close_position_click(_, trade_log, active_levels):
     toast = _build_trade_toast(log_entry)
 
     levels = dict(active_levels or {})
-    levels.pop(symbol, None)
+    if res.get("ok") and res.get("closed_full", not is_half):
+        levels.pop(symbol, None)
     levels["_last_close_ts"] = log_entry["uid"]
 
     return toast, updated_log, levels
@@ -797,12 +841,23 @@ def handle_tpsl_input_change(_, __, trade_log, active_levels):
         return no_update, no_update, no_update
 
     raw_val = ctx.triggered[0].get("value")
+    if raw_val in (None, ""):
+        return no_update, no_update, no_update
+
+    cur_sl_pct, cur_tp_pct = calc_active_tpsl_pct(pos_lvl)
+    if input_type == "sl-pct-input" and cur_sl_pct is not None and abs(float(raw_val) - cur_sl_pct) < 1e-6:
+        return no_update, no_update, no_update
+    if input_type == "tp-pct-input" and cur_tp_pct is not None and abs(float(raw_val) - cur_tp_pct) < 1e-6:
+        return no_update, no_update, no_update
+
     pct = _parse_pct_input(raw_val, default_pct=0.01)
 
     res = update_linear_tpsl(
         symbol=symbol,
         sl_pct=pct if input_type == "sl-pct-input" else None,
         tp_pct=pct if input_type == "tp-pct-input" else None,
+        fallback_sl=pos_lvl.get("sl"),
+        fallback_tp=pos_lvl.get("tp"),
     )
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
@@ -874,7 +929,7 @@ def render_execution_log_table(trade_log):
             side_cls = "text-success fw-bold"
         elif side_txt == "SHORT":
             side_cls = "text-danger fw-bold"
-        elif side_txt == "CLOSE":
+        elif side_txt in {"CLOSE", "CLOSE 50%", "TP/SL"}:
             side_cls = "text-warning fw-bold"
         else:
             side_cls = "text-secondary"
@@ -927,37 +982,45 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
     positions = state.get("positions", [])
+    levels_map = active_levels or {}
 
-    # Sync live Bybit TP / SL / Entry levels to charts on initial load and 10s timer
+    # Sync live Bybit TP / SL / Entry levels to charts on initial load and timer refresh
     if state.get("ok") and triggered != "active-levels-store":
-        live_levels = {
-            p["symbol"]: {
+        live_levels = {}
+        for p in positions:
+            sym = p.get("symbol")
+            if not sym:
+                continue
+            saved = levels_map.get(sym) if isinstance(levels_map.get(sym), dict) else {}
+            live_levels[sym] = {
                 "side": p.get("side"),
                 "entry": p.get("entry_price"),
-                "tp": p.get("tp_price"),
-                "sl": p.get("sl_price"),
+                "tp": p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp"),
+                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl"),
             }
-            for p in positions
-            if p.get("symbol")
-        }
+
         clean_current = {
             k: {fld: v.get(fld) for fld in ("side", "entry", "tp", "sl")}
-            for k, v in (active_levels or {}).items()
+            for k, v in levels_map.items()
             if not k.startswith("_") and isinstance(v, dict)
         }
         levels_out = live_levels if live_levels != clean_current else no_update
     else:
         levels_out = no_update
 
+    pos_margins = [calc_pos_margin(p) for p in positions]
+    api_used_margin = float(summary.get("used_usdt") or 0.0)
+    total_used_margin = api_used_margin if api_used_margin > 0 else sum(pos_margins)
+
     upnl_val = float(summary.get("total_upnl") or 0.0)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
 
     kpi_items = [
-        ("Available USDT", _fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
-        ("Total Equity", _fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Used Margin", _fmt_usdt(summary.get("used_usdt", 0.0)), "text-warning"),
-        ("Open Notional", _fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
-        ("Unrealized PnL", _fmt_usdt(upnl_val, signed=True), upnl_cls),
+        ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
+        ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
+        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),
+        ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
+        ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
 
     kpi_cards = dbc.Row(
@@ -996,36 +1059,61 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         return kpi_cards, pos_view, levels_out
 
     pos_rows = []
-    for p in positions:
+    for p, p_margin in zip(positions, pos_margins):
         is_long = p["side"] == "LONG"
         side_badge = dbc.Badge("LONG", color="success") if is_long else dbc.Badge("SHORT", color="danger")
         p_upnl = float(p.get("upnl") or 0.0)
         p_upnl_cls = "text-success fw-bold" if p_upnl > 0 else ("text-danger fw-bold" if p_upnl < 0 else "text-secondary")
+        p_upnl_pct_txt, p_upnl_pct_cls = _fmt_pct(p.get("upnl_pct"))
         lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
+
+        saved = levels_map.get(p["symbol"]) if isinstance(levels_map.get(p["symbol"]), dict) else {}
+        tp_val = p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp")
+        sl_val = p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl")
+
+        coins = float(p.get("coins") or p.get("contracts") or 0.0)
+        size_txt = f"{coins:g}"
 
         pos_rows.append(
             html.Tr(
                 [
                     html.Td(p["symbol"], className="text-light fw-bold"),
                     html.Td(side_badge),
-                    html.Td(f"{p['contracts']:g}", className="text-light"),
+                    html.Td(size_txt, className="text-light"),
                     html.Td(lev_txt, className="text-info"),
-                    html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
-                    html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
-                    html.Td(_fmt_price(p.get("tp_price")), className="text-success"),
-                    html.Td(_fmt_price(p.get("sl_price")), className="text-danger"),
-                    html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
-                    html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(fmt_price(p.get("entry_price")), className="text-light"),
+                    html.Td(fmt_price(p.get("mark_price")), className="text-secondary"),
+                    html.Td(fmt_price(tp_val), className="text-success"),
+                    html.Td(fmt_price(sl_val), className="text-danger"),
+                    html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                    html.Td(fmt_usdt(p_margin), className="text-warning"),
+                    html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                     html.Td(
-                        dbc.Button(
-                            "Close",
-                            id={"type": "close-pos-btn", "symbol": p["symbol"]},
-                            color="danger",
-                            outline=True,
-                            size="sm",
-                            n_clicks=0,
-                            className="fw-bold",
-                            style={"fontSize": "0.72rem", "padding": "1px 8px"},
+                        html.Div(
+                            [
+                                dbc.Button(
+                                    "Close Half",
+                                    id={"type": "close-half-btn", "symbol": p["symbol"]},
+                                    color="warning",
+                                    outline=True,
+                                    size="sm",
+                                    n_clicks=0,
+                                    className="fw-bold",
+                                    style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"},
+                                ),
+                                dbc.Button(
+                                    "Close",
+                                    id={"type": "close-pos-btn", "symbol": p["symbol"]},
+                                    color="danger",
+                                    outline=True,
+                                    size="sm",
+                                    n_clicks=0,
+                                    className="fw-bold",
+                                    style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"},
+                                ),
+                            ],
+                            className="d-flex justify-content-end gap-1",
                         ),
                         className="text-end",
                     ),
@@ -1047,7 +1135,9 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Take Profit"),
                     html.Th("Stop Loss"),
                     html.Th("Notional"),
+                    html.Th("Margin"),
                     html.Th("uPnL"),
+                    html.Th("uPnL %"),
                     html.Th("Action", className="text-end"),
                 ]),
                 className="text-secondary",
@@ -1063,7 +1153,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     )
 
     return kpi_cards, pos_table, levels_out
-    
+
 
 # =========================================================
 # 6. CLIENTSIDE RENDERING (lwc_charts.js)
@@ -1080,3 +1170,4 @@ clientside_callback(
     Input("indicator-selector", "value"),
     Input("active-levels-store", "data"),
 )
+
