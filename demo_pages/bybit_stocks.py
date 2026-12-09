@@ -1,6 +1,5 @@
 # 2026.12.09 19.00 — Bybit xStocks (TradFi)
 import time
-import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -25,7 +24,6 @@ MAX_STOCKS         = 30
 MAX_LOG_ENTRIES    = 15
 TZ_BUDAPEST        = ZoneInfo("Europe/Budapest")
 
-STATE_TTL_SEC      = 5.0      # Server-side cache for Bybit account/positions
 POS_REFRESH_MS     = 15_000
 CHART_REFRESH_MS   = 30_000
 
