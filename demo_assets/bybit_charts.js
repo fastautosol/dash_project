@@ -1,6 +1,24 @@
 (() => {
     const chartRegistry = new Map();
 
+    const RAW_CANDLE_COLORS = {
+        upColor: "#198754",
+        downColor: "#dc3545",
+        borderUpColor: "#198754",
+        borderDownColor: "#dc3545",
+        wickUpColor: "#198754",
+        wickDownColor: "#dc3545",
+    };
+
+    const DIMMED_CANDLE_COLORS = {
+        upColor: "rgba(25, 135, 84, 0.18)",
+        downColor: "rgba(220, 53, 69, 0.18)",
+        borderUpColor: "rgba(25, 135, 84, 0.25)",
+        borderDownColor: "rgba(220, 53, 69, 0.25)",
+        wickUpColor: "rgba(25, 135, 84, 0.25)",
+        wickDownColor: "rgba(220, 53, 69, 0.25)",
+    };
+
     const addCandles = (chart, opts) =>
         typeof chart.addCandlestickSeries === "function"
             ? chart.addCandlestickSeries(opts)
@@ -14,7 +32,8 @@
     function getPriceFormat(candles) {
         const last = candles && candles.length ? Number(candles[candles.length - 1].close) : 1;
         let precision = 2;
-        if (last > 0 && last < 0.01) precision = 6;
+        if (last > 0 && last < 0.0001) precision = 8;
+        else if (last > 0 && last < 0.01) precision = 6;
         else if (last < 1) precision = 5;
         else if (last < 100) precision = 4;
         return {
@@ -107,7 +126,7 @@
 
         const chart = window.LightweightCharts.createChart(container, {
             width: container.clientWidth || 320,
-            height: container.clientHeight || 210,
+            height: container.clientHeight || 170,
             layout: {
                 background: { color: "#111317" },
                 textColor: "#9ca3af",
@@ -126,9 +145,9 @@
                 borderColor: "#23272f",
                 timeVisible: true,
                 secondsVisible: false,
-                barSpacing: 3,      // Vastagabb gyertyák (6 felett szélesít, pl. 8–10 ideális)
-                minBarSpacing: 1,   // Kicsinyítésnél sem engedi ennél sűrűbbre
-                rightOffset: 2,     // 4 gyertyányi hely a jobb szélen, hogy ne takarja ki a skála
+                barSpacing: 3,
+                minBarSpacing: 1,
+                rightOffset: 2,
             },
             crosshair: {
                 mode: 1,
@@ -136,12 +155,18 @@
         });
 
         const candleSeries = addCandles(chart, {
-            upColor: "#198754",
-            downColor: "#dc3545",
-            borderUpColor: "#198754",
-            borderDownColor: "#dc3545",
-            wickUpColor: "#198754",
-            wickDownColor: "#dc3545",
+            ...RAW_CANDLE_COLORS,
+        });
+
+        const shaSeries = addCandles(chart, {
+            upColor: "#22c55e",
+            downColor: "#ef4444",
+            borderUpColor: "#22c55e",
+            borderDownColor: "#ef4444",
+            wickUpColor: "#22c55e",
+            wickDownColor: "#ef4444",
+            lastValueVisible: false,
+            priceLineVisible: false,
         });
 
         const baseLineOpts = {
@@ -177,6 +202,7 @@
             container,
             chart,
             candleSeries,
+            shaSeries,
             seriesMap,
             priceLines: [],
             resizeObserver,
@@ -193,6 +219,7 @@
 
         const chartsData = payload.charts;
         const activeIndicators = new Set(indicators || []);
+        const showSHA = activeIndicators.has("sha50");
 
         // Rácsból kikerült szimbólumok takarítása
         for (const sym of Array.from(chartRegistry.keys())) {
@@ -213,9 +240,17 @@
 
             const candles = data.candles || [];
             const indRows = data.indicators || [];
+            const shaRows = data.sha50 || [];
+            const priceFormat = getPriceFormat(candles);
 
-            state.candleSeries.applyOptions({ priceFormat: getPriceFormat(candles) });
+            state.candleSeries.applyOptions({
+                priceFormat,
+                ...(showSHA ? DIMMED_CANDLE_COLORS : RAW_CANDLE_COLORS),
+            });
             state.candleSeries.setData(candles);
+
+            state.shaSeries.applyOptions({ priceFormat });
+            state.shaSeries.setData(showSHA ? shaRows : []);
 
             state.seriesMap.ema50.setData(activeIndicators.has("ema50") ? extractLinePoints(indRows, "ema50") : []);
             state.seriesMap.sma50.setData(activeIndicators.has("sma50") ? extractLinePoints(indRows, "sma50") : []);
@@ -237,9 +272,9 @@
                 state.chart.timeScale().scrollToRealTime();
                 state.initializedFit = true;
             }
-            
         }
 
         return Date.now();
     };
 })();
+
