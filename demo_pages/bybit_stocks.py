@@ -99,22 +99,6 @@ def _get_filtered_stocks_df() -> pl.DataFrame:
 
 
 # =========================================================
-# 2. SERVER-SIDE LIVE STATE CACHE
-# =========================================================
-_STATE_CACHE = {"ts": 0.0, "val": None}
-_STATE_LOCK = threading.Lock()
-
-
-def get_trading_state(force: bool = False) -> dict:
-    with _STATE_LOCK:
-        now = time.monotonic()
-        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
-            _STATE_CACHE["val"] = fetch_live_trading_state()
-            _STATE_CACHE["ts"] = now
-        return _STATE_CACHE["val"]
-
-
-# =========================================================
 # 3. FORMATTING & CARD BUILDERS
 # =========================================================
 def _fmt_pct(val) -> tuple[str, str]:
