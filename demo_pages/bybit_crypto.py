@@ -1,4 +1,4 @@
-# 2026.12.07 18.00  — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.09 12.00  — Bybit Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -260,7 +260,7 @@ def build_chart_card(row: dict) -> dbc.Col:
                     type="number",
                     value=1.0,
                     min=0.0,
-                    max=5.0,
+                    max=7.0,
                     step=0.5,
                     debounce=True,
                     placeholder="SL%",
@@ -271,9 +271,9 @@ def build_chart_card(row: dict) -> dbc.Col:
                     id={"type": "tp-pct-input", "symbol": sym},
                     type="number",
                     value=1.0,
-                    min=0.0,
-                    max=5.0,
-                    step=0.5,
+                    min=1.0,
+                    max=15.0,
+                    step=1,
                     debounce=True,
                     placeholder="TP%",
                     size="sm",
