@@ -59,7 +59,7 @@ TRADE_INPUT_STYLE = {
     "padding": "2px 5px",
 }
 
-LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50]
+LEVERAGE_VALUES = [5, 10, 15, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 INDICATOR_OPTIONS = [
@@ -140,7 +140,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     if isinstance(active_pos, dict):
         sl_val, tp_val = calc_active_tpsl_pct(active_pos)
     else:
-        sl_val, tp_val = 1.0, 1.0
+        sl_val, tp_val = 2.5, 3.0
 
     trade_footer = html.Div(
         [
@@ -155,8 +155,8 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 id={"type": "xs-qty-input", "symbol": sym},
                 type="number",
                 value=0.1,
-                min=0.01,
-                step="0.01",
+                min=0.1,
+                step="0.1",
                 placeholder="Size",
                 size="sm",
                 style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
@@ -165,7 +165,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 id={"type": "xs-sl-pct-input", "symbol": sym},
                 type="number",
                 value=sl_val,
-                min=0.0,
+                min=0.5,
                 max=7.0,
                 step=0.5,
                 debounce=True,
@@ -177,7 +177,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 id={"type": "xs-tp-pct-input", "symbol": sym},
                 type="number",
                 value=tp_val,
-                min=0.0,
+                min=1.0,
                 max=15.0,
                 step=1,
                 debounce=True,
@@ -347,7 +347,7 @@ layout = dbc.Container(
                 dbc.Col(
                     dcc.Dropdown(
                         id="xs-card-limit-dropdown",
-                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
+                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 15, 21]],
                         value=12,
                         clearable=False,
                         searchable=False,
