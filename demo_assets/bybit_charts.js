@@ -1,4 +1,4 @@
-// 2026.12.09  14.00
+// 2026.12.09  16.00
 (() => {
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
@@ -254,16 +254,7 @@
         });
         resizeObserver.observe(container);
 
-        const state = {
-            container,
-            chart,
-            candleSeries,
-            shaSeries,
-            seriesMap,
-            priceLines: [],
-            resizeObserver,
-            initializedFit: false,
-        };
+        const state = {container, chart, candleSeries, shaSeries, seriesMap, priceLines: [], resizeObserver, initializedFit: false};
         chartRegistry.set(sym, state);
         return state;
     }
