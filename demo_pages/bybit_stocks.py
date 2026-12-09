@@ -1,43 +1,65 @@
-# 2026.12.09 14.00  — Lightweight Charts v5 (xStocks / TradFi)
-import os
+# 2026.12.09 18.00 — Bybit xStocks (TradFi)
 import time
+import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import polars as pl
-import duckdb
 import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
 
-from demo_pages.bybit_trading import send_ioc_limit_order, close_linear_position, fetch_live_trading_state
+try:
+    from demo_pages.bybit_func import (
+        CANDLE_MINUTES,
+        calc_active_tpsl_pct,
+        calc_pos_margin,
+        fetch_candles,
+        fetch_screener_df,
+        fmt_price,
+        fmt_spread,
+        fmt_usdt,
+        fmt_vol,
+        is_valid_num,
+    )
+    from demo_pages.bybit_trading import (
+        send_market_order,
+        close_linear_position,
+        fetch_live_trading_state,
+        update_linear_tpsl,
+    )
+except ImportError:
+    from bybit_func import (
+        CANDLE_MINUTES,
+        calc_active_tpsl_pct,
+        calc_pos_margin,
+        fetch_candles,
+        fetch_screener_df,
+        fmt_price,
+        fmt_spread,
+        fmt_usdt,
+        fmt_vol,
+        is_valid_num,
+    )
+    from bybit_trading import (
+        send_market_order,
+        close_linear_position,
+        fetch_live_trading_state,
+        update_linear_tpsl,
+    )
+
 
 # =========================================================
-# 1. DB CONNECTION (DUCKDB -> POSTGRES)
+# 1. UI CONSTANTS & FILTERING CONFIG
 # =========================================================
-DB_HOST = os.getenv("DB_HOST", "postgresql")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "n8n")
-DB_USER = os.getenv("DB_USER", "sql_admin")
-DB_PASS = os.getenv("DB_PASSWORD", "sql_pass")
-
-duck_conn = duckdb.connect()
-duck_conn.execute("INSTALL postgres; LOAD postgres;")
-duck_conn.execute(f"ATTACH 'dbname={DB_NAME} user={DB_USER} password={DB_PASS} host={DB_HOST} port={DB_PORT}' AS pg (TYPE POSTGRES);")
-
-
-def _query_pl(sql: str, params: list | None = None) -> pl.DataFrame:
-    with duck_conn.cursor() as local_conn:
-        if params is not None:
-            return local_conn.sql(sql, params=params).pl()
-        return local_conn.sql(sql).pl()
-
-
-MAX_CANDLES        = 150
 MIN_STOCK_LEVERAGE = 20
 MAX_STOCKS         = 30
-MAX_LOG_ENTRIES    = 25
+MAX_LOG_ENTRIES    = 15
 TZ_BUDAPEST        = ZoneInfo("Europe/Budapest")
+
+STATE_TTL_SEC      = 5.0      # Server-side cache for Bybit account/positions
+POS_REFRESH_MS     = 15_000
+CHART_REFRESH_MS   = 30_000
 
 IMPORTANT_STOCK_BASES = {
     "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "META", "GOOGL",
@@ -66,25 +88,13 @@ TRADE_INPUT_STYLE = {
     "color": "#f8f9fa",
     "border": "1px solid #2c313c",
     "fontFamily": "monospace",
-    "fontSize": "0.75rem",
+    "fontSize": "0.73rem",
     "height": "28px",
-    "padding": "2px 6px",
+    "padding": "2px 5px",
 }
 
-LEVERAGE_OPTIONS = [
-    {"label": f"{lev}x", "value": lev}
-    for lev in [25, 30, 35, 40, 45, 50]
-]
-
-SORT_OPTIONS = [
-    {"label": "24h Forgalom (USDT)", "value": "turnover24h:desc"},
-    {"label": "15m Long (%)", "value": "r15:desc"},
-    {"label": "15m Short (%)", "value": "r15:asc"},
-    {"label": "1h Long (%)", "value": "r1h:desc"},
-    {"label": "1h Short (%)", "value": "r1h:asc"},
-    {"label": "24h Long (%)", "value": "r24h:desc"},
-    {"label": "24h Short (%)", "value": "r24h:asc"},
-]
+LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50]
+LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
@@ -103,111 +113,159 @@ def _is_important_stock(symbol: str) -> bool:
     return bool(candidates & IMPORTANT_STOCK_BASES)
 
 
-# =========================================================
-# 2. POLARS INDIKÁTOR SZÁMÍTÓ MOTOR
-# =========================================================
-def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
-    if df_symbol_pl.height == 0:
-        return {"candles": [], "indicators": []}
+def _get_filtered_stocks_df() -> pl.DataFrame:
+    """Lekéri a TradFi (>=20x) részvényeket 24h forgalom szerint csökkenő sorrendben."""
+    df = fetch_screener_df(asset_type="tradfi", max_spread_bps=None)
+    if df.height == 0:
+        return df
 
-    ts_expr = pl.col("timestamp")
-    if df_symbol_pl.schema["timestamp"].time_zone is None:
-        ts_expr = ts_expr.dt.replace_time_zone("UTC")
+    df = df.filter(pl.col("max_leverage").fill_null(0) >= MIN_STOCK_LEVERAGE)
+    if df.height == 0:
+        return df
 
-    base = (
-        df_symbol_pl.with_columns([
-            ts_expr.dt.convert_time_zone("Europe/Budapest").dt.epoch("s").alias("time"),
-            pl.col("open").cast(pl.Float64),
-            pl.col("high").cast(pl.Float64),
-            pl.col("low").cast(pl.Float64),
-            pl.col("close").cast(pl.Float64),
-            pl.col("volume").cast(pl.Float64),
-        ])
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-        .tail(MAX_CANDLES)
+    important_df = df.filter(
+        pl.col("symbol").map_elements(_is_important_stock, return_dtype=pl.Boolean)
     )
+    if important_df.height > 0:
+        df = important_df
 
-    processed = (
-        base.with_columns([
-            pl.col("close").rolling_mean(window_size=50).alias("sma50"),
-            pl.col("close").ewm_mean(span=50, adjust=False).alias("ema50"),
-            pl.col("close").rolling_mean(window_size=50).alias("bb_middle"),
-            pl.col("close").rolling_std(window_size=50).alias("bb_std"),
-            pl.col("high").rolling_max(window_size=50).alias("dc_upper"),
-            pl.col("low").rolling_min(window_size=50).alias("dc_lower"),
-            ((pl.col("close") * pl.col("volume")).cum_sum() / pl.col("volume").cum_sum()).alias("vwap"),
-        ])
-        .with_columns([
-            (pl.col("bb_middle") + (2 * pl.col("bb_std"))).alias("bb_upper"),
-            (pl.col("bb_middle") - (2 * pl.col("bb_std"))).alias("bb_lower"),
-            ((pl.col("dc_upper") + pl.col("dc_lower")) / 2).alias("dc_middle"),
-        ])
-    )
-
-    candles = (
-        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .select(["time", "open", "high", "low", "close"])
-        .to_dicts()
-    )
-
-    ind_cols = [
-        "time", "sma50", "ema50", "bb_upper", "bb_middle", "bb_lower",
-        "dc_upper", "dc_middle", "dc_lower", "vwap",
-    ]
-    indicators = processed.select(ind_cols).to_dicts()
-
-    return {"candles": candles, "indicators": indicators}
+    return df.sort("turnover24h", descending=True, nulls_last=True).head(MAX_STOCKS)
 
 
 # =========================================================
-# 3. KÁRTYA ÉS TÁBLÁZAT ÉPÍTŐ SEGÉDFÜGGVÉNYEK
+# 2. SERVER-SIDE LIVE STATE CACHE
+# =========================================================
+_STATE_CACHE = {"ts": 0.0, "val": None}
+_STATE_LOCK = threading.Lock()
+
+
+def get_trading_state(force: bool = False) -> dict:
+    with _STATE_LOCK:
+        now = time.monotonic()
+        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
+            _STATE_CACHE["val"] = fetch_live_trading_state()
+            _STATE_CACHE["ts"] = now
+        return _STATE_CACHE["val"]
+
+
+# =========================================================
+# 3. FORMATTING & CARD BUILDERS
 # =========================================================
 def _fmt_pct(val) -> tuple[str, str]:
-    if val is None:
+    if not is_valid_num(val):
         return "—", "text-secondary"
     sign = "+" if val > 0 else ""
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
-    return f"{sign}{val:.2f}%", color
+    return f"{sign}{val:.1f}%", color
 
 
-def _fmt_price(val) -> str:
-    if val is None:
-        return "—"
-    if val >= 1000:
-        return f"{val:,.2f}"
-    if val >= 1:
-        return f"{val:.2f}"
-    return f"{val:.4f}"
+def _pick_default_leverage(max_lev) -> int:
+    if not is_valid_num(max_lev) or max_lev <= 0:
+        return 20
+    cap = min(50, int(max_lev))
+    valid = [v for v in LEVERAGE_VALUES if v <= cap]
+    return valid[-1] if valid else LEVERAGE_VALUES[0]
 
 
-def _fmt_vol(val) -> str:
-    if val is None or val <= 0:
-        return "—"
-    if val >= 1_000_000_000:
-        return f"${val / 1_000_000_000:.2f}B"
-    if val >= 1_000_000:
-        return f"${val / 1_000_000:.1f}M"
-    return f"${val / 1_000:.0f}K"
+def _stats_children(row: dict) -> list:
+    r15_txt, r15_cls = _fmt_pct(row.get("r15"))
+    r30_txt, r30_cls = _fmt_pct(row.get("r30"))
+    r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
+    r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
+    return [
+        html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
+        html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
+        html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
+        html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
+        html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
+    ]
 
 
-def _fmt_usdt(val: float, signed: bool = False) -> str:
-    if signed:
-        sign = "+" if val > 0 else ""
-        return f"{sign}{val:,.2f} USDT"
-    return f"{val:,.2f} USDT"
+def _meta_children(row: dict) -> list:
+    spread_txt = fmt_spread(row.get("spread_bps"))
+    return [
+        html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
+    ]
 
 
-def build_chart_card(row: dict) -> dbc.Col:
+def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     sym = row["symbol"]
     safe_id = sym.replace("/", "-")
-    r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
-    r15_txt, r15_cls = _fmt_pct(row.get("r15"))
-    r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
 
     lev = row.get("max_leverage")
-    badge_txt = f"{int(lev)}x" if lev else "PERP"
-    default_lev = min(50, int(lev)) if lev and int(lev) >= 25 else 25
+    badge_txt = f"{int(lev)}x" if is_valid_num(lev) and lev > 0 else "PERP"
+    default_lev = _pick_default_leverage(lev)
+
+    if isinstance(active_pos, dict):
+        sl_val, tp_val = calc_active_tpsl_pct(active_pos)
+    else:
+        sl_val, tp_val = 1.0, 1.0
+
+    trade_footer = html.Div(
+        [
+            dbc.Select(
+                id={"type": "xs-lev-select", "symbol": sym},
+                options=LEVERAGE_OPTIONS,
+                value=default_lev,
+                size="sm",
+                style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
+            ),
+            dbc.Input(
+                id={"type": "xs-qty-input", "symbol": sym},
+                type="number",
+                value=0.1,
+                min=0.01,
+                step="0.01",
+                placeholder="Size",
+                size="sm",
+                style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
+            ),
+            dbc.Input(
+                id={"type": "xs-sl-pct-input", "symbol": sym},
+                type="number",
+                value=sl_val,
+                min=0.0,
+                max=7.0,
+                step=0.5,
+                debounce=True,
+                placeholder="SL%",
+                size="sm",
+                style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+            ),
+            dbc.Input(
+                id={"type": "xs-tp-pct-input", "symbol": sym},
+                type="number",
+                value=tp_val,
+                min=0.0,
+                max=15.0,
+                step=1,
+                debounce=True,
+                placeholder="TP%",
+                size="sm",
+                style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
+            ),
+            dbc.Button(
+                "LONG",
+                id={"type": "xs-long-btn", "symbol": sym},
+                color="success",
+                size="sm",
+                n_clicks=0,
+                className="fw-bold",
+                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+            ),
+            dbc.Button(
+                "SHORT",
+                id={"type": "xs-short-btn", "symbol": sym},
+                color="danger",
+                size="sm",
+                n_clicks=0,
+                className="fw-bold",
+                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+            ),
+        ],
+        className="d-flex align-items-center gap-1 mt-2 pt-2",
+        style={"borderTop": "1px solid #23272f"},
+    )
 
     return dbc.Col(
         html.Div(
@@ -217,34 +275,17 @@ def build_chart_card(row: dict) -> dbc.Col:
                         html.Div(
                             [
                                 html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
-                                html.Span(
-                                    badge_txt,
-                                    className="badge bg-dark text-info border border-secondary",
-                                    style={"fontSize": "0.65rem"},
-                                ),
+                                html.Span(badge_txt, className="badge bg-dark text-info border border-secondary", style={"fontSize": "0.65rem"}),
                             ],
                             className="d-flex align-items-center",
                         ),
                         html.Div(
                             [
                                 html.Span(
-                                    _fmt_price(row.get("close")),
+                                    fmt_price(row.get("close")),
+                                    id={"type": "xs-card-price", "symbol": sym},
                                     className="text-light me-2",
                                     style={"fontFamily": "monospace", "fontSize": "0.85rem"},
-                                ),
-                                html.Button(
-                                    "⤢",
-                                    id={"type": "xs-expand-btn", "symbol": sym},
-                                    n_clicks=0,
-                                    title="Nagyítás",
-                                    style={
-                                        "background": "none",
-                                        "border": "none",
-                                        "color": "#adb5bd",
-                                        "fontSize": "0.95rem",
-                                        "padding": "0 2px",
-                                        "cursor": "pointer",
-                                    },
                                 ),
                             ],
                             className="d-flex align-items-center",
@@ -253,57 +294,19 @@ def build_chart_card(row: dict) -> dbc.Col:
                     className="d-flex justify-content-between align-items-center mb-1",
                 ),
                 html.Div(
-                    [
-                        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
-                        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
-                        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
-                        html.Span(_fmt_vol(row.get("turnover24h")), className="text-secondary"),
-                    ],
-                    className="d-flex justify-content-between mb-2",
-                    style={"fontSize": "0.72rem", "fontFamily": "monospace"},
+                    _stats_children(row),
+                    id={"type": "xs-card-stats", "symbol": sym},
+                    className="d-flex justify-content-between mb-1",
+                    style={"fontSize": "0.68rem", "fontFamily": "monospace"},
                 ),
-                html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "210px"}),
                 html.Div(
-                    [
-                        dbc.Select(
-                            id={"type": "xs-lev-select", "symbol": sym},
-                            options=LEVERAGE_OPTIONS,
-                            value=default_lev,
-                            size="sm",
-                            style={**TRADE_INPUT_STYLE, "width": "68px", "flexShrink": "0"},
-                        ),
-                        dbc.Input(
-                            id={"type": "xs-qty-input", "symbol": sym},
-                            type="number",
-                            value=0.1,
-                            min=0.01,
-                            step=0.01,
-                            placeholder="Méret",
-                            size="sm",
-                            style={**TRADE_INPUT_STYLE, "minWidth": "64px", "flex": "1"},
-                        ),
-                        dbc.Button(
-                            "LONG",
-                            id={"type": "xs-long-btn", "symbol": sym},
-                            color="success",
-                            size="sm",
-                            n_clicks=0,
-                            className="fw-bold",
-                            style={"fontSize": "0.72rem", "height": "28px", "padding": "0 10px", "flexShrink": "0"},
-                        ),
-                        dbc.Button(
-                            "SHORT",
-                            id={"type": "xs-short-btn", "symbol": sym},
-                            color="danger",
-                            size="sm",
-                            n_clicks=0,
-                            className="fw-bold",
-                            style={"fontSize": "0.72rem", "height": "28px", "padding": "0 10px", "flexShrink": "0"},
-                        ),
-                    ],
-                    className="d-flex align-items-center gap-1 mt-2 pt-2",
-                    style={"borderTop": "1px solid #23272f"},
+                    _meta_children(row),
+                    id={"type": "xs-card-meta", "symbol": sym},
+                    className="d-flex justify-content-end mb-2",
+                    style={"fontSize": "0.70rem", "fontFamily": "monospace"},
                 ),
+                html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "170px"}),
+                trade_footer,
             ],
             style=CARD_STYLE,
         ),
@@ -318,17 +321,17 @@ def build_chart_card(row: dict) -> dbc.Col:
 def _build_trade_toast(entry: dict) -> dbc.Toast:
     status = entry.get("status", "error")
     if status == "filled":
-        header_txt = "Megbízás teljesült"
+        header_txt = "Order Filled"
         icon = "success"
         border_col = "#198754"
         text_col = "#75b798"
     elif status == "slippage":
-        header_txt = "Slippage határ túllépve"
+        header_txt = "Slippage Limit Exceeded"
         icon = "warning"
         border_col = "#fd7e14"
         text_col = "#fd7e14"
     else:
-        header_txt = "Megbízási hiba"
+        header_txt = "Order Error"
         icon = "danger"
         border_col = "#dc3545"
         text_col = "#ea868f"
@@ -360,13 +363,14 @@ layout = dbc.Container(
     [
         html.Div(id="xs-page-load-trigger", style={"display": "none"}),
         html.Div(id="xs-lwc-render-trigger", style={"display": "none"}),
-        dcc.Interval(id="xs-lwc-timer", interval=30_000, n_intervals=0),
+        dcc.Interval(id="xs-lwc-timer", interval=CHART_REFRESH_MS, n_intervals=0),
+        dcc.Interval(id="xs-pos-timer", interval=POS_REFRESH_MS, n_intervals=0),
         dcc.Store(id="xs-lwc-store"),
-        dcc.Store(id="xs-modal-symbol-store", data=None),
+        dcc.Store(id="xs-grid-symbols-store", data=[]),
         dcc.Store(id="xs-active-levels-store", data={}),
         dcc.Store(id="xs-trade-log-store", data=[]),
 
-        # Lebegő Toast konténer (jobb felső sarok — nem tolja el a chartokat)
+        # Floating Toast container (top-right)
         html.Div(
             id="xs-toast-container",
             style={
@@ -402,59 +406,50 @@ layout = dbc.Container(
                         input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
                     ),
                     xs=12,
-                    lg=7,
+                    lg=10,
                     className="mb-2 mb-lg-0",
                 ),
                 dbc.Col(
                     dcc.Dropdown(
-                        id="xs-sort-by-dropdown",
-                        options=SORT_OPTIONS,
-                        value="turnover24h:desc",
-                        clearable=False,
-                        searchable=False,
-                        style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
-                    ),
-                    xs=7,
-                    sm=5,
-                    lg=3,
-                ),
-                dbc.Col(
-                    dcc.Dropdown(
                         id="xs-card-limit-dropdown",
-                        options=[{"label": f"{n} chart", "value": n} for n in [6, 12, 18, 24, 30]],
+                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
                         value=12,
                         clearable=False,
                         searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ),
-                    xs=5,
-                    sm=3,
+                    xs=6,
+                    sm=4,
                     lg=2,
                 ),
             ],
-            className="align-items-center g-2",
+            className="align-items-center justify-content-between g-2",
             style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
         ),
 
         dbc.Row(id="xs-charts-grid-container", className="g-3 mb-4"),
 
         # =========================================================
-        # TRADING INFO PANEL (3 ELKÜLÖNÜLŐ BLOKK A CHARTOK ALATT)
+        # TRADING INFO PANEL (3 BLOCKS BELOW CHARTS)
         # =========================================================
         html.Div(
             [
-                html.H5("Trading Info & Pozíciókezelés", className="text-light fw-bold mb-3"),
+                html.H5("Trading Info & Position Management", className="text-light fw-bold mb-3"),
 
-                # 1. BLOKK: Számla / Kockázat összegző
+                # 1. Account / Risk Summary
                 html.Div(id="xs-account-summary-panel", className="mb-3"),
 
-                # 2. BLOKK: Aktív pozíciók és TP/SL szintek
+                # 2. Active Positions & TP/SL Levels
                 html.Div(
                     [
                         html.Div(
                             [
-                                html.Span("Aktív Pozíciók & TP/SL Szintek", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
-                                html.Span("Élő Bybit V5 Linear (30 mp frissítés)", className="text-secondary", style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
+                                html.Span("Active Positions & TP/SL Levels", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                html.Span(
+                                    f"Live Bybit V5 Linear ({POS_REFRESH_MS // 1000}s refresh)",
+                                    className="text-secondary",
+                                    style={"fontSize": "0.75rem", "fontFamily": "monospace"},
+                                ),
                             ],
                             className="d-flex justify-content-between align-items-center mb-2",
                         ),
@@ -464,14 +459,14 @@ layout = dbc.Container(
                     className="mb-3",
                 ),
 
-                # 3. BLOKK: Execution Log (Megbízás napló)
+                # 3. Execution Log
                 html.Div(
                     [
                         html.Div(
                             [
-                                html.Span("Execution Log (Megbízás Napló)", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                html.Span("Execution Log", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
                                 dbc.Button(
-                                    "Napló ürítése",
+                                    "Clear Log",
                                     id="xs-clear-log-btn",
                                     color="secondary",
                                     outline=True,
@@ -488,31 +483,6 @@ layout = dbc.Container(
                 ),
             ],
             style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
-        ),
-
-        dbc.Modal(
-            [
-                dbc.ModalHeader(
-                    dbc.ModalTitle(id="xs-focus-modal-title", className="text-light fw-bold", style={"fontFamily": "monospace"}),
-                    close_button=True,
-                    className="bg-dark border-secondary",
-                ),
-                dbc.ModalBody(
-                    [
-                        html.Div(
-                            id="xs-focus-modal-metrics",
-                            className="d-flex flex-wrap gap-3 mb-3 p-2 rounded",
-                            style={"backgroundColor": "#161920", "fontFamily": "monospace", "fontSize": "0.85rem"},
-                        ),
-                        html.Div(id="modal-chart-container", style={"width": "100%", "height": "460px"}),
-                    ],
-                    className="bg-dark",
-                ),
-            ],
-            id="xs-focus-modal",
-            size="xl",
-            is_open=False,
-            centered=True,
         ),
     ],
     fluid=True,
@@ -531,90 +501,87 @@ layout = dbc.Container(
 # =========================================================
 @callback(
     Output("xs-charts-grid-container", "children"),
-    Output("xs-lwc-store", "data"),
-    Output("xs-market-summary-badges", "children"),
+    Output("xs-grid-symbols-store", "data"),
     Input("xs-page-load-trigger", "children"),
-    Input("xs-lwc-timer", "n_intervals"),
-    Input("xs-sort-by-dropdown", "value"),
     Input("xs-card-limit-dropdown", "value"),
-    Input("xs-modal-symbol-store", "data"),
+    State("xs-active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def load_xstocks_screener_and_charts(_, n_intervals, sort_val, card_limit, modal_symbol):
-    tradfi_df = _query_pl(
-        """
-        SELECT DISTINCT ON (symbol)
-            symbol, timestamp, asset_type, market_type, max_leverage,
-            close, smart_close, mark_price, r5, r15, r30, r1h, r24h,
-            rsi14, vol_20, range_24h_pos, spread_bps, obi_l1,
-            vwap_dev_pct, funding, turnover24h
-        FROM pg.silver.bybit_indicators
-        WHERE asset_type = 'tradfi'
-          AND COALESCE(max_leverage, 0) >= ?
-          AND timestamp >= NOW() - INTERVAL '60 minutes'
-        ORDER BY symbol, timestamp DESC
-        """,
-        [MIN_STOCK_LEVERAGE],
-    )
+def build_xstocks_chart_grid(_, card_limit, active_levels):
+    stock_df = _get_filtered_stocks_df()
 
-    if tradfi_df.height == 0:
-        empty_msg = dbc.Alert("Várakozás a Bybit xStocks (>=20x) piaci adatokra (silver tábla még üres)...", color="warning")
-        return [empty_msg], {}, []
-
-    stock_df = tradfi_df.filter(
-        pl.col("symbol").map_elements(_is_important_stock, return_dtype=pl.Boolean)
-    )
     if stock_df.height == 0:
-        stock_df = tradfi_df
+        empty_msg = dbc.Alert(
+            "Waiting for Bybit xStocks (>=20x) market data (bronze.bybit_candles has no tradfi rows)...",
+            color="warning",
+        )
+        return [empty_msg], []
 
-    stock_df = stock_df.sort("turnover24h", descending=True, nulls_last=True).head(MAX_STOCKS)
+    rows = stock_df.head(int(card_limit or 12)).to_dicts()
+    if not rows:
+        return [dbc.Alert("No xStocks instruments available to display.", color="secondary")], []
 
-    green_cnt = stock_df.filter(pl.col("r1h") > 0).height
-    red_cnt = stock_df.filter(pl.col("r1h") < 0).height
+    levels_map = active_levels or {}
+    return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
+
+@callback(
+    Output({"type": "xs-card-price", "symbol": ALL}, "children"),
+    Output({"type": "xs-card-stats", "symbol": ALL}, "children"),
+    Output({"type": "xs-card-meta", "symbol": ALL}, "children"),
+    Output("xs-market-summary-badges", "children"),
+    Input("xs-lwc-timer", "n_intervals"),
+    Input("xs-grid-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def refresh_xstocks_card_stats(_, __):
+    price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
+    stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
+    meta_ids  = [o["id"]["symbol"] for o in ctx.outputs_list[2]]
+
+    df = _get_filtered_stocks_df()
+    if df.height == 0:
+        return (
+            [no_update] * len(price_ids),
+            [no_update] * len(stats_ids),
+            [no_update] * len(meta_ids),
+            [],
+        )
+
+    green_cnt = df.filter(pl.col("r1h") > 0).height
+    red_cnt = df.filter(pl.col("r1h") < 0).height
     badges = [
-        dbc.Badge(f"xStocks (>=20x): {stock_df.height}", color="info", text_color="dark", className="px-2 py-1"),
+        dbc.Badge(f"xStocks (>=20x): {df.height}", color="info", text_color="dark", className="px-2 py-1"),
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
+        dbc.Badge(f"Timeframe: {CANDLE_MINUTES}m", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
-    if sort_val and ":" in sort_val:
-        sort_col, direction = sort_val.split(":", 1)
-        is_desc = direction == "desc"
-    else:
-        sort_col, is_desc = (sort_val or "turnover24h"), True
+    rows = {r["symbol"]: r for r in df.to_dicts()}
+    prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
+    stats  = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
+    metas  = [_meta_children(rows[s]) if s in rows else no_update for s in meta_ids]
+    return prices, stats, metas, badges
 
-    filtered_pl = stock_df.sort(sort_col, descending=is_desc, nulls_last=True).head(int(card_limit or 12))
 
-    display_rows = filtered_pl.to_dicts()
-    target_symbols = [r["symbol"] for r in display_rows]
-    fetch_symbols = list(dict.fromkeys(target_symbols + ([modal_symbol] if modal_symbol else [])))
+@callback(
+    Output("xs-lwc-store", "data"),
+    Input("xs-lwc-timer", "n_intervals"),
+    Input("xs-grid-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def load_xstocks_chart_data(_, symbols):
+    if not symbols:
+        return {}
+    return {"charts": fetch_candles(symbols)}
 
-    if not fetch_symbols:
-        empty_tab = dbc.Alert("Nincs megjeleníthető xStocks instrumentum.", color="secondary")
-        return [empty_tab], {}, badges
 
-    placeholders = ", ".join(["?"] * len(fetch_symbols))
-    candles_pl = _query_pl(
-        f"""
-        SELECT symbol, timestamp, open, high, low, close, volume
-        FROM pg.bronze.bybit_candles
-        WHERE symbol IN ({placeholders})
-          AND timestamp >= NOW() - INTERVAL '48 hours'
-        ORDER BY symbol, timestamp
-        """,
-        fetch_symbols,
-    )
-
-    candle_parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
-
-    chart_payload = {"charts": {}, "modalSymbol": modal_symbol}
-    for sym in fetch_symbols:
-        df_c = candle_parts.get((sym,), candles_pl.clear())
-        chart_payload["charts"][sym] = process_symbol_candles_polars(df_c)
-
-    cards = [build_chart_card(row) for row in display_rows]
-
-    return cards, chart_payload, badges
+def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
+    if raw_val in (None, ""):
+        return 0.0
+    try:
+        return max(0.0, float(raw_val)) / 100.0
+    except (TypeError, ValueError):
+        return default_pct
 
 
 @callback(
@@ -627,11 +594,28 @@ def load_xstocks_screener_and_charts(_, n_intervals, sort_val, card_limit, modal
     State({"type": "xs-lev-select", "symbol": ALL}, "id"),
     State({"type": "xs-qty-input", "symbol": ALL}, "value"),
     State({"type": "xs-qty-input", "symbol": ALL}, "id"),
+    State({"type": "xs-sl-pct-input", "symbol": ALL}, "value"),
+    State({"type": "xs-sl-pct-input", "symbol": ALL}, "id"),
+    State({"type": "xs-tp-pct-input", "symbol": ALL}, "value"),
+    State({"type": "xs-tp-pct-input", "symbol": ALL}, "id"),
     State("xs-trade-log-store", "data"),
     State("xs-active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade_log, active_levels):
+def handle_xstocks_trade_button_click(
+    _,
+    __,
+    lev_vals,
+    lev_ids,
+    qty_vals,
+    qty_ids,
+    sl_vals,
+    sl_ids,
+    tp_vals,
+    tp_ids,
+    trade_log,
+    active_levels,
+):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -649,17 +633,21 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade
 
     lev_map = {item["symbol"]: val for item, val in zip(lev_ids, lev_vals)}
     qty_map = {item["symbol"]: val for item, val in zip(qty_ids, qty_vals)}
+    sl_map  = {item["symbol"]: val for item, val in zip(sl_ids, sl_vals)}
+    tp_map  = {item["symbol"]: val for item, val in zip(tp_ids, tp_vals)}
 
-    leverage = int(lev_map.get(symbol) or 25)
+    leverage = int(lev_map.get(symbol) or 20)
     qty = float(qty_map.get(symbol) or 0.0)
+    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
+    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
-    res = send_ioc_limit_order(
+    res = send_market_order(
         symbol=symbol,
         side=side,
         qty=qty,
         leverage=leverage,
-        sl_pct=0.01,
-        tp_pct=0.01,
+        sl_pct=sl_pct,
+        tp_pct=tp_pct,
     )
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
@@ -670,7 +658,7 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade
         "side": side_lbl,
         "leverage": leverage,
         "status": res.get("status", "error"),
-        "message": res.get("message", "Ismeretlen hiba a megbízás során."),
+        "message": res.get("message", "Unknown error during order execution."),
     }
 
     updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
@@ -679,7 +667,7 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade
     if res.get("ok"):
         levels = dict(active_levels or {})
         levels[symbol] = {
-            "side": res["side"],
+            "side": side_lbl,
             "entry": res["entry_price"],
             "tp": res["tp_price"],
             "sl": res["sl_price"],
@@ -695,11 +683,12 @@ def handle_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, trade
     Output("xs-trade-log-store", "data", allow_duplicate=True),
     Output("xs-active-levels-store", "data", allow_duplicate=True),
     Input({"type": "xs-close-pos-btn", "symbol": ALL}, "n_clicks"),
+    Input({"type": "xs-close-half-btn", "symbol": ALL}, "n_clicks"),
     State("xs-trade-log-store", "data"),
     State("xs-active-levels-store", "data"),
     prevent_initial_call=True,
 )
-def handle_close_position_click(_, trade_log, active_levels):
+def handle_xstocks_close_position_click(_, __, trade_log, active_levels):
     if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
         return no_update, no_update, no_update
 
@@ -707,33 +696,106 @@ def handle_close_position_click(_, trade_log, active_levels):
     if not clicks or clicks <= 0:
         return no_update, no_update, no_update
 
-    if ctx.triggered_id.get("type") != "xs-close-pos-btn":
+    btn_type = ctx.triggered_id.get("type")
+    if btn_type not in {"xs-close-pos-btn", "xs-close-half-btn"}:
         return no_update, no_update, no_update
 
     symbol = ctx.triggered_id.get("symbol")
     if not symbol:
         return no_update, no_update, no_update
 
-    res = close_linear_position(symbol=symbol)
+    is_half = btn_type == "xs-close-half-btn"
+    res = close_linear_position(symbol=symbol, fraction=0.5 if is_half else 1.0)
 
     now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
     log_entry = {
         "uid": int(time.time() * 1000),
         "time": now_str,
         "symbol": symbol,
-        "side": "CLOSE",
+        "side": res.get("side", "CLOSE 50%" if is_half else "CLOSE"),
         "status": res.get("status", "error"),
-        "message": res.get("message", f"{symbol}: Ismeretlen zárási hiba."),
+        "message": res.get("message", f"{symbol}: Unknown close error."),
     }
 
     updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
     toast = _build_trade_toast(log_entry)
 
     levels = dict(active_levels or {})
-    levels.pop(symbol, None)
+    if res.get("ok") and res.get("closed_full", not is_half):
+        levels.pop(symbol, None)
     levels["_last_close_ts"] = log_entry["uid"]
 
     return toast, updated_log, levels
+
+
+@callback(
+    Output("xs-toast-container", "children", allow_duplicate=True),
+    Output("xs-trade-log-store", "data", allow_duplicate=True),
+    Output("xs-active-levels-store", "data", allow_duplicate=True),
+    Input({"type": "xs-sl-pct-input", "symbol": ALL}, "value"),
+    Input({"type": "xs-tp-pct-input", "symbol": ALL}, "value"),
+    State("xs-trade-log-store", "data"),
+    State("xs-active-levels-store", "data"),
+    prevent_initial_call=True,
+)
+def handle_xstocks_tpsl_input_change(_, __, trade_log, active_levels):
+    if not ctx.triggered or len(ctx.triggered) != 1 or not isinstance(ctx.triggered_id, dict):
+        return no_update, no_update, no_update
+
+    input_type = ctx.triggered_id.get("type")
+    symbol = ctx.triggered_id.get("symbol")
+    if input_type not in {"xs-sl-pct-input", "xs-tp-pct-input"} or not symbol:
+        return no_update, no_update, no_update
+
+    levels = dict(active_levels or {})
+    pos_lvl = levels.get(symbol)
+    if not isinstance(pos_lvl, dict) or not pos_lvl.get("entry"):
+        return no_update, no_update, no_update
+
+    raw_val = ctx.triggered[0].get("value")
+    if raw_val in (None, ""):
+        return no_update, no_update, no_update
+
+    cur_sl_pct, cur_tp_pct = calc_active_tpsl_pct(pos_lvl)
+    if input_type == "xs-sl-pct-input" and cur_sl_pct is not None and abs(float(raw_val) - cur_sl_pct) < 1e-6:
+        return no_update, no_update, no_update
+    if input_type == "xs-tp-pct-input" and cur_tp_pct is not None and abs(float(raw_val) - cur_tp_pct) < 1e-6:
+        return no_update, no_update, no_update
+
+    pct = _parse_pct_input(raw_val, default_pct=0.01)
+
+    res = update_linear_tpsl(
+        symbol=symbol,
+        sl_pct=pct if input_type == "xs-sl-pct-input" else None,
+        tp_pct=pct if input_type == "xs-tp-pct-input" else None,
+        fallback_sl=pos_lvl.get("sl"),
+        fallback_tp=pos_lvl.get("tp"),
+    )
+
+    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
+    log_entry = {
+        "uid": int(time.time() * 1000),
+        "time": now_str,
+        "symbol": symbol,
+        "side": "TP/SL",
+        "status": res.get("status", "error"),
+        "message": res.get("message", f"{symbol}: TP/SL update error."),
+    }
+
+    updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
+    toast = _build_trade_toast(log_entry)
+
+    if res.get("ok"):
+        levels[symbol] = {
+            "side": res["side"],
+            "entry": res["entry_price"],
+            "tp": res["tp_price"],
+            "sl": res["sl_price"],
+            "updated_at": log_entry["uid"],
+        }
+        return toast, updated_log, levels
+
+    return toast, updated_log, no_update
 
 
 @callback(
@@ -741,7 +803,7 @@ def handle_close_position_click(_, trade_log, active_levels):
     Input("xs-clear-log-btn", "n_clicks"),
     prevent_initial_call=True,
 )
-def clear_execution_log(n_clicks):
+def clear_xstocks_execution_log(n_clicks):
     if not n_clicks:
         return no_update
     return []
@@ -752,11 +814,11 @@ def clear_execution_log(n_clicks):
     Input("xs-trade-log-store", "data"),
     prevent_initial_call=False,
 )
-def render_execution_log_table(trade_log):
+def render_xstocks_execution_log_table(trade_log):
     entries = trade_log or []
     if not entries:
         return html.Div(
-            "Még nincs rögzített megbízási esemény ebben a munkamenetben.",
+            "No order events recorded in this session yet.",
             className="text-secondary",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
@@ -765,13 +827,13 @@ def render_execution_log_table(trade_log):
     for item in entries:
         st = item.get("status", "error")
         if st == "filled":
-            badge = dbc.Badge("TELJESÜLT", color="success", className="px-2")
+            badge = dbc.Badge("FILLED", color="success", className="px-2")
             msg_style = {"color": "#75b798"}
         elif st == "slippage":
             badge = dbc.Badge("SLIPPAGE", color=None, style={"backgroundColor": "#fd7e14", "color": "#111"}, className="px-2")
             msg_style = {"color": "#fd7e14"}
         else:
-            badge = dbc.Badge("HIBA", color="danger", className="px-2")
+            badge = dbc.Badge("ERROR", color="danger", className="px-2")
             msg_style = {"color": "#ea868f"}
 
         side_txt = item.get("side", "—")
@@ -779,7 +841,7 @@ def render_execution_log_table(trade_log):
             side_cls = "text-success fw-bold"
         elif side_txt == "SHORT":
             side_cls = "text-danger fw-bold"
-        elif side_txt == "CLOSE":
+        elif side_txt in {"CLOSE", "CLOSE 50%", "TP/SL"}:
             side_cls = "text-warning fw-bold"
         else:
             side_cls = "text-secondary"
@@ -798,11 +860,11 @@ def render_execution_log_table(trade_log):
         [
             html.Thead(
                 html.Tr([
-                    html.Th("Időpont"),
-                    html.Th("Szimbólum"),
-                    html.Th("Irány"),
-                    html.Th("Státusz"),
-                    html.Th("Részletek"),
+                    html.Th("Time"),
+                    html.Th("Symbol"),
+                    html.Th("Side"),
+                    html.Th("Status"),
+                    html.Th("Details"),
                 ]),
                 className="text-secondary",
             ),
@@ -820,25 +882,56 @@ def render_execution_log_table(trade_log):
 @callback(
     Output("xs-account-summary-panel", "children"),
     Output("xs-positions-table-panel", "children"),
+    Output("xs-active-levels-store", "data", allow_duplicate=True),
     Input("xs-page-load-trigger", "children"),
-    Input("xs-lwc-timer", "n_intervals"),
+    Input("xs-pos-timer", "n_intervals"),
     Input("xs-active-levels-store", "data"),
-    prevent_initial_call=False,
+    prevent_initial_call="initial_duplicate",
 )
-def refresh_live_account_and_positions(_, n_intervals, active_levels):
-    state = fetch_live_trading_state()
+def refresh_xstocks_live_account_and_positions(_, n_intervals, active_levels):
+    triggered = ctx.triggered_id
+    force = triggered == "xs-active-levels-store"
+    state = get_trading_state(force=force)
     summary = state.get("summary", {})
     positions = state.get("positions", [])
+    levels_map = active_levels or {}
+
+    if state.get("ok") and triggered != "xs-active-levels-store":
+        live_levels = {}
+        for p in positions:
+            sym = p.get("symbol")
+            if not sym:
+                continue
+            saved = levels_map.get(sym) if isinstance(levels_map.get(sym), dict) else {}
+            live_levels[sym] = {
+                "side": p.get("side"),
+                "entry": p.get("entry_price"),
+                "tp": p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp"),
+                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl"),
+            }
+
+        clean_current = {
+            k: {fld: v.get(fld) for fld in ("side", "entry", "tp", "sl")}
+            for k, v in levels_map.items()
+            if not k.startswith("_") and isinstance(v, dict)
+        }
+        levels_out = live_levels if live_levels != clean_current else no_update
+    else:
+        levels_out = no_update
+
+    pos_margins = [calc_pos_margin(p) for p in positions]
+    api_used_margin = float(summary.get("used_usdt") or 0.0)
+    total_used_margin = api_used_margin if api_used_margin > 0 else sum(pos_margins)
 
     upnl_val = float(summary.get("total_upnl") or 0.0)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
 
     kpi_items = [
-        ("Elérhető USDT", _fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
-        ("Teljes Equity", _fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Lekötött Margin", _fmt_usdt(summary.get("used_usdt", 0.0)), "text-warning"),
-        ("Nyitott Kitettség", _fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
-        ("Nem Realizált PnL", _fmt_usdt(upnl_val, signed=True), upnl_cls),
+        ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
+        ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
+        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),
+        ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
+        ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
 
     kpi_cards = dbc.Row(
@@ -862,51 +955,76 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
 
     if not state.get("ok"):
         pos_view = html.Div(
-            f"Bybit API kapcsolat nem elérhető: {state.get('error', 'ismeretlen hiba')}",
+            f"Bybit API unavailable: {state.get('error', 'unknown error')}",
             className="text-warning",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view
+        return kpi_cards, pos_view, levels_out
 
     if not positions:
         pos_view = html.Div(
-            "Nincs nyitott linear pozíció.",
+            "No open linear positions.",
             className="text-secondary",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view
+        return kpi_cards, pos_view, levels_out
 
     pos_rows = []
-    for p in positions:
+    for p, p_margin in zip(positions, pos_margins):
         is_long = p["side"] == "LONG"
         side_badge = dbc.Badge("LONG", color="success") if is_long else dbc.Badge("SHORT", color="danger")
         p_upnl = float(p.get("upnl") or 0.0)
         p_upnl_cls = "text-success fw-bold" if p_upnl > 0 else ("text-danger fw-bold" if p_upnl < 0 else "text-secondary")
+        p_upnl_pct_txt, p_upnl_pct_cls = _fmt_pct(p.get("upnl_pct"))
         lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
+
+        saved = levels_map.get(p["symbol"]) if isinstance(levels_map.get(p["symbol"]), dict) else {}
+        tp_val = p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp")
+        sl_val = p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl")
+
+        coins = float(p.get("coins") or p.get("contracts") or 0.0)
+        size_txt = f"{coins:g}"
 
         pos_rows.append(
             html.Tr(
                 [
                     html.Td(p["symbol"], className="text-light fw-bold"),
                     html.Td(side_badge),
-                    html.Td(f"{p['contracts']:g}", className="text-light"),
+                    html.Td(size_txt, className="text-light"),
                     html.Td(lev_txt, className="text-info"),
-                    html.Td(_fmt_price(p.get("entry_price")), className="text-light"),
-                    html.Td(_fmt_price(p.get("mark_price")), className="text-secondary"),
-                    html.Td(_fmt_price(p.get("tp_price")), className="text-success"),
-                    html.Td(_fmt_price(p.get("sl_price")), className="text-danger"),
-                    html.Td(_fmt_usdt(p.get("notional", 0.0)), className="text-light"),
-                    html.Td(_fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(fmt_price(p.get("entry_price")), className="text-light"),
+                    html.Td(fmt_price(p.get("mark_price")), className="text-secondary"),
+                    html.Td(fmt_price(tp_val), className="text-success"),
+                    html.Td(fmt_price(sl_val), className="text-danger"),
+                    html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                    html.Td(fmt_usdt(p_margin), className="text-warning"),
+                    html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                    html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                     html.Td(
-                        dbc.Button(
-                            "Close",
-                            id={"type": "xs-close-pos-btn", "symbol": p["symbol"]},
-                            color="danger",
-                            outline=True,
-                            size="sm",
-                            n_clicks=0,
-                            className="fw-bold",
-                            style={"fontSize": "0.72rem", "padding": "1px 8px"},
+                        html.Div(
+                            [
+                                dbc.Button(
+                                    "Close Half",
+                                    id={"type": "xs-close-half-btn", "symbol": p["symbol"]},
+                                    color="warning",
+                                    outline=True,
+                                    size="sm",
+                                    n_clicks=0,
+                                    className="fw-bold",
+                                    style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"},
+                                ),
+                                dbc.Button(
+                                    "Close",
+                                    id={"type": "xs-close-pos-btn", "symbol": p["symbol"]},
+                                    color="danger",
+                                    outline=True,
+                                    size="sm",
+                                    n_clicks=0,
+                                    className="fw-bold",
+                                    style={"fontSize": "0.72rem", "padding": "1px 8px", "whiteSpace": "nowrap"},
+                                ),
+                            ],
+                            className="d-flex justify-content-end gap-1",
                         ),
                         className="text-end",
                     ),
@@ -919,17 +1037,19 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         [
             html.Thead(
                 html.Tr([
-                    html.Th("Szimbólum"),
-                    html.Th("Irány"),
-                    html.Th("Méret"),
-                    html.Th("Tőkeáttét"),
-                    html.Th("Belépőár"),
-                    html.Th("Mark ár"),
+                    html.Th("Symbol"),
+                    html.Th("Side"),
+                    html.Th("Size"),
+                    html.Th("Leverage"),
+                    html.Th("Entry Price"),
+                    html.Th("Mark Price"),
                     html.Th("Take Profit"),
                     html.Th("Stop Loss"),
-                    html.Th("Kitettség"),
+                    html.Th("Notional"),
+                    html.Th("Margin"),
                     html.Th("uPnL"),
-                    html.Th("Művelet", className="text-end"),
+                    html.Th("uPnL %"),
+                    html.Th("Action", className="text-end"),
                 ]),
                 className="text-secondary",
             ),
@@ -943,81 +1063,21 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
-    return kpi_cards, pos_table
+    return kpi_cards, pos_table, levels_out
 
 
-@callback(
-    Output("xs-focus-modal", "is_open"),
-    Output("xs-modal-symbol-store", "data"),
-    Output("xs-focus-modal-title", "children"),
-    Output("xs-focus-modal-metrics", "children"),
-    Input({"type": "xs-expand-btn", "symbol": ALL}, "n_clicks"),
-    Input("xs-focus-modal", "is_open"),
-    State("xs-modal-symbol-store", "data"),
-    prevent_initial_call=True,
-)
-def handle_xstocks_focus_modal(_, is_open, current_modal_sym):
-    triggered = ctx.triggered_id
-
-    if triggered == "xs-focus-modal":
-        if not is_open:
-            return False, None, no_update, no_update
-        return no_update, no_update, no_update, no_update
-
-    if not triggered or not isinstance(triggered, dict):
-        return no_update, no_update, no_update, no_update
-
-    if not any(ctx.inputs_list[0][i]["value"] for i in range(len(ctx.inputs_list[0]))):
-        return no_update, no_update, no_update, no_update
-
-    sym = triggered.get("symbol")
-    row_df = _query_pl(
-        """
-        SELECT * FROM pg.silver.bybit_indicators
-        WHERE symbol = ?
-        ORDER BY timestamp DESC
-        LIMIT 1
-        """,
-        [sym],
-    )
-
-    if row_df.height == 0:
-        return True, sym, f"{sym} — Részletes nézet", [html.Span("Nincs elérhető metrika.")]
-
-    r = row_df.to_dicts()[0]
-    r15_t, r15_c = _fmt_pct(r.get("r15"))
-    r1h_t, r1h_c = _fmt_pct(r.get("r1h"))
-    r24_t, r24_c = _fmt_pct(r.get("r24h"))
-    fund = r.get("funding")
-    fund_t = f"{fund * 100:.4f}%" if fund is not None else "—"
-    obi = r.get("obi_l1")
-    obi_t = f"{obi:+.2f}" if obi is not None else "—"
-    lev = r.get("max_leverage")
-    lev_t = f"{int(lev)}x" if lev else "—"
-
-    metrics = [
-        html.Span([html.Span("Last: ", className="text-secondary"), html.Span(_fmt_price(r.get("close")), className="text-light fw-bold")]),
-        html.Span([html.Span("Lev: ", className="text-secondary"), html.Span(lev_t, className="text-info")]),
-        html.Span([html.Span("15m: ", className="text-secondary"), html.Span(r15_t, className=r15_c)]),
-        html.Span([html.Span("1h: ", className="text-secondary"), html.Span(r1h_t, className=r1h_c)]),
-        html.Span([html.Span("24h: ", className="text-secondary"), html.Span(r24_t, className=r24_c)]),
-        html.Span([html.Span("RSI14: ", className="text-secondary"), html.Span(f"{r['rsi14']:.1f}" if r.get("rsi14") is not None else "—", className="text-light")]),
-        html.Span([html.Span("Funding: ", className="text-secondary"), html.Span(fund_t, className="text-warning")]),
-        html.Span([html.Span("OBI L1: ", className="text-secondary"), html.Span(obi_t, className="text-info")]),
-        html.Span([html.Span("24h Vol: ", className="text-secondary"), html.Span(_fmt_vol(r.get("turnover24h")), className="text-light")]),
-    ]
-
-    return True, sym, f"{sym} ({r.get('asset_type', '').upper()} / {r.get('market_type', '').upper()})", metrics
-
-
+# =========================================================
+# 6. CLIENTSIDE RENDERING (bybit_charts.js)
+# =========================================================
 clientside_callback(
     """
-    function(payload, indicators) {
-        if (!payload || !payload.charts) return "";
-        return window.Bybit_Charts(payload, indicators);
+    function(payload, indicators, levels) {
+        if (!payload || !payload.charts) return window.dash_clientside.no_update;
+        return window.Bybit_Charts(payload, indicators, levels || {});
     }
     """,
     Output("xs-lwc-render-trigger", "children"),
     Input("xs-lwc-store", "data"),
     Input("xs-indicator-selector", "value"),
+    Input("xs-active-levels-store", "data"),
 )
