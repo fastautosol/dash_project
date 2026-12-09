@@ -410,7 +410,7 @@ def sync_mexc_open_symbols(active_levels, current_open_syms):
     Input("mexc-sort-by-dropdown", "value"),
     Input("mexc-card-limit-dropdown", "value"),
     Input("mexc-open-symbols-store", "data"),
-    Input("mexc-alert-cursor-store", "data"),
+    Input("mexc-alert-refresh-store", "data"),
     State("mexc-trade-log-store", "data"),
     State("mexc-active-levels-store", "data"),
     prevent_initial_call=False,
