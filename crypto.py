@@ -326,7 +326,7 @@ app.layout = dbc.Container(
         # =========================================================
         html.Div(
             [
-                html.H5("Trading Info & Position Management", className="text-light fw-bold mb-3"),
+                html.H5("MEXC Trading Info & Position Management", className="text-light fw-bold mb-3"),
 
                 # 1. Account / Risk Summary
                 html.Div(id="mexc-account-summary-panel", className="mb-3"),
@@ -336,7 +336,7 @@ app.layout = dbc.Container(
                     [
                     html.Div(
                         [
-                        html.Span("Active Positions & TP/SL Levels", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                        html.Span("MEXC Active Positions & TP/SL Levels", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
                         html.Span(f"Live MEXC USDT-M Swap ({POS_REFRESH_MS // 1000}s refresh)", className="text-secondary",
                             style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
                         ], className="d-flex justify-content-between align-items-center mb-2"),
@@ -349,16 +349,9 @@ app.layout = dbc.Container(
                     [
                         html.Div(
                             [
-                                html.Span("Execution Log", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
-                                dbc.Button(
-                                    "Clear Log",
-                                    id="mexc-clear-log-btn",
-                                    color="secondary",
-                                    outline=True,
-                                    size="sm",
-                                    n_clicks=0,
-                                    style={"fontSize": "0.72rem", "padding": "2px 8px"},
-                                ),
+                                html.Span("MEXC Execution Log", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                dbc.Button("Clear Log", id="mexc-clear-log-btn", color="secondary", outline=True, size="sm", n_clicks=0,
+                                    style={"fontSize": "0.72rem", "padding": "2px 8px"}),
                             ],
                             className="d-flex justify-content-between align-items-center mb-2",
                         ),
