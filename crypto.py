@@ -420,24 +420,15 @@ def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, 
     is_alerts_view = sort_val == "recent_alerts"
 
     # Új alert érkezésekor csak akkor építjük újra a gridet, ha a Recent Trading Alerts nézet aktív
-    trig_ids = {t["prop_id"].split(".")[0] for t in ctx.triggered}
-    force_build = (
-        not ctx.triggered
-        or "mexc-page-load-trigger" in trig_ids
-        or "mexc-sort-by-dropdown" in trig_ids
-        or "mexc-card-limit-dropdown" in trig_ids)
+    if ctx.triggered_id == "mexc-alert-cursor-store" and not is_alerts_view:
+        return no_update, no_update
 
-    if not force_build:
-        # Új alert érkezésekor csak akkor építjük újra a gridet, ha a Recent Trading Alerts nézet aktív
-        if ctx.triggered_id == "mexc-alert-cursor-store" and not is_alerts_view:
+    # Pozíciólista változásakor ne zavarjuk meg az alert vagy a normál screener nézetet
+    if ctx.triggered_id == "mexc-open-symbols-store":
+        if is_alerts_view:
             return no_update, no_update
-
-        # Pozíciólista változásakor ne zavarjuk meg az alert vagy a normál screener nézetet
-        if ctx.triggered_id == "mexc-open-symbols-store":
-            if is_alerts_view:
-                return no_update, no_update
-            if not is_active_view and bool(trade_log):
-                return no_update, no_update
+        if not is_active_view and bool(trade_log):
+            return no_update, no_update
 
     if is_alerts_view:
         alert_syms = get_recent_alert_symbols(limit=int(card_limit or 12))
