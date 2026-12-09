@@ -522,14 +522,12 @@ def build_xstocks_chart_grid(_, card_limit, active_levels):
 def refresh_xstocks_card_stats(_, __):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
-    meta_ids  = [o["id"]["symbol"] for o in ctx.outputs_list[2]]
 
     df = _get_filtered_stocks_df()
     if df.height == 0:
         return (
             [no_update] * len(price_ids),
             [no_update] * len(stats_ids),
-            [no_update] * len(meta_ids),
             [],
         )
 
