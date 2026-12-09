@@ -1,5 +1,50 @@
+// 2026.12.09  14.00
 (() => {
     const chartRegistry = new Map();
+    const TZ_BUDAPEST = "Europe/Budapest";
+
+    const fmtCrosshairTime = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: TZ_BUDAPEST,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+
+    const fmtTickTime = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ_BUDAPEST,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+    });
+
+    const fmtTickDate = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ_BUDAPEST,
+        day: "2-digit",
+        month: "2-digit",
+    });
+
+    const fmtTickMonth = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ_BUDAPEST,
+        month: "2-digit",
+        year: "2-digit",
+    });
+
+    const fmtTickYear = new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ_BUDAPEST,
+        year: "numeric",
+    });
+
+    function toBudapestDate(time) {
+        if (typeof time === "number") {
+            return new Date(time * 1000);
+        }
+        if (time && typeof time === "object" && "year" in time) {
+            return new Date(Date.UTC(time.year, time.month - 1, time.day));
+        }
+        return new Date(time);
+    }
 
     const RAW_CANDLE_COLORS = {
         upColor: "#198754",
@@ -133,6 +178,10 @@
                 fontSize: 11,
                 fontFamily: "monospace",
             },
+            localization: {
+                locale: "hu-HU",
+                timeFormatter: (time) => fmtCrosshairTime.format(toBudapestDate(time)),
+            },
             grid: {
                 vertLines: { color: "#1c2028" },
                 horzLines: { color: "#1c2028" },
@@ -148,6 +197,13 @@
                 barSpacing: 3,
                 minBarSpacing: 1,
                 rightOffset: 2,
+                tickMarkFormatter: (time, tickMarkType) => {
+                    const d = toBudapestDate(time);
+                    if (tickMarkType === 0) return fmtTickYear.format(d);
+                    if (tickMarkType === 1) return fmtTickMonth.format(d);
+                    if (tickMarkType === 2) return fmtTickDate.format(d);
+                    return fmtTickTime.format(d);
+                },
             },
             crosshair: {
                 mode: 1,
@@ -277,4 +333,5 @@
         return Date.now();
     };
 })();
+
 
