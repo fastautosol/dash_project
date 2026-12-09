@@ -9,6 +9,10 @@ log = logging.getLogger("bybit_trading")
 API_KEY    = os.getenv("BYBIT_API_KEY", "")
 API_SECRET = os.getenv("BYBIT_API_SECRET", "")
 
+STATE_TTL_SEC = 5.0
+_STATE_CACHE: dict = {"ts": 0.0, "val": None}
+_STATE_LOCK = threading.Lock()
+
 _exchange: ccxt.bybit | None = None
 _markets_loaded: bool = False
 
@@ -36,6 +40,7 @@ def to_linear_symbol(symbol: str) -> str:
     return symbol if ":USDT" in symbol else f"{symbol}:USDT"
 
 
+# ==============================================================================
 def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode: str = "cross") -> None:
     ccxt_sym = to_linear_symbol(symbol)
 
@@ -51,7 +56,7 @@ def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode:
         if "110043" not in str(e) and "not modified" not in str(e).lower():
             raise
 
-
+# ==============================================================================
 def _resolve_order_fill(
     ex: ccxt.bybit, ccxt_sym: str, symbol: str, order_id: str, filled: float, avg_px: float
 ) -> tuple[float, float]:
@@ -90,7 +95,7 @@ def _resolve_order_fill(
 
     return filled, avg_px
 
-
+# ==============================================================================
 def send_ioc_limit_order(
     symbol: str,
     side: str,
@@ -196,7 +201,7 @@ def send_ioc_limit_order(
         log.exception("[ORDER ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
 
-
+# ==============================================================================
 def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl_pct: float = 0.01, tp_pct: float = 0.01, margin_mode: str = "cross") -> dict:
     """Piaci (Market) linear megbízás TP/SL paraméterekkel."""
     side_clean = side.lower().strip()
@@ -275,7 +280,7 @@ def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl
         log.exception("[MARKET ORDER ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
 
-
+# ==============================================================================
 def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
     """Teljes (fraction=1.0) vagy részleges (pl. fraction=0.5) nyitott linear pozíció zárása reduceOnly market megbízással."""
     frac = max(0.01, min(1.0, float(fraction)))
@@ -338,7 +343,7 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
         log.exception("[CLOSE ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol} zárási hiba: {e}"}
 
-
+# ==============================================================================
 def fetch_live_trading_state() -> dict:
     """Lekéri a Bybit USDT egyenleget és az aktív linear pozíciókat."""
     try:
@@ -426,6 +431,23 @@ def fetch_live_trading_state() -> dict:
         }
 
 
+# ==============================================================================
+def invalidate_trading_state() -> None:
+    """Azonnali cache-ürítés pozíciónyitás, zárás vagy TP/SL módosítás után."""
+    with _STATE_LOCK:
+        _STATE_CACHE["ts"] = 0.0
+
+def get_trading_state(force: bool = False) -> dict:
+    """Szerveroldalon cache-elt (5s TTL) Bybit számla- és pozícióállapot."""
+    with _STATE_LOCK:
+        now = time.monotonic()
+        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
+            _STATE_CACHE["val"] = fetch_live_trading_state()
+            _STATE_CACHE["ts"] = now
+        return _STATE_CACHE["val"]
+
+
+# ==============================================================================
 def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float | None = None, fallback_sl: float | None = None, fallback_tp: float | None = None) -> dict:
     """Módosítja egy meglévő Bybit V5 linear pozíció Stop Loss és/vagy Take Profit szintjét."""
     state = fetch_live_trading_state()
