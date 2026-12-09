@@ -513,7 +513,6 @@ def build_xstocks_chart_grid(_, card_limit, active_levels):
 @callback(
     Output({"type": "xs-card-price", "symbol": ALL}, "children"),
     Output({"type": "xs-card-stats", "symbol": ALL}, "children"),
-    Output({"type": "xs-card-meta", "symbol": ALL}, "children"),
     Output("xs-market-summary-badges", "children"),
     Input("xs-lwc-timer", "n_intervals"),
     Input("xs-grid-symbols-store", "data"),
