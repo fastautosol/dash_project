@@ -824,7 +824,7 @@ def refresh_xstocks_live_account_and_positions(_, n_intervals, active_levels):
     force = triggered == "xs-active-levels-store"
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
-    positions = state.get("positions", [])
+    all_positions = state.get("positions", [])
     levels_map = active_levels or {}
 
     tradfi_syms = fetch_symbols_by_asset_type("tradfi")
