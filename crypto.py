@@ -421,7 +421,7 @@ def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, 
     is_alerts_view = sort_val == "recent_alerts"
 
     # Új alert érkezésekor csak akkor építjük újra a gridet, ha a Recent Trading Alerts nézet aktív
-    if ctx.triggered_id == "mexc-alert-cursor-store" and not is_alerts_view:
+    if ctx.triggered_id == "mexc-alert-refresh-store" and not is_alerts_view:
         return no_update, no_update
 
     # Pozíciólista változásakor ne zavarjuk meg az alert vagy a normál screener nézetet
