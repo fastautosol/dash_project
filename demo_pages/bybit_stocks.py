@@ -1,4 +1,4 @@
-# 2026.12.02 18.00  — Lightweight Charts v5 (xStocks / TradFi)
+# 2026.12.09 14.00  — Lightweight Charts v5 (xStocks / TradFi)
 import os
 import time
 from datetime import datetime
@@ -10,7 +10,7 @@ import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
 
-from demo_pages.bybit_func import send_ioc_limit_order, close_linear_position, fetch_live_trading_state
+from demo_pages.bybit_trading import send_ioc_limit_order, close_linear_position, fetch_live_trading_state
 
 # =========================================================
 # 1. DB CONNECTION (DUCKDB -> POSTGRES)
