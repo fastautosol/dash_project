@@ -1,4 +1,4 @@
-# 2026.12.04 18.00 — Bybit V5 Linear & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
+# 2026.12.09 12.00 — Bybit V5 Linear & Bronze Data Engine (Polars + DuckDB/Postgres + ccxt)
 import logging
 import os
 import re
