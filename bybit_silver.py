@@ -1,4 +1,4 @@
-# 2026.12.02 — Silver indikátor és screener
+# 2026.12.09 — Silver indikátor és screener
 import logging
 import os
 import time
