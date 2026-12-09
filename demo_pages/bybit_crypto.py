@@ -25,7 +25,6 @@ try:
     )
     from demo_pages.bybit_trading import (
         send_market_order,
-        send_ioc_limit_order,
         close_linear_position,
         fetch_live_trading_state,
         update_linear_tpsl,
@@ -46,7 +45,6 @@ except ImportError:
     )
     from bybit_trading import (
         send_market_order,
-        send_ioc_limit_order,
         close_linear_position,
         fetch_live_trading_state,
         update_linear_tpsl,
