@@ -322,3 +322,15 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
         FROM latest
         {where_clause}
     """)
+
+def fetch_symbols_by_asset_type(asset_type: str) -> set[str]:
+    """Visszaadja az adott asset_type ('crypto' vagy 'tradfi') összes ismert szimbólumát."""
+    df = _pg_pl(f"""
+        SELECT DISTINCT symbol
+        FROM bronze.bybit_candles
+        WHERE asset_type = {_sql_lit(asset_type)}
+    """)
+    if df.height == 0:
+        return set()
+    return set(df["symbol"].to_list())
+
