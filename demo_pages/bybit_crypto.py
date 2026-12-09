@@ -10,46 +10,11 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from demo_pages.bybit_func import (
-        CANDLE_MINUTES,
-        MAX_SPREAD_BPS,
-        calc_active_tpsl_pct,
-        calc_pos_margin,
-        fetch_candles,
-        fetch_screener_df,
-        fmt_price,
-        fmt_spread,
-        fmt_usdt,
-        fmt_vol,
-        is_valid_num,
-    )
-    from demo_pages.bybit_trading import (
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-        update_linear_tpsl,
-    )
+    from demo_pages.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from demo_pages.bybit_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 except ImportError:
-    from bybit_func import (
-        CANDLE_MINUTES,
-        MAX_SPREAD_BPS,
-        calc_active_tpsl_pct,
-        calc_pos_margin,
-        fetch_candles,
-        fetch_screener_df,
-        fmt_price,
-        fmt_spread,
-        fmt_usdt,
-        fmt_vol,
-        is_valid_num,
-    )
-    from bybit_trading import (
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-        update_linear_tpsl,
-    )
-
+    from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from bybit_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
@@ -240,8 +205,8 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     id={"type": "sl-pct-input", "symbol": sym},
                     type="number",
                     value=sl_val,
-                    min=0.0,
-                    max=7.0,
+                    min=1.0,
+                    max=5.0,
                     step=0.5,
                     debounce=True,
                     placeholder="SL%",
@@ -252,7 +217,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     id={"type": "tp-pct-input", "symbol": sym},
                     type="number",
                     value=tp_val,
-                    min=0.0,
+                    min=1.0,
                     max=15.0,
                     step=1,
                     debounce=True,
@@ -325,12 +290,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 trade_footer,
             ],
             style=CARD_STYLE,
-        ),
-        xs=12,
-        sm=6,
-        md=6,
-        lg=3,
-        xl=3,
+        ), xs=12, sm=6, md=4, lg=4, xl=4,
     )
 
 
@@ -360,13 +320,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
         duration=5000,
         is_open=True,
         dismissable=True,
-        style={
-            "backgroundColor": "#161920",
-            "color": "#f8f9fa",
-            "border": f"1px solid {border_col}",
-            "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)",
-            "pointerEvents": "auto",
-        },
+        style={"backgroundColor": "#161920", "color": "#f8f9fa", "border": f"1px solid {border_col}", "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)", "pointerEvents": "auto"},
     )
 
 
@@ -415,7 +369,7 @@ layout = dbc.Container(
                     dbc.Checklist(
                         id="indicator-selector",
                         options=INDICATOR_OPTIONS,
-                        value=["ema50", "vwap"],
+                        value=["ema50", "sma50"],
                         inline=True,
                         switch=True,
                         className="text-light",
@@ -442,7 +396,7 @@ layout = dbc.Container(
                 dbc.Col(
                     dcc.Dropdown(
                         id="card-limit-dropdown",
-                        options=[{"label": f"{n} charts", "value": n} for n in [8, 12, 16, 20, 40]],
+                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
                         value=12,
                         clearable=False,
                         searchable=False,
