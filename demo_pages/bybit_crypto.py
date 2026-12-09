@@ -536,7 +536,6 @@ def build_bybit_chart_grid(_, sort_val, card_limit, open_symbols, trade_log, act
 def refresh_bybit_card_stats(_, __, open_symbols):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
-    meta_ids  = [o["id"]["symbol"] for o in ctx.outputs_list[2]]
 
     open_syms = list(open_symbols or [])
     df = fetch_screener_df(include_symbols=open_syms)
@@ -544,7 +543,6 @@ def refresh_bybit_card_stats(_, __, open_symbols):
         return (
             [no_update] * len(price_ids),
             [no_update] * len(stats_ids),
-            [no_update] * len(meta_ids),
             [],
         )
 
