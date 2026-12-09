@@ -290,12 +290,6 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     className="d-flex justify-content-between mb-1",
                     style={"fontSize": "0.68rem", "fontFamily": "monospace"},
                 ),
-                html.Div(
-                    _meta_children(row),
-                    id={"type": "xs-card-meta", "symbol": sym},
-                    className="d-flex justify-content-end mb-2",
-                    style={"fontSize": "0.70rem", "fontFamily": "monospace"},
-                ),
                 html.Div(id=f"chart-{safe_id}", style={"width": "100%", "height": "170px"}),
                 trade_footer,
             ],
