@@ -1,4 +1,4 @@
-# 2026.12.09 17.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.09 19.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 import threading
 from datetime import datetime
@@ -10,10 +10,10 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from demo_pages.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from demo_pages.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from demo_pages.bybit_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 except ImportError:
-    from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from bybit_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
 # =========================================================
