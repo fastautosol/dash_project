@@ -1,4 +1,4 @@
-# 2026.12.07  15.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.09  18.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -7,9 +7,7 @@ import time
 from datetime import UTC, datetime, timedelta
 import ccxt.pro as ccxtpro
 import dlt
-
 from bybit_history import run_bybit_candles_backfill
-from bybit_silver import run_bybit_silver_transformation
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
@@ -237,7 +235,6 @@ async def db_writer_loop(pipeline) -> None:
                     log.info("[DB] %d gyertya mentve (%d pár, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
                     await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
-                    await asyncio.to_thread(run_bybit_silver_transformation)
                     
             except Exception as e:
                 log.error("[DB] Upsert / post-hook failed: %s", e)
