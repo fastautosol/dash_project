@@ -959,24 +959,29 @@ def _build_signal_toast(alert: dict) -> dbc.Toast:
 @callback(
     Output("mexc-toast-container", "children", allow_duplicate=True),
     Output("mexc-alert-cursor-store", "data"),
+    Output("mexc-alert-refresh-store", "data"),
     Input("mexc-pos-timer", "n_intervals"),
     State("mexc-alert-cursor-store", "data"),
+    State("mexc-sort-by-dropdown", "value"),
     prevent_initial_call="initial_duplicate",
 )
-def poll_mexc_alert_toasts(_, cursor):
+def poll_mexc_alert_toasts(_, cursor, sort_val):
     cur = int(cursor or 0)
     alerts = get_recent_alerts(since_uid=cur)
     if not alerts:
-        return no_update, no_update
+        return no_update, no_update, no_update
 
     latest_uid = max(int(a["uid"]) for a in alerts)
+    # A grid csak akkor épüljön újra, ha a "Recent Trading Alerts" nézet aktív
+    refresh = latest_uid if sort_val == "recent_alerts" else no_update
+
     if cur == 0:
         cutoff_ms = int((time.time() - 300) * 1000)
         alerts = [a for a in alerts if int(a["uid"]) >= cutoff_ms]
         if not alerts:
-            return no_update, latest_uid
+            return no_update, latest_uid, refresh
 
-    return [_build_signal_toast(a) for a in alerts[:3]], latest_uid
+    return [_build_signal_toast(a) for a in alerts[:3]], latest_uid, refresh
 
 
 # =========================================================
