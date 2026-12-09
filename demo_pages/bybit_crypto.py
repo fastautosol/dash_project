@@ -872,7 +872,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     force = triggered == "active-levels-store"
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
-    positions = state.get("positions", [])
+    all_positions = state.get("positions", [])
     levels_map = active_levels or {}
 
     crypto_syms = fetch_symbols_by_asset_type("crypto")
