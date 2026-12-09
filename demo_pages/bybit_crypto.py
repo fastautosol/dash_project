@@ -525,7 +525,6 @@ def build_bybit_chart_grid(_, sort_val, card_limit, open_symbols, trade_log, act
 @callback(
     Output({"type": "card-price", "symbol": ALL}, "children"),
     Output({"type": "card-stats", "symbol": ALL}, "children"),
-    Output({"type": "card-meta", "symbol": ALL}, "children"),
     Output("market-summary-badges", "children"),
     Input("lwc-timer", "n_intervals"),
     Input("grid-symbols-store", "data"),
