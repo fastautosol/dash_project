@@ -168,23 +168,14 @@ def _pick_default_leverage(max_lev) -> int:
 
 
 def _stats_children(row: dict) -> list:
-    r15_txt, r15_cls = _fmt_pct(row.get("r15"))
-    r30_txt, r30_cls = _fmt_pct(row.get("r30"))
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
     r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
-    return [
-        html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
-        html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
-        html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
-        html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
-        html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
-    ]
-
-
-def _meta_children(row: dict) -> list:
     spread_txt = fmt_spread(row.get("spread_bps"))
     return [
+        html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
+        html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
         html.Span([html.Span("Spread: ", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
+        html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
     ]
 
 
