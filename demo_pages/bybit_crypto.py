@@ -1,4 +1,4 @@
-# 2026.12.09 16.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.09 17.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 import threading
 from datetime import datetime
@@ -68,8 +68,6 @@ SORT_OPTIONS = [
     {"label": "OI (USDT)", "value": "oi_usdt:desc"},
     {"label": "OI 15m (%)", "value": "oi_chg_15m:desc"},
     {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
-    {"label": "Funding High (%)", "value": "funding:desc"},
-    {"label": "Funding Low (%)", "value": "funding:asc"},
 ]
 _SORT_COLUMNS = {opt["value"].split(":")[0] for opt in SORT_OPTIONS}
 
@@ -109,16 +107,6 @@ def _fmt_pct(val) -> tuple[str, str]:
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
     return f"{sign}{val:.1f}%", color
 
-
-def _fmt_funding(val) -> tuple[str, str]:
-    if not is_valid_num(val):
-        return "—", "text-secondary"
-    pct = val * 100.0
-    sign = "+" if pct > 0 else ""
-    cls = "text-warning" if abs(pct) >= 0.03 else ("text-success" if pct < 0 else "text-light")
-    return f"{sign}{pct:.4f}%", cls
-
-
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
     if not is_valid_num(oi_usdt) or oi_usdt <= 0:
         return [html.Span("—", className="text-secondary")]
@@ -127,7 +115,6 @@ def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
         chg_txt, chg_cls = _fmt_pct(oi_chg_15m)
         parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
     return parts
-
 
 def _pick_default_leverage(max_lev) -> int:
     if not is_valid_num(max_lev) or max_lev <= 0:
@@ -139,11 +126,11 @@ def _pick_default_leverage(max_lev) -> int:
 
 def _stats_children(row: dict) -> list:
     r15_txt, r15_cls = _fmt_pct(row.get("r15"))
-    r30_txt, r30_cls = _fmt_pct(row.get("r30"))
     r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
-    r24h_txt, r24h_cls = _fmt_pct(row.get("r24h"))
+    spread_txt = fmt_spread(row.get("spread_bps"))
+
     return [
-        html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
+     
         html.Span([html.Span("30m:", className="text-secondary"), html.Span(r30_txt, className=r30_cls)]),
         html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
         html.Span([html.Span("24h:", className="text-secondary"), html.Span(r24h_txt, className=r24h_cls)]),
@@ -153,7 +140,7 @@ def _stats_children(row: dict) -> list:
 
 def _meta_children(row: dict) -> list:
     fund_txt, fund_cls = _fmt_funding(row.get("funding"))
-    spread_txt = fmt_spread(row.get("spread_bps"))
+ 
     return [
         html.Span([html.Span("Fund: ", className="text-secondary"), html.Span(fund_txt, className=fund_cls)]),
         html.Span([html.Span("OI: ", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
