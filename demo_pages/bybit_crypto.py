@@ -894,6 +894,9 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     positions = state.get("positions", [])
     levels_map = active_levels or {}
 
+    crypto_syms = fetch_symbols_by_asset_type("crypto")
+    positions = [p for p in all_positions if p.get("symbol") in crypto_syms] if crypto_syms else []
+
     # Sync live Bybit TP / SL / Entry levels to charts on initial load and timer refresh
     if state.get("ok") and triggered != "active-levels-store":
         live_levels = {}
@@ -919,19 +922,19 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         levels_out = no_update
 
     pos_margins = [calc_pos_margin(p) for p in positions]
-    api_used_margin = float(summary.get("used_usdt") or 0.0)
-    total_used_margin = api_used_margin if api_used_margin > 0 else sum(pos_margins)
-
-    upnl_val = float(summary.get("total_upnl") or 0.0)
+    total_used_margin = sum(pos_margins)
+    total_notional = sum(float(p.get("notional") or 0.0) for p in positions)
+    upnl_val = sum(float(p.get("upnl") or 0.0) for p in positions)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
 
     kpi_items = [
         ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
         ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),
-        ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
-        ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
+        ("Crypto Margin", fmt_usdt(total_used_margin), "text-warning"),
+        ("Crypto Notional", fmt_usdt(total_notional), "text-light"),
+        ("Crypto uPnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
+
 
     kpi_cards = dbc.Row(
         [
