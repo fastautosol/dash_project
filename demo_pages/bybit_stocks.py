@@ -542,8 +542,7 @@ def refresh_xstocks_card_stats(_, __):
     rows = {r["symbol"]: r for r in df.to_dicts()}
     prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
     stats  = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
-    metas  = [_meta_children(rows[s]) if s in rows else no_update for s in meta_ids]
-    return prices, stats, metas, badges
+    return prices, stats, badges
 
 
 @callback(
