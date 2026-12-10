@@ -1,4 +1,4 @@
-# 2026.12.09 19.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.10 9.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -130,7 +130,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     if isinstance(active_pos, dict):
         sl_val, tp_val = calc_active_tpsl_pct(active_pos)
     else:
-        sl_val, tp_val = 1.0, 1.0
+        sl_val, tp_val = 3.0, 5.0
 
     if is_spot:
         trade_footer = html.Div(
@@ -189,7 +189,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     size="sm",
                     n_clicks=0,
                     className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 8px", "flexShrink": "0"},
                 ),
                 dbc.Button(
                     "SHORT",
@@ -198,7 +198,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     size="sm",
                     n_clicks=0,
                     className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 8px", "flexShrink": "0"},
                 ),
             ],
             className="d-flex align-items-center gap-1 mt-2 pt-2",
