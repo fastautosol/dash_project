@@ -1,4 +1,4 @@
-# 2026.12.10 15.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.10 18.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -167,8 +167,8 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     step=0.5,
                     debounce=True,
                     placeholder="SL%",
-                    size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                    className="tpsl-input",
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "padding": "2px 2px 2px 6px", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Input(
                     id={"type": "tp-pct-input", "symbol": sym},
@@ -179,8 +179,8 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     step=1,
                     debounce=True,
                     placeholder="TP%",
-                    size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
+                    className="tpsl-input",
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "padding": "2px 2px 2px 6px", "flexShrink": "0", "borderColor": "#1f4e38"},
                 ),
                 dbc.Button(
                     "LONG",
@@ -274,6 +274,9 @@ dash.register_page(__name__, path="/", name="Bybit Crypto", order=0, assets_fold
 
 layout = dbc.Container(
     [
+        html.Style(""" .tpsl-input::-webkit-inner-spin-button, .tpsl-input::-webkit-outer-spin-button {
+            opacity: 1; width: 20px; height: 28px; cursor: pointer;} """),
+
         html.Div(id="page-load-trigger", style={"display": "none"}),
         html.Div(id="lwc-render-trigger", style={"display": "none"}),
         dcc.Interval(id="lwc-timer", interval=CHART_REFRESH_MS, n_intervals=0),
