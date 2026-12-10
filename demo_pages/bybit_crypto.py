@@ -142,7 +142,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
         trade_footer = html.Div(
             [
                 dbc.Select(id={"type": "lev-select", "symbol": sym}, options=LEVERAGE_OPTIONS, value=default_lev, size="sm",
-                    style={**TRADE_INPUT_STYLE, "fontSize": "0.84rem", "width": "55px", "height": "30px", "padding": "0 15px 0 5px", "flexShrink": "0"},
+                    style={**TRADE_INPUT_STYLE, "fontSize": "0.84rem", "width": "55px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"},
                 ),
                 dbc.Input(
                     id={"type": "qty-input", "symbol": sym}, type="text", inputMode="decimal", value="0.1", placeholder="Size", size="sm",
@@ -157,10 +157,10 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     style={ **TRADE_INPUT_STYLE, "width": "45px", "height": "25px",  "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Button("LONG", id={"type": "long-btn", "symbol": sym}, color="success", size="sm", n_clicks=0, className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 7px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 5px", "flexShrink": "0"},
                 ),
                 dbc.Button("SHORT", id={"type": "short-btn", "symbol": sym}, color="danger", size="sm", n_clicks=0, className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 7px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 5px", "flexShrink": "0"},
                 ),
             ],
             className="d-flex align-items-center gap-1 mt-2 pt-2",
