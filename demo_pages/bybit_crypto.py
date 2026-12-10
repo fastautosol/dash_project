@@ -136,7 +136,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
         trade_footer = html.Div(
             "SPOT instrument (linear trading unavailable)",
             className="text-secondary text-center mt-2 pt-2",
-            style={"borderTop": "1px solid #23272f", "fontSize": "0.72rem", "fontFamily": "monospace", "height": "37px"},
+            style={"borderTop": "1px solid #23272f", "fontSize": "0.72rem", "fontFamily": "monospace", "height": "35px"},
         )
     else:
         trade_footer = html.Div(
@@ -146,21 +146,21 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 ),
                 dbc.Input(
                     id={"type": "qty-input", "symbol": sym}, type="text", inputMode="decimal", value="0.1", placeholder="Size", size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
+                    style={**TRADE_INPUT_STYLE, "minWidth": "55px", "zoom": "1.2", "flex": "1"},
                 ),
                 dbc.Input(id={"type": "sl-pct-input", "symbol": sym}, type="number", value=sl_val,
                     min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "width": "50px", "height": "25px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "25px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Input(id={"type": "tp-pct-input", "symbol": sym}, type="number", value=tp_val,
                     min=1.0, max=15.0, step=1, debounce=True, placeholder="TP%",
-                    style={ **TRADE_INPUT_STYLE, "width": "50px", "height": "20px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                    style={ **TRADE_INPUT_STYLE, "width": "45px", "height": "25px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Button("LONG", id={"type": "long-btn", "symbol": sym}, color="success", size="sm", n_clicks=0, className="fw-bold",
                     style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
                 ),
                 dbc.Button("SHORT", id={"type": "short-btn", "symbol": sym}, color="danger", size="sm", n_clicks=0, className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 7px", "flexShrink": "0"},
                 ),
             ],
             className="d-flex align-items-center gap-1 mt-2 pt-2",
