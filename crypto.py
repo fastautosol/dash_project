@@ -176,34 +176,25 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
 
     trade_footer = html.Div(
         [
-            dbc.Select(
-                id={"type": "mexc-lev-select", "symbol": sym},
-                options=LEVERAGE_OPTIONS,
-                value=default_lev,
-                size="sm",
-                style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
+            dbc.Select(id={"type": "mexc-lev-select", "symbol": sym}, options=LEVERAGE_OPTIONS, value=default_lev, size="sm",
+                style={**TRADE_INPUT_STYLE, "width": "60px", "flexShrink": "0"},
             ),
-            dbc.Input(
-                id={"type": "mexc-qty-input", "symbol": sym}, type="text", inputMode="decimal",
+            dbc.Input(id={"type": "mexc-qty-input", "symbol": sym}, type="text", inputMode="decimal",
                 value=1, placeholder="Size", size="sm",
-                style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
+                style={**TRADE_INPUT_STYLE, "minWidth": "50px", "flex": "1"},
             ),
-            dbc.Input(
-                id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
+            dbc.Input(id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
                 value=sl_val, min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
             ),
-            dbc.Input(
-                id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
+            dbc.Input(id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
                 value=tp_val, min=1, max=15.0, step=1, debounce=True, placeholder="TP%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "50px", "flexShrink": "0", "borderColor": "#1f4e38"},
             ),
-            dbc.Button(
-                "LONG", id={"type": "mexc-long-btn", "symbol": sym}, color="success", size="sm", n_clicks=0, className="fw-bold",
+            dbc.Button("LONG", id={"type": "mexc-long-btn", "symbol": sym}, color="success", size="sm", n_clicks=0, className="fw-bold",
                 style={"fontSize": "0.70rem", "height": "25px", "padding": "0 5px", "flexShrink": "0"},
             ),
-            dbc.Button(
-                "SHORT", id={"type": "mexc-short-btn", "symbol": sym}, color="danger", size="sm", n_clicks=0, className="fw-bold",
+            dbc.Button("SHORT", id={"type": "mexc-short-btn", "symbol": sym}, color="danger", size="sm", n_clicks=0, className="fw-bold",
                 style={"fontSize": "0.70rem", "height": "25px", "padding": "0 5px", "flexShrink": "0"},
             ),
         ],
