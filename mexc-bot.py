@@ -293,6 +293,28 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
 
 # =========================
+# PUSH ALERTS
+# =========================
+_alert_eval_in_flight = False
+
+def _push_alert_evaluation() -> None:
+    global _alert_eval_in_flight
+    if not ALERT_EVAL_URL or _alert_eval_in_flight:
+        return
+    _alert_eval_in_flight = True
+    try:
+        req = urllib.request.Request(ALERT_EVAL_URL, data=json.dumps({}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            if res.get("triggered", 0) > 0:
+                log.info(f"[ALERT] Triggered {res['triggered']} signal(s) out of {res.get('evaluated', 0)}")
+    except Exception as e:
+        log.warning(f"[ALERT] Evaluation push failed: {type(e).__name__}: {e}")
+    finally:
+        _alert_eval_in_flight = False
+
+
+# =========================
 # DB WRITER & CLEANUP LOOP
 # =========================
 async def db_writer_loop(pipeline) -> None:
