@@ -172,7 +172,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     if isinstance(active_pos, dict):
         sl_val, tp_val = calc_active_tpsl_pct(active_pos)
     else:
-        sl_val, tp_val = 3.0, 3.0
+        sl_val, tp_val = 3.0, 5.0
 
     trade_footer = html.Div(
         [
@@ -196,15 +196,15 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
             dbc.Input(
                 id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
                 value=tp_val, min=1, max=15.0, step=1, debounce=True, placeholder="TP%", size="sm",
-                style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
+                style={**TRADE_INPUT_STYLE, "width": "50px", "flexShrink": "0", "borderColor": "#1f4e38"},
             ),
             dbc.Button(
                 "LONG", id={"type": "mexc-long-btn", "symbol": sym}, color="success", size="sm", n_clicks=0, className="fw-bold",
-                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 5px", "flexShrink": "0"},
             ),
             dbc.Button(
                 "SHORT", id={"type": "mexc-short-btn", "symbol": sym}, color="danger", size="sm", n_clicks=0, className="fw-bold",
-                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
+                style={"fontSize": "0.70rem", "height": "25px", "padding": "0 5px", "flexShrink": "0"},
             ),
         ],
         className="d-flex align-items-center gap-1 mt-2 pt-2",
