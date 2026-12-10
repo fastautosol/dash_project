@@ -177,11 +177,11 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
     trade_footer = html.Div(
         [
             dbc.Select(id={"type": "mexc-lev-select", "symbol": sym}, options=LEVERAGE_OPTIONS, value=default_lev, size="sm",
-                style={**TRADE_INPUT_STYLE, "width": "60px", "flexShrink": "0"},
+                style={**TRADE_INPUT_STYLE, "width": "65px", "flexShrink": "0"},
             ),
             dbc.Input(id={"type": "mexc-qty-input", "symbol": sym}, type="text", inputMode="decimal",
                 value=1, placeholder="Size", size="sm",
-                style={**TRADE_INPUT_STYLE, "minWidth": "50px", "flex": "1"},
+                style={**TRADE_INPUT_STYLE, "minWidth": "45px", "flex": "1"},
             ),
             dbc.Input(id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
                 value=sl_val, min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
