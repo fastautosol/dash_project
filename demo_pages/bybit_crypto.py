@@ -1,4 +1,4 @@
-# 2026.12.10 9.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.10 11.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -49,7 +49,7 @@ TRADE_INPUT_STYLE = {
     "padding": "2px 5px",
 }
 
-LEVERAGE_VALUES = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
+LEVERAGE_VALUES = [5, 10, 15, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 SORT_OPTIONS = [
@@ -146,7 +146,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     options=LEVERAGE_OPTIONS,
                     value=default_lev,
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "flexShrink": "0"},
                 ),
                 dbc.Input(
                     id={"type": "qty-input", "symbol": sym},
@@ -156,19 +156,19 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     step="0.1",
                     placeholder="Size",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
+                    style={**TRADE_INPUT_STYLE, "minWidth": "55px", "height": "30px", "flex": "1"},
                 ),
                 dbc.Input(
                     id={"type": "sl-pct-input", "symbol": sym},
                     type="number",
                     value=sl_val,
-                    min=1.0,
+                    min=0.5,
                     max=5.0,
                     step=0.5,
                     debounce=True,
                     placeholder="SL%",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Input(
                     id={"type": "tp-pct-input", "symbol": sym},
@@ -180,7 +180,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     debounce=True,
                     placeholder="TP%",
                     size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#1f4e38"},
+                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "flexShrink": "0", "borderColor": "#1f4e38"},
                 ),
                 dbc.Button(
                     "LONG",
