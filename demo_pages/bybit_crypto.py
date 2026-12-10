@@ -179,8 +179,14 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     step=1,
                     debounce=True,
                     placeholder="TP%",
-                    className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "padding": "2px 2px 2px 6px", "flexShrink": "0", "borderColor": "#1f4e38"},
+                     style={
+                        **TRADE_INPUT_STYLE,
+                        "width": "55px",
+                        "height": "30px",
+                        "zoom": "1.2",
+                        "flexShrink": "0",
+                        "borderColor": "#5c2b2e",
+                    },
                 ),
                 dbc.Button(
                     "LONG",
@@ -274,9 +280,6 @@ dash.register_page(__name__, path="/", name="Bybit Crypto", order=0, assets_fold
 
 layout = dbc.Container(
     [
-        html.Style(""" .tpsl-input::-webkit-inner-spin-button, .tpsl-input::-webkit-outer-spin-button {
-            opacity: 1; width: 20px; height: 28px; cursor: pointer;} """),
-
         html.Div(id="page-load-trigger", style={"display": "none"}),
         html.Div(id="lwc-render-trigger", style={"display": "none"}),
         dcc.Interval(id="lwc-timer", interval=CHART_REFRESH_MS, n_intervals=0),
