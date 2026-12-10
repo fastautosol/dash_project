@@ -182,7 +182,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                      style={
                         **TRADE_INPUT_STYLE,
                         "width": "55px",
-                        "height": "30px",
+                        "height": "25px",
                         "zoom": "1.2",
                         "flexShrink": "0",
                         "borderColor": "#5c2b2e",
