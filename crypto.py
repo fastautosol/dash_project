@@ -1,4 +1,4 @@
-# 2026.12.08  18.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.10  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -184,8 +184,8 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0"},
             ),
             dbc.Input(
-                id={"type": "mexc-qty-input", "symbol": sym}, type="number",
-                value=1, min=0.1, step="0.1", placeholder="Size", size="sm",
+                id={"type": "mexc-qty-input", "symbol": sym}, type="text", inputMode="decimal",
+                value=1, placeholder="Size", size="sm",
                 style={**TRADE_INPUT_STYLE, "minWidth": "55px", "flex": "1"},
             ),
             dbc.Input(
