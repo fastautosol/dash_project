@@ -8,6 +8,7 @@ import logging
 import os
 import json
 import urllib.request
+import random
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
@@ -89,7 +90,7 @@ state = MarketState()
 
 
 def _create_mexc_client() -> ccxtpro.mexc:
-    return ccxtpro.mexc({"enableRateLimit": True, "options": {"defaultType": "swap"}})
+    return ccxtpro.mexc({"enableRateLimit": True, "options": {"defaultType": "swap", "keepAlive": 15000, "newUpdates": True}})
 
 
 # =========================
