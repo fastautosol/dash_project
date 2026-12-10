@@ -1,4 +1,4 @@
-# 2026.12.10  19.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (Optimized)
+# 2026.12.10  19.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot
 import asyncio
 import ccxt.pro as ccxtpro
 import dlt
@@ -156,16 +156,57 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
 
 
 # =========================
-# WEBSOCKET — 5M OHLCV WATCHER
+# WEBSOCKET SHARD POOL & 5M OHLCV WATCHER
 # =========================
-async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: float = 0.0) -> None:
+class WsShardPool:
+    def __init__(self) -> None:
+        self.clients: list[ccxtpro.mexc] = []
+        self.counts: list[int] = []
+        self.locks: list[asyncio.Lock] = []
+
+    def assign(self) -> int:
+        for idx, count in enumerate(self.counts):
+            if count < WS_SHARD_SIZE:
+                self.counts[idx] += 1
+                return idx
+        self.clients.append(_create_mexc_client())
+        self.counts.append(1)
+        self.locks.append(asyncio.Lock())
+        return len(self.clients) - 1
+
+    def release(self, idx: int) -> None:
+        if 0 <= idx < len(self.counts):
+            self.counts[idx] = max(0, self.counts[idx] - 1)
+
+    def get(self, idx: int) -> ccxtpro.mexc:
+        return self.clients[idx]
+
+    async def reset(self, idx: int, failed_client: ccxtpro.mexc) -> None:
+        """Shard-szintű zárás és új kliens létrehozása (30 pár közül egyszerre csak 1 futtatja)."""
+        async with self.locks[idx]:
+            if self.clients[idx] is not failed_client:
+                return
+            log.warning(f"[WS SHARD {idx}] Resetting dead WebSocket client...")
+            try:
+                await failed_client.close()
+            except Exception:
+                pass
+            self.clients[idx] = _create_mexc_client()
+            await asyncio.sleep(1.5)
+
+    async def close_all(self) -> None:
+        await asyncio.gather(*(c.close() for c in self.clients), return_exceptions=True)
+
+
+async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: str, start_delay: float = 0.0) -> None:
     if start_delay > 0:
         await asyncio.sleep(start_delay)
 
     ws_symbol = to_linear(symbol)
     while True:
+        exchange = shard_pool.get(shard_idx)
         try:
-            ohlcv = await asyncio.wait_for(exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=60.0)
+            ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2)
             if ohlcv:
                 sym_bars = state.ohlcv.setdefault(symbol, {})
                 for bar in ohlcv[-2:]:
@@ -177,33 +218,23 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.mexc, symbol: str, start_delay: f
             try:
                 if hasattr(exchange, "un_watch_ohlcv"):
                     await asyncio.wait_for(exchange.un_watch_ohlcv(ws_symbol, timeframe=TIMEFRAME), timeout=3.0)
-            except Exception:
+            except BaseException:
                 pass
             break
         except Exception as e:
             err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
-            log.warning(f"[WS] {symbol} error ({err_txt}) — reconnecting in 3s")
-            await asyncio.sleep(3)
+            log.warning(f"[WS] {symbol} error ({err_txt}) — reconnecting")
+            await shard_pool.reset(shard_idx, exchange)
+            await asyncio.sleep(random.uniform(0.3, 2.5))
 
 
 # =========================
 # UNIVERSE & TICKER LOOP
 # =========================
 async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
-    ws_clients: list[ccxtpro.mexc] = []
-    ws_client_counts: list[int] = []
+    shard_pool = WsShardPool()
     watcher_tasks: dict[str, tuple[asyncio.Task, int]] = {}
     last_market_reload = time.time()
-
-    def _assign_ws_client() -> tuple[ccxtpro.mexc, int]:
-        for idx, count in enumerate(ws_client_counts):
-            if count < WS_SHARD_SIZE:
-                ws_client_counts[idx] += 1
-                return ws_clients[idx], idx
-        client = _create_mexc_client()
-        ws_clients.append(client)
-        ws_client_counts.append(1)
-        return client, len(ws_clients) - 1
 
     try:
         while True:
@@ -222,7 +253,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 for sym in removed:
                     task, shard_idx = watcher_tasks.pop(sym)
                     task.cancel()
-                    ws_client_counts[shard_idx] = max(0, ws_client_counts[shard_idx] - 1)
+                    shard_pool.release(shard_idx)
                     state.ohlcv.pop(sym, None)
                     state.flushed_bars.pop(sym, None)
                     removed_tasks.append(task)
@@ -232,9 +263,12 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
                 added = [s for s in selected if s not in watcher_tasks]
                 for i, sym in enumerate(added):
-                    client, shard_idx = _assign_ws_client()
-                    delay = i * 0.05  # Global 20 subs/sec rate-safe stagger across all shards
-                    t = asyncio.create_task(watch_ohlcv_symbol(client, sym, start_delay=delay), name=f"ws-mexc-{sym}")
+                    shard_idx = shard_pool.assign()
+                    delay = i * 0.05
+                    t = asyncio.create_task(
+                        watch_ohlcv_symbol(shard_pool, shard_idx, sym, start_delay=delay),
+                        name=f"ws-mexc-{sym}",
+                    )
                     watcher_tasks[sym] = (t, shard_idx)
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
@@ -242,7 +276,8 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 log.info("")
                 log.info(
                     f"[TICKER/UNIVERSE] Active: {len(watcher_tasks)} pairs (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(removed)} | WS shards: {len(ws_clients)}")
+                    f"+{len(added)} / -{len(removed)} | WS shards: {len(shard_pool.clients)}"
+                )
             except Exception as e:
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
 
@@ -253,26 +288,8 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
             task.cancel()
         if remaining_tasks:
             await asyncio.gather(*remaining_tasks, return_exceptions=True)
-        await asyncio.gather(*(client.close() for client in ws_clients), return_exceptions=True)
+        await shard_pool.close_all()
         log.info("[WS] All watchers stopped. WebSocket clients closed.")
-
-
-_alert_eval_in_flight = False
-def _push_alert_evaluation() -> None:
-    global _alert_eval_in_flight
-    if not ALERT_EVAL_URL or _alert_eval_in_flight:
-        return
-    _alert_eval_in_flight = True
-    try:
-        req = urllib.request.Request(ALERT_EVAL_URL, data=json.dumps({}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            res = json.loads(resp.read().decode("utf-8"))
-            if res.get("triggered", 0) > 0:
-                log.info(f"[ALERT] Triggered {res['triggered']} signal(s) out of {res.get('evaluated', 0)}")
-    except Exception as e:
-        log.warning(f"[ALERT] Evaluation push failed: {type(e).__name__}: {e}")
-    finally:
-        _alert_eval_in_flight = False
 
 
 # =========================
