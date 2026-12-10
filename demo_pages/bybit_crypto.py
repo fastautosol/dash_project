@@ -189,7 +189,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     size="sm",
                     n_clicks=0,
                     className="fw-bold",
-                    style={"fontSize": "0.70rem", "padding": "0 8px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
                 ),
                 dbc.Button(
                     "SHORT",
@@ -198,7 +198,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     size="sm",
                     n_clicks=0,
                     className="fw-bold",
-                    style={"fontSize": "0.70rem", "padding": "0 8px", "flexShrink": "0"},
+                    style={"fontSize": "0.70rem", "height": "25px", "padding": "0 8px", "flexShrink": "0"},
                 ),
             ],
             className="d-flex align-items-center gap-1 mt-2 pt-2",
