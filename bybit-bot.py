@@ -166,7 +166,7 @@ async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
             state.active_markets = new_active
             state.ticker_cache = new_tickers
             await sync_ws_tasks(ex_linear)
-            log.info("[TICKER] Aktív linear párok (>=1M turnover): %d | WS taskok: %d", len(new_active), len(state.ws_tasks))
+            log.info("[TICKER] Active linear pairs: %d | WS tasks: %d", len(new_active), len(state.ws_tasks))
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -234,7 +234,7 @@ async def db_writer_loop(pipeline) -> None:
                     log.info("")
                     log.info("----- Cycle Start -----")
                     await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
-                    log.info("[DB] %d gyertya mentve (%d pár, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
+                    log.info("[DB] %d candles saved (%d pár, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
                     if now - state.last_backfill >= BACKFILL_INTERVAL:
                         await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
