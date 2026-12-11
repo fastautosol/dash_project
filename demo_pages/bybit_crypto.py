@@ -999,7 +999,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Symbol"),
                     html.Th("Side"),
                     html.Th("Size"),
-                    html.Th("Leverage"),
+                    html.Th("LevX"),
                     html.Th("Entry Price"),
                     html.Th("Mark Price"),
                     html.Th("Take Profit"),
