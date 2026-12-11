@@ -1,4 +1,4 @@
-# 2026.12.09 19.00 — Bybit V5 Linear Trading & Account Engine
+# 2026.12.11 19.00 — Bybit V5 Linear Trading & Account Engine
 import logging
 import os
 import time
@@ -10,7 +10,7 @@ log = logging.getLogger("bybit_trading")
 API_KEY    = os.getenv("BYBIT_API_KEY", "")
 API_SECRET = os.getenv("BYBIT_API_SECRET", "")
 
-STATE_TTL_SEC = 5.0
+STATE_TTL_SEC = 4.0
 _STATE_CACHE: dict = {"ts": 0.0, "val": None}
 _STATE_LOCK = threading.Lock()
 
