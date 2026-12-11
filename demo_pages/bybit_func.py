@@ -2,6 +2,7 @@
 import math
 import os
 import re
+import time
 from zoneinfo import ZoneInfo
 
 import duckdb
@@ -17,9 +18,10 @@ DB_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 DB_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 
 TZ_BUDAPEST    = ZoneInfo("Europe/Budapest")
-MAX_CANDLES    = 150      # Number of 5m candles displayed per chart
+TIMEFRAME      = "3m"
+CANDLE_MINUTES = 3        # bronze.bybit_candles timeframe (3m)
+MAX_CANDLES    = 150      # Number of 3m candles displayed per chart
 WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50 and EMA50
-CANDLE_MINUTES = 5        # bronze.bybit_candles timeframe (5m)
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
 SHA_LEN        = 50       # Smoothed Heikin Ashi EMA length
@@ -238,7 +240,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
 
 
 def fetch_candles(symbols) -> dict[str, dict]:
-    """Fetch 5m candles, technical indicators, SHA50, and OI/funding series from bronze.bybit_candles."""
+    """Fetch 3m candles, technical indicators, SHA50, and OI/funding series from bronze.bybit_candles."""
     syms = _safe_symbols(symbols)
     if not syms:
         return {}
@@ -266,7 +268,7 @@ def fetch_candles(symbols) -> dict[str, dict]:
 
 def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS,
     symbols: list[str] | tuple[str, ...] | None = None, include_symbols: list[str] | tuple[str, ...] | None = None) -> pl.DataFrame:
-    """Compute screener returns, volume ratio, orderbook, and OI metrics from bronze.bybit_candles."""
+    """Compute screener returns, volume ratio, orderbook, and OI metrics from bronze.bybit_candles (3m bars)."""
     explicit_syms = _safe_symbols(symbols) if symbols is not None else None
     if explicit_syms is not None:
         if not explicit_syms:
@@ -297,12 +299,12 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
         ),
         recent AS (
             SELECT *,
-                LAG(close, 3)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
-                LAG(close, 6)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
-                LAG(close, 12)   OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
-                LAG(oi_usdt, 3)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
-                LAG(oi_usdt, 12) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,
-                volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 12 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
+                LAG(close, 5)     OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
+                LAG(close, 10)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
+                LAG(close, 20)    OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
+                LAG(oi_usdt, 5)   OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
+                LAG(oi_usdt, 20)  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,
+                volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN 20 PRECEDING AND 1 PRECEDING), 0) AS vol_ratio
             FROM base
         ),
         latest AS (
