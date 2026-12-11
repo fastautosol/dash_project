@@ -1,4 +1,4 @@
-// 2026.12.09  16.00
+// 2026.12.11  17.00
 (() => {
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
@@ -45,24 +45,6 @@
         }
         return new Date(time);
     }
-
-    const RAW_CANDLE_COLORS = {
-        upColor: "#198754",
-        downColor: "#dc3545",
-        borderUpColor: "#198754",
-        borderDownColor: "#dc3545",
-        wickUpColor: "#198754",
-        wickDownColor: "#dc3545",
-    };
-
-    const DIMMED_CANDLE_COLORS = {
-        upColor: "rgba(25, 135, 84, 0.18)",
-        downColor: "rgba(220, 53, 69, 0.18)",
-        borderUpColor: "rgba(25, 135, 84, 0.25)",
-        borderDownColor: "rgba(220, 53, 69, 0.25)",
-        wickUpColor: "rgba(25, 135, 84, 0.25)",
-        wickDownColor: "rgba(220, 53, 69, 0.25)",
-    };
 
     const addCandles = (chart, opts) =>
         typeof chart.addCandlestickSeries === "function"
@@ -210,19 +192,24 @@
             },
         });
 
-        const candleSeries = addCandles(chart, {
-            ...RAW_CANDLE_COLORS,
-        });
-
         const shaSeries = addCandles(chart, {
-            upColor: "#22c55e",
-            downColor: "#ef4444",
-            borderUpColor: "#22c55e",
-            borderDownColor: "#ef4444",
-            wickUpColor: "#22c55e",
-            wickDownColor: "#ef4444",
+            upColor: "orange",
+            downColor: "purple",
+            borderUpColor: "orange",
+            borderDownColor: "purple",
+            wickUpColor: "orange",
+            wickDownColor: "purple",
             lastValueVisible: false,
             priceLineVisible: false,
+        });
+
+        const candleSeries = addCandles(chart, {
+            upColor: "#198754",
+            downColor: "#dc3545",
+            borderUpColor: "#198754",
+            borderDownColor: "#dc3545",
+            wickUpColor: "#198754",
+            wickDownColor: "#dc3545",
         });
 
         const baseLineOpts = {
@@ -254,7 +241,16 @@
         });
         resizeObserver.observe(container);
 
-        const state = {container, chart, candleSeries, shaSeries, seriesMap, priceLines: [], resizeObserver, initializedFit: false};
+        const state = {
+            container,
+            chart,
+            candleSeries,
+            shaSeries,
+            seriesMap,
+            priceLines: [],
+            resizeObserver,
+            initializedFit: false,
+        };
         chartRegistry.set(sym, state);
         return state;
     }
@@ -266,7 +262,6 @@
 
         const chartsData = payload.charts;
         const activeIndicators = new Set(indicators || []);
-        const showSHA = activeIndicators.has("sha50");
 
         // Rácsból kikerült szimbólumok takarítása
         for (const sym of Array.from(chartRegistry.keys())) {
@@ -287,17 +282,14 @@
 
             const candles = data.candles || [];
             const indRows = data.indicators || [];
-            const shaRows = data.sha50 || [];
             const priceFormat = getPriceFormat(candles);
 
-            state.candleSeries.applyOptions({
-                priceFormat,
-                ...(showSHA ? DIMMED_CANDLE_COLORS : RAW_CANDLE_COLORS),
-            });
+            state.candleSeries.applyOptions({ priceFormat });
             state.candleSeries.setData(candles);
 
+            const showSha = activeIndicators.has("sha50");
             state.shaSeries.applyOptions({ priceFormat });
-            state.shaSeries.setData(showSHA ? shaRows : []);
+            state.shaSeries.setData(showSha ? (data.sha50 || []) : []);
 
             state.seriesMap.ema50.setData(activeIndicators.has("ema50") ? extractLinePoints(indRows, "ema50") : []);
             state.seriesMap.sma50.setData(activeIndicators.has("sma50") ? extractLinePoints(indRows, "sma50") : []);
@@ -324,5 +316,3 @@
         return Date.now();
     };
 })();
-
-
