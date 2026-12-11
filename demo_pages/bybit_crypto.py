@@ -83,6 +83,17 @@ def _fmt_pct(val) -> tuple[str, str]:
     color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
     return f"{sign}{val:.1f}%", color
 
+
+def _fmt_fee(val: float | None) -> str:
+    if not is_valid_num(val):
+        return "—"
+    v = float(val)
+    if abs(v) < 1e-6:
+        return "0.00 USDT"
+    sign = "+" if v > 0 else ""
+    return f"{sign}{v:.3f} USDT"
+
+
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
     if not is_valid_num(oi_usdt) or oi_usdt <= 0:
         return [html.Span("—", className="text-secondary")]
@@ -852,16 +863,31 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     total_used_margin = sum(pos_margins)
     total_notional = sum(float(p.get("notional") or 0.0) for p in positions)
     upnl_val = sum(float(p.get("upnl") or 0.0) for p in positions)
+    total_fee_val = sum(float(p.get("total_fee_pnl") or 0.0) for p in positions)
+    net_upnl_val = upnl_val + total_fee_val
+
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
+    net_cls = "text-success" if net_upnl_val > 0 else ("text-danger" if net_upnl_val < 0 else "text-secondary")
+    fee_cls = "text-warning" if total_fee_val < 0 else ("text-success" if total_fee_val > 0 else "text-secondary")
+
+    upnl_sub = html.Div(
+        [
+            html.Span("Net: ", className="text-secondary"),
+            html.Span(fmt_usdt(net_upnl_val, signed=True), className=f"fw-semibold {net_cls}"),
+            html.Span(" | Fee: ", className="text-secondary"),
+            html.Span(fmt_usdt(total_fee_val, signed=True), className=fee_cls),
+        ],
+        className="mt-1",
+        style={"fontFamily": "monospace", "fontSize": "0.72rem"},
+    )
 
     kpi_items = [
-        ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
-        ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Crypto Margin", fmt_usdt(total_used_margin), "text-warning"),
-        ("Crypto Notional", fmt_usdt(total_notional), "text-light"),
-        ("Crypto uPnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
+        ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info", None),
+        ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light", None),
+        ("Crypto Margin", fmt_usdt(total_used_margin), "text-warning", None),
+        ("Crypto Notional", fmt_usdt(total_notional), "text-light", None),
+        ("Crypto uPnL", fmt_usdt(upnl_val, signed=True), upnl_cls, upnl_sub),
     ]
-
 
     kpi_cards = dbc.Row(
         [
@@ -870,14 +896,15 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     [
                         html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
                         html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                        *( [sub_el] if sub_el is not None else [] ),
                     ],
-                    style=PANEL_STYLE,
+                    style={**PANEL_STYLE, "height": "100%"},
                 ),
                 xs=6,
                 sm=4,
                 lg=True,
             )
-            for title, val_str, val_cls in kpi_items
+            for title, val_str, val_cls, sub_el in kpi_items
         ],
         className="g-2",
     )
@@ -905,6 +932,8 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         p_upnl = float(p.get("upnl") or 0.0)
         p_upnl_cls = "text-success fw-bold" if p_upnl > 0 else ("text-danger fw-bold" if p_upnl < 0 else "text-secondary")
         p_upnl_pct_txt, p_upnl_pct_cls = _fmt_pct(p.get("upnl_pct"))
+        p_fee = float(p.get("total_fee_pnl") or 0.0)
+        p_fee_cls = "text-warning" if p_fee < 0 else ("text-success" if p_fee > 0 else "text-secondary")
         lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
 
         saved = levels_map.get(p["symbol"]) if isinstance(levels_map.get(p["symbol"]), dict) else {}
@@ -927,6 +956,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(fmt_price(sl_val), className="text-danger"),
                     html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(fmt_usdt(p_margin), className="text-warning"),
+                    html.Td(_fmt_fee(p_fee), className=p_fee_cls),
                     html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
                     html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                     html.Td(
@@ -976,6 +1006,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Stop Loss"),
                     html.Th("Notional"),
                     html.Th("Margin"),
+                    html.Th("Fees"),
                     html.Th("uPnL"),
                     html.Th("uPnL %"),
                     html.Th("Action", className="text-end"),
