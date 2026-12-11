@@ -19,7 +19,7 @@ DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
 TIMEFRAME          = "3m"
 MIN_LEVERAGE       = 20.0
-MIN_TURNOVER       = 1_000_000
+MIN_TURNOVER       = 500_000
 BACKFILL_LIMIT     = 300   # 15 óra (300 db 3m gyertya)
 MIN_VALID_BACKFILL = 280   # Ennyi gyertya alatt visszatölti a párt
 OHLCV_CONCURRENCY  = 5     # Bybit 10006 rate limit ellen
@@ -53,10 +53,7 @@ def _get_backfilled_symbols(pipeline) -> set[str]:
     try:
         with pipeline.sql_client() as client:
             tname = client.make_qualified_table_name(TABLE_NAME)
-            rows = client.execute_sql(
-                f"SELECT symbol FROM {tname} WHERE timestamp >= NOW() - INTERVAL '16 hours' GROUP BY symbol HAVING COUNT(*) >= %s",
-                (MIN_VALID_BACKFILL,),
-            )
+            rows = client.execute_sql(f"SELECT symbol FROM {tname} WHERE timestamp >= NOW() - INTERVAL '16 hours' GROUP BY symbol HAVING COUNT(*) >= %s", (MIN_VALID_BACKFILL,),)
             return {r[0] for r in rows}
     except Exception:
         return set()
