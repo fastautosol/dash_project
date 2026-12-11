@@ -21,7 +21,7 @@ except ImportError:
 MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 POS_REFRESH_MS   =15_000
-CHART_REFRESH_MS = 15_000
+CHART_REFRESH_MS = 5_000
 
 CARD_STYLE = {
     "backgroundColor": "#111317",
