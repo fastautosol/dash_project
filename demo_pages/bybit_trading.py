@@ -7,8 +7,9 @@ import threading
 
 log = logging.getLogger("bybit_trading")
 
-API_KEY    = os.getenv("BYBIT_API_KEY", "")
-API_SECRET = os.getenv("BYBIT_API_SECRET", "")
+API_KEY        = os.getenv("BYBIT_API_KEY", "")
+API_SECRET     = os.getenv("BYBIT_API_SECRET", "")
+TAKER_FEE_RATE = float(os.getenv("BYBIT_TAKER_FEE", "0.00055"))  # Bybit VIP0 linear taker (0.055%)
 
 STATE_TTL_SEC = 4.0
 _STATE_CACHE: dict = {"ts": 0.0, "val": None}
@@ -41,6 +42,48 @@ def to_linear_symbol(symbol: str) -> str:
     return symbol if ":USDT" in symbol else f"{symbol}:USDT"
 
 
+def _extract_order_fee(obj: dict) -> float:
+    """Kinyeri a megbízás vagy trade jutalékát (pozitív = fizetett díj, negatív = maker rebate)."""
+    if not isinstance(obj, dict):
+        return 0.0
+    fee_obj = obj.get("fee")
+    if isinstance(fee_obj, dict) and fee_obj.get("cost") is not None:
+        try:
+            return float(fee_obj["cost"])
+        except (TypeError, ValueError):
+            pass
+    fees_list = obj.get("fees")
+    if isinstance(fees_list, list) and fees_list:
+        total = 0.0
+        found = False
+        for f in fees_list:
+            if isinstance(f, dict) and f.get("cost") is not None:
+                try:
+                    total += float(f["cost"])
+                    found = True
+                except (TypeError, ValueError):
+                    pass
+        if found:
+            return total
+    info = obj.get("info") or {}
+    for k in ("cumExecFee", "execFee"):
+        if info.get(k) not in (None, ""):
+            try:
+                return float(info[k])
+            except (TypeError, ValueError):
+                pass
+    return 0.0
+
+
+def _fmt_exec_fee(fee_cost: float) -> str:
+    if not fee_cost or abs(fee_cost) < 1e-8:
+        return ""
+    fee_pnl = -float(fee_cost)
+    sign = "+" if fee_pnl > 0 else ""
+    decimals = 4 if abs(fee_pnl) < 0.01 else 3
+    return f" | Fee: {sign}{fee_pnl:.{decimals}f} USDT"
+
+
 # ==============================================================================
 def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode: str = "cross") -> None:
     ccxt_sym = to_linear_symbol(symbol)
@@ -57,13 +100,20 @@ def set_symbol_leverage(ex: ccxt.bybit, symbol: str, leverage: int, margin_mode:
         if "110043" not in str(e) and "not modified" not in str(e).lower():
             raise
 
+
 # ==============================================================================
 def _resolve_order_fill(
-    ex: ccxt.bybit, ccxt_sym: str, symbol: str, order_id: str, filled: float, avg_px: float
-) -> tuple[float, float]:
-    """Bybit V5 esetén lekéri a tényleges teljesülési mennyiséget és átlagárat."""
-    if (filled <= 0 or avg_px <= 0) and order_id:
-        for _ in range(4):
+    ex: ccxt.bybit,
+    ccxt_sym: str,
+    symbol: str,
+    order_id: str,
+    filled: float,
+    avg_px: float,
+    fee_cost: float = 0.0,
+) -> tuple[float, float, float]:
+    """Bybit V5 esetén lekéri a tényleges teljesülési mennyiséget, átlagárat és jutalékot."""
+    if (filled <= 0 or avg_px <= 0 or fee_cost == 0.0) and order_id:
+        for attempt in range(4):
             time.sleep(0.25)
             try:
                 closed_orders = ex.fetch_closed_orders(ccxt_sym, limit=10)
@@ -72,29 +122,36 @@ def _resolve_order_fill(
                     info = matched.get("info") or {}
                     filled = float(matched.get("filled") or info.get("cumExecQty") or filled or 0.0)
                     avg_px = float(matched.get("average") or info.get("avgPrice") or avg_px or 0.0)
+                    extracted_fee = _extract_order_fee(matched)
+                    if extracted_fee != 0.0:
+                        fee_cost = extracted_fee
                     st = str(matched.get("status") or "").lower()
-                    if filled > 0 or st in {"closed", "canceled", "cancelled", "expired", "rejected"}:
+                    if (filled > 0 and avg_px > 0 and (fee_cost != 0.0 or attempt >= 1)) or st in {"canceled", "cancelled", "expired", "rejected"}:
                         break
             except Exception as hist_err:
                 log.warning("[FETCH CLOSED ORDERS WARN] %s (%s): %s", symbol, order_id, hist_err)
 
-    if (filled <= 0 or avg_px <= 0) and order_id:
+    if (filled <= 0 or avg_px <= 0 or fee_cost == 0.0) and order_id:
         try:
             trades = ex.fetch_my_trades(ccxt_sym, limit=10)
             matching_trades = [
                 t for t in trades if str(t.get("order") or (t.get("info") or {}).get("orderId") or "") == order_id
             ]
             if matching_trades:
-                filled = sum(float(t.get("amount") or 0.0) for t in matching_trades)
-                notional_sum = sum(
-                    float(t.get("amount") or 0.0) * float(t.get("price") or 0.0) for t in matching_trades
-                )
-                if filled > 0 and notional_sum > 0:
-                    avg_px = notional_sum / filled
+                if filled <= 0 or avg_px <= 0:
+                    filled = sum(float(t.get("amount") or 0.0) for t in matching_trades)
+                    notional_sum = sum(
+                        float(t.get("amount") or 0.0) * float(t.get("price") or 0.0) for t in matching_trades
+                    )
+                    if filled > 0 and notional_sum > 0:
+                        avg_px = notional_sum / filled
+                if fee_cost == 0.0:
+                    fee_cost = sum(_extract_order_fee(t) for t in matching_trades)
         except Exception as trade_err:
             log.warning("[FETCH TRADES WARN] %s (%s): %s", symbol, order_id, trade_err)
 
-    return filled, avg_px
+    return filled, avg_px, fee_cost
+
 
 # ==============================================================================
 def send_ioc_limit_order(
@@ -164,7 +221,8 @@ def send_ioc_limit_order(
         order_id = str(order.get("id") or "")
         filled = float(order.get("filled") or 0.0)
         avg_px = float(order.get("average") or 0.0)
-        filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
+        init_fee = _extract_order_fee(order)
+        filled, avg_px, fee_cost = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px, init_fee)
 
         if filled <= 0:
             return {
@@ -180,7 +238,7 @@ def send_ioc_limit_order(
         direction_lbl = "LONG" if is_buy else "SHORT"
         tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
         sl_txt = f"{sl_price}" if sl_price is not None else "OFF"
-        msg = f"{symbol} {direction_lbl} {filled:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}"
+        msg = f"{symbol} {direction_lbl} {filled:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}{_fmt_exec_fee(fee_cost)}"
         log.info("[ORDER OK] %s", msg)
 
         return {
@@ -194,6 +252,7 @@ def send_ioc_limit_order(
             "entry_price": entry_px,
             "tp_price": tp_price,
             "sl_price": sl_price,
+            "fee": fee_cost,
             "order_id": order_id,
             "message": msg,
         }
@@ -201,6 +260,7 @@ def send_ioc_limit_order(
     except Exception as e:
         log.exception("[ORDER ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
+
 
 # ==============================================================================
 def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl_pct: float = 0.01, tp_pct: float = 0.01, margin_mode: str = "cross") -> dict:
@@ -252,14 +312,15 @@ def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl
         order_id = str(order.get("id") or "")
         filled = float(order.get("filled") or 0.0)
         avg_px = float(order.get("average") or 0.0)
-        filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
+        init_fee = _extract_order_fee(order)
+        filled, avg_px, fee_cost = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px, init_fee)
 
         filled_qty = filled if filled > 0 else norm_qty
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if is_buy else "SHORT"
         tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
         sl_txt = f"{sl_price}" if sl_price is not None else "OFF"
-        msg = f"{symbol} {direction_lbl} {filled_qty:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}"
+        msg = f"{symbol} {direction_lbl} {filled_qty:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}{_fmt_exec_fee(fee_cost)}"
         log.info("[MARKET ORDER OK] %s", msg)
 
         return {
@@ -273,6 +334,7 @@ def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl
             "entry_price": entry_px,
             "tp_price": tp_price,
             "sl_price": sl_price,
+            "fee": fee_cost,
             "order_id": order_id,
             "message": msg,
         }
@@ -280,6 +342,7 @@ def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl
     except Exception as e:
         log.exception("[MARKET ORDER ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
+
 
 # ==============================================================================
 def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
@@ -300,6 +363,7 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
         raw_positions = ex.fetch_positions(symbols=[ccxt_sym], params={"category": "linear"})
         closed_legs = []
         any_remaining = False
+        total_close_fee = 0.0
 
         for p in raw_positions:
             info = p.get("info") or {}
@@ -315,8 +379,13 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
             target_qty = contracts * frac if is_partial else contracts
             norm_qty = float(ex.amount_to_precision(ccxt_sym, target_qty))
             if norm_qty <= 0:
-                return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, 
-                    "message": f"{symbol}: A pozíció túl kicsi a felezéshez ({contracts:g}). Használd a Close gombot."}
+                return {
+                    "ok": False,
+                    "status": "error",
+                    "symbol": symbol,
+                    "side": action_lbl,
+                    "message": f"{symbol}: A pozíció túl kicsi a felezéshez ({contracts:g}). Használd a Close gombot.",
+                }
 
             order_params = {"reduceOnly": True}
             pos_idx = info.get("positionIdx")
@@ -324,29 +393,45 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
                 order_params["positionIdx"] = int(pos_idx)
 
             order = ex.create_order(symbol=ccxt_sym, type="market", side=close_side, amount=norm_qty, params=order_params)
+            order_id = str(order.get("id") or "")
+            filled = float(order.get("filled") or 0.0)
+            avg_px = float(order.get("average") or 0.0)
+            init_fee = _extract_order_fee(order)
+            _, resolved_px, leg_fee = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px, init_fee)
+
+            total_close_fee += leg_fee
 
             if (contracts - norm_qty) > 1e-9:
                 any_remaining = True
 
-            avg_px = order.get("average") or order.get("price") or p.get("markPrice") or info.get("markPrice")
-            px_txt = f" @ {avg_px}" if avg_px else ""
+            final_px = resolved_px if resolved_px > 0 else (order.get("price") or p.get("markPrice") or info.get("markPrice"))
+            px_txt = f" @ {final_px}" if final_px else ""
             closed_legs.append(f"{pos_lbl} {norm_qty:g}{px_txt}")
 
         if not closed_legs:
             return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol}: Nincs nyitott pozíció a lezáráshoz."}
 
         verb = "50% lezárva" if abs(frac - 0.5) < 1e-6 else ("részlegesen lezárva" if is_partial else "pozíció lezárva")
-        msg = f"{symbol} {verb} ({', '.join(closed_legs)})"
+        msg = f"{symbol} {verb} ({', '.join(closed_legs)}){_fmt_exec_fee(total_close_fee)}"
         log.info("[CLOSE OK] %s", msg)
-        return {"ok": True, "status": "filled", "symbol": symbol, "side": action_lbl, "closed_full": not any_remaining, "message": msg}
+        return {
+            "ok": True,
+            "status": "filled",
+            "symbol": symbol,
+            "side": action_lbl,
+            "closed_full": not any_remaining,
+            "fee": total_close_fee,
+            "message": msg,
+        }
 
     except Exception as e:
         log.exception("[CLOSE ERROR] %s", symbol)
         return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol} zárási hiba: {e}"}
 
+
 # ==============================================================================
 def fetch_live_trading_state() -> dict:
-    """Lekéri a Bybit USDT egyenleget és az aktív linear pozíciókat."""
+    """Lekéri a Bybit USDT egyenleget és az aktív linear pozíciókat (nyitási + becsült zárási díjakkal)."""
     try:
         ex = get_bybit_linear()
         bal = ex.fetch_balance()
@@ -390,6 +475,11 @@ def fetch_live_trading_state() -> dict:
             upnl_pct = (upnl / notional * 100.0) if notional > 0 else None
             init_margin = float(p.get("initialMargin") or info.get("positionIM") or 0.0)
 
+            cur_realised_raw = info.get("curRealisedPnl")
+            cur_realised_pnl = float(cur_realised_raw) if cur_realised_raw not in (None, "") else -(notional * TAKER_FEE_RATE)
+            est_close_fee = notional * TAKER_FEE_RATE
+            total_fee_pnl = cur_realised_pnl - est_close_fee
+
             total_notional += notional
             total_upnl += upnl
 
@@ -407,6 +497,9 @@ def fetch_live_trading_state() -> dict:
                 "initial_margin": init_margin if init_margin > 0 else None,
                 "upnl": upnl,
                 "upnl_pct": upnl_pct,
+                "cur_realised_pnl": cur_realised_pnl,
+                "est_close_fee": est_close_fee,
+                "total_fee_pnl": total_fee_pnl,
             })
 
         return {
@@ -438,8 +531,9 @@ def invalidate_trading_state() -> None:
     with _STATE_LOCK:
         _STATE_CACHE["ts"] = 0.0
 
+
 def get_trading_state(force: bool = False) -> dict:
-    """Szerveroldalon cache-elt (5s TTL) Bybit számla- és pozícióállapot."""
+    """Szerveroldalon cache-elt (4s TTL) Bybit számla- és pozícióállapot."""
     with _STATE_LOCK:
         now = time.monotonic()
         if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
