@@ -88,8 +88,8 @@ def fmt_vol(val: float | None) -> str:
 def fmt_usdt(val: float, signed: bool = False) -> str:
     if signed:
         sign = "+" if val > 0 else ""
-        return f"{sign}{val:,.2f} USDT"
-    return f"{val:,.2f} USDT"
+        return f"{sign}{val:,.2f} $"
+    return f"{val:,.2f} $"
 
 
 def fmt_spread(val) -> str:
