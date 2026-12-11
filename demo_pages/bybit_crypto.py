@@ -297,7 +297,7 @@ layout = dbc.Container(
                 dbc.Col(
                     dcc.Dropdown(
                         id="card-limit-dropdown",
-                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 18, 24]],
+                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 15, 18, 21]],
                         value=12,
                         clearable=False,
                         searchable=False,
