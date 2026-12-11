@@ -1,6 +1,7 @@
-# 2026.12.10  19.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot
+# 2026.12.11 16.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened)
 import asyncio
 import ccxt.pro as ccxtpro
+from ccxt.base.errors import NetworkError
 import dlt
 from datetime import datetime, UTC, timedelta
 import time
@@ -21,16 +22,28 @@ DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
 TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
+TF_SECONDS         = 300
 POLL_INTERVAL      = 30        # DB upsert interval (sec)
 TICKER_INTERVAL    = 300       # Ticker cache refresh (1 bulk REST call / cycle)
+TICKER_RETRY_INTERVAL = 60     # Hibás ticker refresh után gyorsabb újrapróbálás
 UNIVERSE_INTERVAL  = 900       # Full market reload interval (15 min)
 CLEANUP_HOURS      = 60        # Retention window (hours)
 
 MIN_LEVERAGE       = 20        # Minimum maxLeverage (20x)
 MIN_TURNOVER_24H   = 500_000   # Minimum 24h turnover ($500,000)
 MAX_CRYPTO_SYMBOLS = 200       # Dedicated cap for crypto pairs
-MAX_TRADFI_SYMBOLS = 75        # Dedicated cap for TradFi pairs
+MAX_TRADFI_SYMBOLS = 50        # Dedicated cap for TradFi pairs
 WS_SHARD_SIZE      = 30        # Channels per WebSocket client
+
+# --- Timeout / retry kezelés ---
+REST_TIMEOUT_MS      = 30_000  # ccxt alap 10 mp, a bulk fetch_tickers lassabb lehet
+REST_RETRIES         = 3
+REST_RETRY_BASE      = 1.5     # exponenciális backoff alap (mp)
+WS_RESET_AFTER_FAILS = 3       # ennyi egymás utáni hiba után építjük újra a shard kliensét
+WS_MAX_BACKOFF       = 15      # watcher max várakozás (mp)
+WS_WARN_WINDOW       = 10      # shardonként ennyi mp-en belül csak 1 WARNING
+KEEP_BARS            = 12      # memóriában tartott gyertyák száma (1 óra 5m-en) — backfill miatt
+BACKFILL_CONCURRENCY = 5       # párhuzamos REST backfill hívások
 
 TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
@@ -70,6 +83,23 @@ def classify_asset_type(clean_sym: str, market: dict) -> str:
 
 
 # =========================
+# RETRY HELPER (REST)
+# =========================
+async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_RETRY_BASE, **kwargs):
+    """Átmeneti hálózati hibák (RequestTimeout, ExchangeNotAvailable, DDoSProtection/429) esetén
+    exponenciális backoff + jitter. Az utolsó sikertelen próba után továbbdobja a kivételt."""
+    for attempt in range(retries):
+        try:
+            return await fn(*args, **kwargs)
+        except NetworkError as e:
+            if attempt == retries - 1:
+                raise
+            wait = base * (2 ** attempt) + random.uniform(0, 1)
+            log.warning(f"[REST] {type(e).__name__} — retry {attempt + 1}/{retries - 1} in {wait:.1f}s")
+            await asyncio.sleep(wait)
+
+
+# =========================
 # SHARED STATE
 # =========================
 class MarketState:
@@ -87,10 +117,40 @@ class MarketState:
         self.pipeline_lock = asyncio.Lock()
 
 state = MarketState()
+backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
 
 
 def _create_mexc_client() -> ccxtpro.mexc:
-    return ccxtpro.mexc({"enableRateLimit": True, "options": {"defaultType": "swap", "keepAlive": 15000, "newUpdates": True}})
+    return ccxtpro.mexc({
+        "enableRateLimit": True,
+        "timeout": REST_TIMEOUT_MS,
+        # A ccxt websocket kliens a "streaming" alatti kulcsokat olvassa (ellenőrizd a használt ccxt verziónál)
+        "streaming": {"keepAlive": 15000, "maxPingPongMisses": 3.0},
+        "options": {"defaultType": "swap", "newUpdates": True},
+    })
+
+
+def _merge_bars(symbol: str, bars: list) -> None:
+    sym_bars = state.ohlcv.setdefault(symbol, {})
+    for bar in bars:
+        sym_bars[bar[0]] = bar
+    if len(sym_bars) > KEEP_BARS:
+        for old_ts in sorted(sym_bars.keys())[:-KEEP_BARS]:
+            del sym_bars[old_ts]
+
+
+async def backfill_symbol(ex_rest: ccxtpro.mexc, symbol: str) -> bool:
+    """Reconnect után a kiesett gyertyák pótlása REST-ből. A DB merge-el, így biztonságos."""
+    since = int((time.time() - KEEP_BARS * TF_SECONDS) * 1000)
+    try:
+        async with backfill_sem:
+            bars = await with_retry(ex_rest.fetch_ohlcv, to_linear(symbol), TIMEFRAME, since)
+        if bars:
+            _merge_bars(symbol, bars[-KEEP_BARS:])
+        return True
+    except Exception as e:
+        log.warning(f"[BACKFILL] {symbol} failed: {type(e).__name__}: {e}")
+        return False
 
 
 # =========================
@@ -98,9 +158,9 @@ def _create_mexc_client() -> ccxtpro.mexc:
 # =========================
 async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bool = False) -> list[str]:
     if reload_markets or not ex_rest.markets:
-        await ex_rest.load_markets(reload=reload_markets)
+        await with_retry(ex_rest.load_markets, reload=reload_markets)
 
-    raw_tickers = await ex_rest.fetch_tickers()
+    raw_tickers = await with_retry(ex_rest.fetch_tickers)
     crypto_qualifying: list[tuple[str, float]] = []
     tradfi_qualifying: list[tuple[str, float]] = []
 
@@ -163,6 +223,7 @@ class WsShardPool:
         self.clients: list[ccxtpro.mexc] = []
         self.counts: list[int] = []
         self.locks: list[asyncio.Lock] = []
+        self.last_warn: list[float] = []
 
     def assign(self) -> int:
         for idx, count in enumerate(self.counts):
@@ -172,6 +233,7 @@ class WsShardPool:
         self.clients.append(_create_mexc_client())
         self.counts.append(1)
         self.locks.append(asyncio.Lock())
+        self.last_warn.append(0.0)
         return len(self.clients) - 1
 
     def release(self, idx: int) -> None:
@@ -180,6 +242,14 @@ class WsShardPool:
 
     def get(self, idx: int) -> ccxtpro.mexc:
         return self.clients[idx]
+
+    def should_warn(self, idx: int) -> bool:
+        """Shardonként WS_WARN_WINDOW másodpercen belül csak az első hiba kerül WARNING-ra."""
+        now = time.time()
+        if now - self.last_warn[idx] >= WS_WARN_WINDOW:
+            self.last_warn[idx] = now
+            return True
+        return False
 
     async def reset(self, idx: int, failed_client: ccxtpro.mexc) -> None:
         """Shard-szintű zárás és új kliens létrehozása (30 pár közül egyszerre csak 1 futtatja)."""
@@ -198,22 +268,25 @@ class WsShardPool:
         await asyncio.gather(*(c.close() for c in self.clients), return_exceptions=True)
 
 
-async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: str, start_delay: float = 0.0) -> None:
+async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: str,
+                             ex_rest: ccxtpro.mexc, start_delay: float = 0.0) -> None:
     if start_delay > 0:
         await asyncio.sleep(start_delay)
 
     ws_symbol = to_linear(symbol)
+    fails = 0
+    needs_backfill = False
+
     while True:
         exchange = shard_pool.get(shard_idx)
         try:
             ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2)
             if ohlcv:
-                sym_bars = state.ohlcv.setdefault(symbol, {})
-                for bar in ohlcv[-2:]:
-                    sym_bars[bar[0]] = bar
-                if len(sym_bars) > 2:
-                    for old_ts in sorted(sym_bars.keys())[:-2]:
-                        del sym_bars[old_ts]
+                _merge_bars(symbol, ohlcv[-2:])
+                fails = 0
+                if needs_backfill:
+                    # Kiesett gyertyák pótlása; ha elbukik, a következő sikeres update után újra próbáljuk
+                    needs_backfill = not await backfill_symbol(ex_rest, symbol)
         except asyncio.CancelledError:
             try:
                 if hasattr(exchange, "un_watch_ohlcv"):
@@ -221,7 +294,24 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
             except BaseException:
                 pass
             break
+        except NetworkError as e:
+            # RequestTimeout (ping-pong keepalive), ExchangeNotAvailable, DDoSProtection stb.
+            # A ccxt a következő watch hívásnál magától újracsatlakozik — shard reset csak tartós hibánál.
+            fails += 1
+            needs_backfill = True
+            err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+            if shard_pool.should_warn(shard_idx):
+                log.warning(f"[WS SHARD {shard_idx}] {symbol} network error #{fails} ({err_txt}) — retrying")
+            else:
+                log.debug(f"[WS] {symbol} network error #{fails} ({err_txt})")
+
+            delay = min(2 ** fails, WS_MAX_BACKOFF) + random.uniform(0, 1)
+            if fails >= WS_RESET_AFTER_FAILS:
+                await shard_pool.reset(shard_idx, exchange)
+                fails = 0
+            await asyncio.sleep(delay)
         except Exception as e:
+            needs_backfill = True
             err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
             log.warning(f"[WS] {symbol} error ({err_txt}) — reconnecting")
             await shard_pool.reset(shard_idx, exchange)
@@ -240,6 +330,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
         while True:
             now = time.time()
             need_reload = (now - last_market_reload) >= UNIVERSE_INTERVAL
+            sleep_for = TICKER_INTERVAL
             try:
                 selected = await refresh_tickers_and_universe(ex_rest, reload_markets=need_reload)
                 if need_reload:
@@ -266,7 +357,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                     shard_idx = shard_pool.assign()
                     delay = i * 0.05
                     t = asyncio.create_task(
-                        watch_ohlcv_symbol(shard_pool, shard_idx, sym, start_delay=delay),
+                        watch_ohlcv_symbol(shard_pool, shard_idx, sym, ex_rest, start_delay=delay),
                         name=f"ws-mexc-{sym}",
                     )
                     watcher_tasks[sym] = (t, shard_idx)
@@ -279,9 +370,10 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                     f"+{len(added)} / -{len(removed)} | WS shards: {len(shard_pool.clients)}"
                 )
             except Exception as e:
-                log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e}")
+                sleep_for = TICKER_RETRY_INTERVAL
+                log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e} — retry in {sleep_for}s")
 
-            await asyncio.sleep(TICKER_INTERVAL)
+            await asyncio.sleep(sleep_for)
     finally:
         remaining_tasks = [task for task, _ in watcher_tasks.values()]
         for task in remaining_tasks:
@@ -375,13 +467,13 @@ async def db_writer_loop(pipeline) -> None:
                 for sym, ts_ms, bar_sig in pending_marks:
                     f_map = state.flushed_bars.setdefault(sym, {})
                     f_map[ts_ms] = bar_sig
-                    if len(f_map) > 4:
-                        for old_ts in sorted(f_map.keys())[:-4]:
+                    if len(f_map) > KEEP_BARS + 2:
+                        for old_ts in sorted(f_map.keys())[:-(KEEP_BARS + 2)]:
                             del f_map[old_ts]
 
                 #log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
                 asyncio.create_task(asyncio.to_thread(_push_alert_evaluation))
-       
+
         except Exception as e:
             log.error(f"[DB] Upsert failed: {type(e).__name__}: {e}")
 
@@ -423,7 +515,7 @@ async def db_writer_loop(pipeline) -> None:
                             t_snaps = client.make_qualified_table_name("mexc_snapshots")
                             client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_snapshots_ts ON {t_snaps} (timestamp)")
                             client.execute_sql(f"DELETE FROM {t_snaps} WHERE timestamp < %s", (threshold,))
-                            
+
                     await asyncio.to_thread(_cleanup)
                 log.info(f"[CLEANUP] Removed mexc_candles older than {CLEANUP_HOURS}h")
             except Exception as e:
@@ -432,7 +524,7 @@ async def db_writer_loop(pipeline) -> None:
 
 
 # =========================
-# MAIN
+# MAIN (egy futás) + SUPERVISOR
 # =========================
 async def main() -> None:
     ex_rest = _create_mexc_client()
@@ -449,12 +541,38 @@ async def main() -> None:
         await asyncio.gather(*tasks)
     except asyncio.CancelledError:
         log.info("Shutdown signal received.")
+        raise
     finally:
         for t in tasks:
             t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await asyncio.gather(ex_rest.close(), return_exceptions=True)
-        log.info("All MEXC connections closed. Bye.")
+        log.info("All MEXC connections closed.")
+
+
+async def run_forever() -> None:
+    """Ha a main() váratlan kivétellel leáll, rövid backoff után újraindítja (nem esik ki a konténer)."""
+    backoff = 5
+    while True:
+        started = time.time()
+        try:
+            await main()
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            # Ha a futás legalább 10 percig stabil volt, a backoff visszaáll
+            if time.time() - started > 600:
+                backoff = 5
+            log.error(f"[SUPERVISOR] main() crashed: {type(e).__name__}: {e} — restart in {backoff}s")
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 120)
+            state.ohlcv.clear()
+            state.flushed_bars.clear()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(run_forever())
+    except KeyboardInterrupt:
+        log.info("Bye.")
