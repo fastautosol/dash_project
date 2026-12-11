@@ -24,6 +24,9 @@ FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
 SHA_LEN        = 50       # Smoothed Heikin Ashi EMA length
 
+_SYMBOLS_CACHE_TTL = 3600.0
+_SYMBOLS_CACHE: dict[str, tuple[float, set[str]]] = {}
+
 _IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
