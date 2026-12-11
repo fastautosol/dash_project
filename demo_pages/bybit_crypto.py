@@ -1,4 +1,4 @@
-# 2026.12.10 19.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.11 17.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -149,7 +149,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "55px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Input(id={"type": "tp-pct-input", "symbol": sym}, type="number", value=tp_val,
-                    min=1.0, max=15.0, step=1, debounce=True, placeholder="TP%",
+                    min=1.0, max=25.0, step=1, debounce=True, placeholder="TP%",
                     style={ **TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "45px", "height": "25px",  "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#1f4e38"},
                 ),
                 dbc.Button("LONG", id={"type": "long-btn", "symbol": sym}, color="success", size="sm", n_clicks=0, className="fw-bold",
