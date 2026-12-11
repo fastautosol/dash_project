@@ -1,4 +1,4 @@
-# 2026.12.09 18.00 — Bybit Core Data Engine, Formatting & Polars Indicators
+# 2026.12.11 19.00 — Bybit Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
@@ -326,8 +326,14 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
         {where_clause}
     """)
 
+
 def fetch_symbols_by_asset_type(asset_type: str) -> set[str]:
-    """Visszaadja az adott asset_type ('crypto' vagy 'tradfi') összes ismert szimbólumát."""
+    """Visszaadja az adott asset_type ('crypto' vagy 'tradfi') összes ismert szimbólumát (1h cache)."""
+    now = time.monotonic()
+    cached = _SYMBOLS_CACHE.get(asset_type)
+    if cached and (now - cached[0]) < _SYMBOLS_CACHE_TTL:
+        return cached[1]
+
     df = _pg_pl(f"""
         SELECT DISTINCT symbol
         FROM bronze.bybit_candles
@@ -335,5 +341,8 @@ def fetch_symbols_by_asset_type(asset_type: str) -> set[str]:
     """)
     if df.height == 0:
         return set()
-    return set(df["symbol"].to_list())
+
+    syms = set(df["symbol"].to_list())
+    _SYMBOLS_CACHE[asset_type] = (now, syms)
+    return syms
 
