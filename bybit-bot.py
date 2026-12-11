@@ -234,7 +234,7 @@ async def db_writer_loop(pipeline) -> None:
                     log.info("")
                     log.info("----- Cycle Start -----")
                     await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
-                    log.info("[DB] %d candles saved (%d pár, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
+                    log.info("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
                     if now - state.last_backfill >= BACKFILL_INTERVAL:
                         await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
@@ -254,7 +254,7 @@ async def db_writer_loop(pipeline) -> None:
                             client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", (threshold,))
 
                     await asyncio.to_thread(_cleanup)
-                log.info("[CLEANUP] %dh-nál régebbi gyertyák törölve", CLEANUP_HOURS)
+                log.info("[CLEANUP] candles deleted older than %dh", CLEANUP_HOURS)
             except Exception as e:
                 log.error("[CLEANUP] Failed: %s", e)
             state.last_cleanup = now
