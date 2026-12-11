@@ -1,4 +1,4 @@
-# 2026.12.11  18.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.11  19.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -25,13 +25,13 @@ DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
 TIMEFRAME          = "3m"
 MIN_LEVERAGE       = 20.0
-MIN_TURNOVER       = 1_000_000   # USDT / 24h (linear párokra)
+MIN_TURNOVER       = 500_000   # USDT / 24h (linear párokra)
 
 POLL_INTERVAL      = 15          # Másodperc a DB mentések között
 TICKER_INTERVAL    = 15          # Másodperc a ticker + aktív lista frissítése között
 BACKFILL_INTERVAL  = 180         # Másodperc a historikus backfill ellenőrzések között
 MARKET_REFRESH_SEC = 3600        # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
-CLEANUP_HOURS      = 60          # Megőrzött adatok hossza (óra)
+CLEANUP_HOURS      = 30          # Megőrzött adatok hossza (óra)
 
 DATASET_NAME       = "bronze"
 TABLE_NAME         = "bybit_candles"
