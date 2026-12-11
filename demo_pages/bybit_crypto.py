@@ -89,9 +89,9 @@ def _fmt_fee(val: float | None) -> str:
         return "—"
     v = float(val)
     if abs(v) < 1e-6:
-        return "0.00 USDT"
+        return "0.00 $"
     sign = "+" if v > 0 else ""
-    return f"{sign}{v:.3f} USDT"
+    return f"{sign}{v:.3f} $"
 
 
 def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
