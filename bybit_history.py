@@ -1,4 +1,4 @@
-# 2026.12.02 — Historikus Bybit Linear OHLCV Backfill (ccxt REST + dlt merge)
+# 2026.12.11 19.00 — Historikus Bybit Linear OHLCV Backfill (ccxt REST + dlt merge)
 import asyncio
 import logging
 import math
@@ -17,10 +17,10 @@ PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
-TIMEFRAME          = "5m"
-MIN_LEVERAGE       = 25.0
+TIMEFRAME          = "3m"
+MIN_LEVERAGE       = 20.0
 MIN_TURNOVER       = 1_000_000
-BACKFILL_LIMIT     = 300   # 25 óra (300 db 5m gyertya)
+BACKFILL_LIMIT     = 300   # 15 óra (300 db 3m gyertya)
 MIN_VALID_BACKFILL = 280   # Ennyi gyertya alatt visszatölti a párt
 OHLCV_CONCURRENCY  = 5     # Bybit 10006 rate limit ellen
 
@@ -48,12 +48,15 @@ def _classify_asset_type(info: dict) -> str:
 def _get_pipeline():
     return dlt.pipeline(pipeline_name="crypto_candles_bybit_hist", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
 
+
 def _get_backfilled_symbols(pipeline) -> set[str]:
     try:
         with pipeline.sql_client() as client:
             tname = client.make_qualified_table_name(TABLE_NAME)
-            rows = client.execute_sql(f"SELECT symbol FROM {tname} WHERE timestamp >= NOW() - INTERVAL '26 hours' GROUP BY symbol HAVING COUNT(*) >= %s",
-                (MIN_VALID_BACKFILL,))
+            rows = client.execute_sql(
+                f"SELECT symbol FROM {tname} WHERE timestamp >= NOW() - INTERVAL '16 hours' GROUP BY symbol HAVING COUNT(*) >= %s",
+                (MIN_VALID_BACKFILL,),
+            )
             return {r[0] for r in rows}
     except Exception:
         return set()
