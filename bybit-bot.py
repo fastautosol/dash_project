@@ -1,4 +1,4 @@
-# 2026.12.09  18.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.11  18.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -27,8 +27,9 @@ TIMEFRAME          = "3m"
 MIN_LEVERAGE       = 20.0
 MIN_TURNOVER       = 1_000_000   # USDT / 24h (linear párokra)
 
-POLL_INTERVAL      = 30          # Másodperc a DB mentések között
-TICKER_INTERVAL    = 180         # Másodperc a ticker + aktív lista frissítése között
+POLL_INTERVAL      = 15          # Másodperc a DB mentések között
+TICKER_INTERVAL    = 15          # Másodperc a ticker + aktív lista frissítése között
+BACKFILL_INTERVAL  = 180         # Másodperc a historikus backfill ellenőrzések között
 MARKET_REFRESH_SEC = 3600        # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
 CLEANUP_HOURS      = 60          # Megőrzött adatok hossza (óra)
 
@@ -64,6 +65,7 @@ class MarketState:
         self.ticker_cache: dict[str, dict] = {}             # norm_sym -> ticker dict
         self.ws_tasks: dict[str, asyncio.Task] = {}         # norm_sym -> WS watcher task
         self.last_market_refresh: float = 0.0
+        self.last_backfill: float = 0.0
         self.last_cleanup: float = 0.0
         self.pipeline_lock = asyncio.Lock()
 
@@ -234,7 +236,9 @@ async def db_writer_loop(pipeline) -> None:
                     await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
                     log.info("[DB] %d gyertya mentve (%d pár, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
-                    await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
+                    if now - state.last_backfill >= BACKFILL_INTERVAL:
+                        await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
+                        state.last_backfill = time.time()
                     
             except Exception as e:
                 log.error("[DB] Upsert / post-hook failed: %s", e)
