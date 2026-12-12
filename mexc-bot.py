@@ -23,7 +23,7 @@ ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api
 
 TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
 TF_SECONDS         = 300
-POLL_INTERVAL      = 30        # DB upsert interval (sec)
+POLL_INTERVAL      = 15        # DB upsert interval (sec)
 TICKER_INTERVAL    = 300       # Ticker cache refresh (1 bulk REST call / cycle)
 TICKER_RETRY_INTERVAL = 60     # Hibás ticker refresh után gyorsabb újrapróbálás
 UNIVERSE_INTERVAL  = 900       # Full market reload interval (15 min)
