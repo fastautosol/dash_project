@@ -49,7 +49,7 @@ server.mount("/", WSGIMiddleware(app.server))
 MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
-STATE_TTL_SEC    = 3.5  # Server-side cache
+STATE_TTL_SEC    = 3.5  # Server-side cache (< POS_REFRESH_MS)
 POS_REFRESH_MS   = 5_000
 CHART_REFRESH_MS = 15_000
 
@@ -429,7 +429,6 @@ def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, 
         rows = [rows_by_sym[s] for s in alert_syms if s in rows_by_sym]
         return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
-
     if is_active_view:
         if not open_syms:
             return [dbc.Alert("No active trades open.", color="secondary")], []
@@ -566,13 +565,31 @@ def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, 
     tp_map  = {item["symbol"]: val for item, val in zip(tp_ids, tp_vals)}
 
     leverage = int(lev_map.get(symbol) or 20)
-    qty = float(qty_map.get(symbol) or 0.0)
+    raw_qty = str(qty_map.get(symbol) or "").replace(",", ".").strip()
+    try:
+        qty = float(raw_qty)
+    except ValueError:
+        qty = 0.0
+
+    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
+    if not math.isfinite(qty) or qty <= 0:
+        log_entry = {
+            "uid": int(time.time() * 1000),
+            "time": now_str,
+            "symbol": symbol,
+            "side": side_lbl,
+            "leverage": leverage,
+            "status": "error",
+            "message": f"{symbol}: Invalid order size ({raw_qty or 'empty'}).",
+        }
+        updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
+        return _build_trade_toast(log_entry), updated_log, no_update
+
     sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
     tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
     res = send_market_order(symbol=symbol, side=side, qty=qty, leverage=leverage, sl_pct=sl_pct, tp_pct=tp_pct)
 
-    now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
     log_entry = {"uid": int(time.time() * 1000), "time": now_str, "symbol": symbol, "side": side_lbl, "leverage": leverage,
         "status": res.get("status", "error"), "message": res.get("message", "Unknown error during order execution.")}
 
@@ -582,6 +599,7 @@ def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, 
     if res.get("ok"):
         levels = dict(active_levels or {})
         levels[symbol] = {"side": side_lbl, "entry": res["entry_price"], "tp": res["tp_price"], "sl": res["sl_price"], "updated_at": log_entry["uid"]}
+        levels["_action_ts"] = log_entry["uid"]
         return toast, updated_log, levels
 
     return toast, updated_log, no_update
@@ -628,6 +646,7 @@ def handle_mexc_close_position_click(_, __, trade_log, active_levels):
     if res.get("ok") and res.get("closed_full", not is_half):
         levels.pop(symbol, None)
     levels["_last_close_ts"] = log_entry["uid"]
+    levels["_action_ts"] = log_entry["uid"]
 
     return toast, updated_log, levels
 
@@ -682,6 +701,7 @@ def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
 
     if res.get("ok"):
         levels[symbol] = {"side": res["side"], "entry": res["entry_price"], "tp": res["tp_price"], "sl": res["sl_price"], "updated_at": log_entry["uid"]}
+        levels["_action_ts"] = log_entry["uid"]
         return toast, updated_log, levels
 
     return toast, updated_log, no_update
@@ -768,11 +788,11 @@ def render_mexc_execution_log_table(trade_log):
 )
 def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     triggered = ctx.triggered_id
-    force = triggered == "mexc-active-levels-store"
+    levels_map = active_levels or {}
+    force = triggered == "mexc-active-levels-store" and bool(levels_map.get("_action_ts"))
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
     positions = state.get("positions", [])
-    levels_map = active_levels or {}
 
     # Sync live MEXC TP / SL / Entry levels to charts on initial load and timer refresh
     if state.get("ok") and triggered != "mexc-active-levels-store":
@@ -806,7 +826,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     kpi_items = [
         ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
         ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),  # <-- total_used_margin
+        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),
         ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
         ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
@@ -837,7 +857,6 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         return kpi_cards, pos_view, levels_out
 
     pos_rows = []
-    # <-- 2. A pozíciók mellett végigmegyünk a kiszámolt pos_margins listán is
     for p, p_margin in zip(positions, pos_margins):
         is_long = p["side"] == "LONG"
         side_badge = dbc.Badge("LONG", color="success") if is_long else dbc.Badge("SHORT", color="danger")
@@ -865,7 +884,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(fmt_price(tp_val), className="text-success"),
                     html.Td(fmt_price(sl_val), className="text-danger"),
                     html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
-                    html.Td(fmt_usdt(p_margin), className="text-warning"),  # <-- Új Margin cella
+                    html.Td(fmt_usdt(p_margin), className="text-warning"),
                     html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
                     html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                     html.Td(
@@ -902,7 +921,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Th("Take Profit"),
                     html.Th("Stop Loss"),
                     html.Th("Notional"),
-                    html.Th("Margin"),  # <-- 3. Új Margin oszlopfejléc
+                    html.Th("Margin"),
                     html.Th("uPnL"),
                     html.Th("uPnL %"),
                     html.Th("Action", className="text-end"),
@@ -985,3 +1004,4 @@ clientside_callback(
     Input("mexc-indicator-selector", "value"),
     Input("mexc-active-levels-store", "data"),
 )
+
