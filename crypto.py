@@ -1,4 +1,4 @@
-# 2026.12.10  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.12  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -49,7 +49,7 @@ server.mount("/", WSGIMiddleware(app.server))
 MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
-STATE_TTL_SEC    = 5.0  # Server-side cache
+STATE_TTL_SEC    = 3.5  # Server-side cache
 POS_REFRESH_MS   = 5_000
 CHART_REFRESH_MS = 15_000
 
@@ -424,9 +424,11 @@ def build_mexc_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, 
         if alerts_df.height == 0:
             return [dbc.Alert("No candle data available for recent alerts.", color="warning")], []
 
+        levels_map = active_levels or {}
         rows_by_sym = {r["symbol"]: r for r in alerts_df.to_dicts()}
         rows = [rows_by_sym[s] for s in alert_syms if s in rows_by_sym]
-        return [build_chart_card(r) for r in rows], [r["symbol"] for r in rows]
+        return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
+
 
     if is_active_view:
         if not open_syms:
