@@ -22,6 +22,12 @@ except ImportError:
     from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
     from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 
+
+# =========================================================
+# 4. PAGE REGISTRATION & LAYOUT
+# =========================================================
+dash.register_page(__name__, name="Mexc Crypto", order=0, assets_folder="crypto_assets")
+
 app = dash.Dash(__name__, title="MEXC CRYPTO", assets_folder="crypto_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY,"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
     external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
