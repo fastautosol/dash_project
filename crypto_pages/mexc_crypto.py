@@ -1,4 +1,4 @@
-# 2026.12.12  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.13  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -223,7 +223,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 trade_footer,
             ],
             style=CARD_STYLE,
-        ), xs=12, sm=6, md=6, lg=3, xl=3,  
+        ), xs=12, sm=6, md=4, lg=4, xl=4, 
     )
 
 
