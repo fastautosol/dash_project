@@ -30,7 +30,7 @@ sql_engine = create_engine(
     },
 )
 
-dash.register_page(__name__, icon="fa-solid fa-plane", name="Lufthansa Flight", order=5)
+dash.register_page(__name__, icon="fa-solid fa-plane", name="Lufthansa Flight", order=2)
 
 # ---- Glass Card ----
 CARD_STYLE = {
