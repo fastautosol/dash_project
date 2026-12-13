@@ -18,10 +18,10 @@ app = dash.Dash(__name__, use_pages=True, pages_folder="crypto_pages", assets_fo
 # ----- 2. SIDEBAR & LAYOUT -----
 SIDEBAR_STYLE = {
     "position": "fixed",
-    "top": "15px",
-    "left": "15px",
-    "bottom": "15px",
-    "width": "220px",
+    "top": "10px",
+    "left": "10px",
+    "bottom": "10px",
+    "width": "200px",
     "padding": "2rem 1rem",
     "background": "rgba(255, 255, 255, 0.1)",
     "backdrop-filter": "blur(15px)",
@@ -65,7 +65,7 @@ app.layout = html.Div(
         html.Div(
             dash.page_container,
             style={
-                "marginLeft": "200px",
+                "marginLeft": "220px",
                 "padding": "2rem",
                 "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)",
                 "minHeight": "100vh",
