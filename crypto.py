@@ -91,6 +91,9 @@ server = FastAPI(title="FastAutoSol Crypto App")
 # Ide jöhetnek majd a tőzsdei / webhook API routerek:
 # server.include_router(crypto_webhook_api.router, prefix="/api/webhook", tags=["Webhook"])
 
+from crypto_pages import mexc_crypto
+server.include_router(mexc_crypto.router)
+
 @server.get("/", include_in_schema=False)
 def root_redirect():
     return RedirectResponse(url=DEFAULT_PAGE, status_code=307)
