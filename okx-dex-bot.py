@@ -1,4 +1,5 @@
-# 2026.12.13 — OKX Web3 DEX (Onchain OS v6) 3m WebSocket Candles Bot (httpx + websockets + dlt)
+# 2026.12.14 — OKX Web3 DEX (Onchain OS v6) 3m Candles Bot (httpx + websockets + dlt)
+# WS (ha van Market API előfizetés) + REST polling fallback
 import asyncio
 import base64
 import hashlib
@@ -23,7 +24,8 @@ log = logging.getLogger("okx_dex_bot")
 # =========================
 # CONFIGURATION
 # =========================
-DB_URL          = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
+# FIGYELEM: titkok csak környezeti változóból jönnek (nincs beégetett alapérték).
+DB_URL          = os.getenv("DB_URL", "")
 ALERT_EVAL_URL  = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
 OKX_API_KEY     = os.getenv("OKX_API_KEY", "ae33fcfc-79cc-48f3-b77e-af54a09a28df")
@@ -39,8 +41,8 @@ TABLE_NAME      = "okx_dex_candles"
 
 TIMEFRAME               = "3m"
 TF_SECONDS              = 180
-POLL_INTERVAL           = 15      # DB upsert ciklus (mp)
-UNIVERSE_INTERVAL       = 1800    # 30 perc (kíméli a havi 100k ingyenes REST kvótát)
+POLL_INTERVAL           = 30      # DB upsert ciklus (mp)
+UNIVERSE_INTERVAL       = 1800    # 30 perc (kíméli a havi ingyenes REST kvótát)
 UNIVERSE_RETRY_INTERVAL = 120     # Sikertelen discovery utáni újrapróbálás (mp)
 CLEANUP_HOURS           = 60      # Megőrzött adatok hossza (óra)
 
@@ -52,9 +54,13 @@ WS_SHARD_SIZE           = 30      # Max token / WS kapcsolat (= 60 csatorna / so
 WS_PING_INTERVAL        = 20      # Heartbeat "ping" (mp, OKX timeout: 30s)
 WS_MAX_BACKOFF          = 20
 KEEP_BARS               = 20      # Memóriában tartott 3m gyertyák (1 óra)
-BACKFILL_CONCURRENCY    = 3       # Trial plan RPS kímélése
 REST_RETRIES            = 3
 REST_RETRY_BASE         = 1.5
+
+USE_WS               = os.getenv("OKX_USE_WS", "1") == "1"                # 0 = csak REST polling
+REST_POLL_INTERVAL   = int(os.getenv("OKX_REST_POLL_INTERVAL", "180"))    # mp, WS nélküli mód
+REST_MIN_INTERVAL    = float(os.getenv("OKX_REST_MIN_INTERVAL", "1.1"))   # mp két REST hívás között
+BACKFILL_CONCURRENCY = 1
 
 # Lánc-specifikus küszöbök (Solana Base58 case-sensitive; EVM címek lowercase)
 CHAINS: dict[str, dict] = {
@@ -128,6 +134,20 @@ def _okx_ws_login_payload() -> dict:
     }
 
 
+# Globális REST rate limiter (minden hívás között legalább REST_MIN_INTERVAL mp)
+_rest_lock = asyncio.Lock()
+_rest_last = 0.0
+
+
+async def _rest_throttle() -> None:
+    global _rest_last
+    async with _rest_lock:
+        wait = REST_MIN_INTERVAL - (time.monotonic() - _rest_last)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _rest_last = time.monotonic()
+
+
 async def okx_get(client: httpx.AsyncClient, path: str, params: dict[str, str]) -> dict:
     query = urlencode(sorted(params.items()))
     request_path = f"{path}?{query}" if query else path
@@ -135,6 +155,7 @@ async def okx_get(client: httpx.AsyncClient, path: str, params: dict[str, str]) 
 
     for attempt in range(REST_RETRIES):
         try:
+            await _rest_throttle()  # az aláírás időbélyege előtt
             headers = _okx_rest_headers("GET", request_path)
             resp = await client.get(url, headers=headers)
             if resp.status_code == 429 or resp.status_code >= 500:
@@ -166,6 +187,7 @@ class MarketState:
         self.active_tokens: list[str] = []                   # active token_keys
         self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
+        self.ws_denied: bool = not USE_WS                    # True = REST polling mód
 
 state = MarketState()
 backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
@@ -191,7 +213,7 @@ def _merge_bars(token_key: str, bars: list) -> None:
             del sym_bars[old_ts]
 
 
-async def backfill_token(client: httpx.AsyncClient, token_key: str) -> bool:
+async def backfill_token(client: httpx.AsyncClient, token_key: str, limit: int = KEEP_BARS) -> bool:
     meta = state.token_meta.get(token_key)
     if not meta:
         return False
@@ -204,14 +226,13 @@ async def backfill_token(client: httpx.AsyncClient, token_key: str) -> bool:
                     "chainIndex": meta["chain_index"],
                     "tokenContractAddress": meta["token_address"],
                     "bar": TIMEFRAME,
-                    "limit": str(KEEP_BARS),
+                    "limit": str(limit),
                 },
             )
-            await asyncio.sleep(0.35)  # Trial plan RPS védelem
         raw_bars = payload.get("data") or []
         if raw_bars:
             raw_bars.sort(key=lambda b: _safe_int(b[0], 0) or 0)
-            _merge_bars(token_key, raw_bars[-KEEP_BARS:])
+            _merge_bars(token_key, raw_bars[-limit:])
         return True
     except Exception as e:
         log.warning(f"[BACKFILL] {meta.get('symbol')} ({token_key}) failed: {type(e).__name__}: {e}")
@@ -276,7 +297,6 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
                     "maxBundlersPercent": str(int(MAX_BUNDLERS_PCT)),
                 },
             )
-            await asyncio.sleep(0.4)
         except Exception as e:
             log.warning(f"[DISCOVERY] chain={cfg['name']} ({chain_index}) error: {e}")
             continue
@@ -285,6 +305,7 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
         qualifying: list[tuple[float, str, dict, dict]] = []
         drop_age = 0
         drop_liq_vol = 0
+        ages_h: list[float] = []
 
         for item in items:
             raw_addr = item.get("tokenAddress") or item.get("tokenContractAddress")
@@ -327,6 +348,7 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
                 migrated_ms *= 1000
             if migrated_ms and min_age_ms > 0 and (now_ms - migrated_ms) < min_age_ms:
                 drop_age += 1
+                ages_h.append((now_ms - migrated_ms) / 3_600_000)
                 continue
 
             t_key = make_token_key(chain_index, norm_addr)
@@ -339,7 +361,7 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
                 "name":          str(item.get("name") or symbol).strip(),
                 "top10_pct":     top10,
                 "bundlers_pct":  bundlers,
-                "dev_pct":       _pick_float(sources, ("devHoldingPercent", "devHoldingsPercent", "devPercent")),
+                "dev_pct":       _pick_float(sources, ("devHoldingsPercent", "devHoldingPercent", "devPercent")),
                 "migrated_at":   datetime.fromtimestamp(migrated_ms / 1000, tz=UTC) if migrated_ms else None,
             }
             seed_price = {
@@ -361,6 +383,8 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
             f"[DISCOVERY:{cfg['name']}] raw={len(items)} | kept={len(qualifying)} | "
             f"drop_age={drop_age} | drop_liq_vol={drop_liq_vol}"
         )
+        if ages_h:
+            log.info(f"[DISCOVERY:{cfg['name']}] dropped age(h): min={min(ages_h):.1f} max={max(ages_h):.1f}")
         if items and not qualifying:
             m_sample = items[0].get("market")
             t_sample = items[0].get("tags")
@@ -372,7 +396,10 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
         qualifying.sort(key=lambda x: x[0], reverse=True)
         for _, t_key, meta, seed_price in qualifying[: cfg["max_tokens"]]:
             new_meta[t_key] = meta
-            new_price_cache[t_key] = state.price_cache.get(t_key) or seed_price
+            old = state.price_cache.get(t_key) or {}
+            fresh = {k: v for k, v in seed_price.items() if v is not None}
+            # WS nélkül a seed frissíti a cache-t; WS mellett a WS által töltött érték marad
+            new_price_cache[t_key] = {**old, **fresh} if state.ws_denied else (old or seed_price)
             selected_keys.append(t_key)
 
     state.token_meta = new_meta
@@ -385,11 +412,13 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
     return selected_keys
 
 
-
-
 # =========================
 # MULTIPLEXED WEBSOCKET SHARD POOL
 # =========================
+class WsDenied(Exception):
+    """A WS hozzáférés nincs engedélyezve (60036: nincs aktív Market API előfizetés)."""
+
+
 class DexWsShard:
     def __init__(self, shard_idx: int, http_client: httpx.AsyncClient) -> None:
         self.shard_idx = shard_idx
@@ -455,6 +484,8 @@ class DexWsShard:
 
         if "event" in msg:
             if msg.get("event") == "error":
+                if str(msg.get("code")) == "60036":
+                    raise WsDenied(msg.get("msg"))
                 log.warning(f"[WS SHARD {self.shard_idx}] Event error: {msg}")
             return
 
@@ -494,6 +525,8 @@ class DexWsShard:
     async def _run(self) -> None:
         fails = 0
         while True:
+            if state.ws_denied:
+                return
             if not self.tokens:
                 await asyncio.sleep(1.0)
                 continue
@@ -524,6 +557,11 @@ class DexWsShard:
                         self._handle_message(raw_msg)
             except asyncio.CancelledError:
                 break
+            except WsDenied as e:
+                if not state.ws_denied:
+                    log.error(f"[WS] {e} — WebSocket letiltva, REST polling fallback aktív ({REST_POLL_INTERVAL}s)")
+                state.ws_denied = True
+                return
             except Exception as e:
                 fails += 1
                 delay = min(2 ** fails, WS_MAX_BACKOFF) + random.uniform(0, 1)
@@ -606,6 +644,22 @@ async def universe_loop(http_client: httpx.AsyncClient, pipeline) -> None:
     finally:
         await shard_pool.close_all()
         log.info("[WS] All OKX DEX shards closed.")
+
+
+# =========================
+# REST POLLING FALLBACK (WS nélkül)
+# =========================
+async def rest_poll_loop(http_client: httpx.AsyncClient) -> None:
+    """WS nélkül: az aktív tokenek 3m gyertyáit REST-ről frissíti."""
+    while True:
+        if not state.ws_denied:
+            await asyncio.sleep(5)
+            continue
+        started = time.time()
+        limit = min(KEEP_BARS, REST_POLL_INTERVAL // TF_SECONDS + 2)
+        for t_key in list(state.active_tokens):
+            await backfill_token(http_client, t_key, limit=limit)
+        await asyncio.sleep(max(5.0, REST_POLL_INTERVAL - (time.time() - started)))
 
 
 # =========================
@@ -740,6 +794,8 @@ async def db_writer_loop(pipeline) -> None:
 async def main() -> None:
     if not (OKX_API_KEY and OKX_SECRET_KEY and OKX_PASSPHRASE):
         raise RuntimeError("Missing OKX_API_KEY, OKX_SECRET_KEY, or OKX_PASSPHRASE environment variables.")
+    if not DB_URL:
+        raise RuntimeError("Missing DB_URL environment variable.")
 
     pipeline = dlt.pipeline(
         pipeline_name="crypto_candles_okx_dex",
@@ -751,6 +807,7 @@ async def main() -> None:
     async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as http_client:
         tasks = [
             asyncio.create_task(universe_loop(http_client, pipeline), name="okx-dex-universe"),
+            asyncio.create_task(rest_poll_loop(http_client), name="okx-dex-rest-poll"),
             asyncio.create_task(db_writer_loop(pipeline), name="okx-dex-db-writer"),
         ]
         try:
