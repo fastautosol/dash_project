@@ -343,19 +343,19 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
                 "migrated_at":   datetime.fromtimestamp(migrated_ms / 1000, tz=UTC) if migrated_ms else None,
             }
             seed_price = {
-                "market_cap":      _pick_float(sources, ("marketCapUsd", "marketCap")),
-                "liquidity":       liq,
-                "holders":         _pick_int(sources, ("holders", "holderCount")),
-                "txs_5m":          _pick_int(sources, ("txs5M", "txs5m")),
-                "txs_1h":          _pick_int(sources, ("txs1H", "txs1h")),
-                "txs_24h":         _pick_int(sources, ("txs24H", "txs24h", "txs")),
-                "vol_5m":          _pick_float(sources, ("volumeUsd5m", "volume5M", "volume5m")),
-                "vol_1h":          _pick_float(sources, ("volumeUsd1h", "volume1H", "volume1h")),
-                "turnover24h":     vol24,
-                "price_change_1h": _pick_float(sources, ("priceChange1H", "priceChange1h")),
-                "price_change_24h":_pick_float(sources, ("priceChange24H", "priceChange24h")),
+                "market_cap":       _pick_float(sources, ("marketCapUsd", "marketCap")),
+                "liquidity":        liq,
+                "holders":          _pick_int(sources, ("totalHolders", "holders", "holderCount")),
+                "txs_5m":           _pick_int(sources, ("txs5M", "txs5m")),
+                "txs_1h":           _pick_int(sources, ("txCount1h", "txs1H", "txs1h")),
+                "txs_24h":          _pick_int(sources, ("txs24H", "txs24h", "txs")),
+                "vol_5m":           _pick_float(sources, ("volumeUsd5m", "volume5M", "volume5m")),
+                "vol_1h":           vol1h,
+                "turnover24h":      vol24,
+                "price_change_1h":  _pick_float(sources, ("priceChange1H", "priceChange1h")),
+                "price_change_24h": _pick_float(sources, ("priceChange24H", "priceChange24h")),
             }
-            qualifying.append((vol24, t_key, meta, seed_price))
+            qualifying.append(((vol24 or vol1h or 0.0), t_key, meta, seed_price))
 
         log.info(
             f"[DISCOVERY:{cfg['name']}] raw={len(items)} | kept={len(qualifying)} | "
