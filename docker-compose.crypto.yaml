@@ -34,7 +34,7 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
-    mem_limit: 1200m
+    mem_limit: 1500m
     cpus: 1.0
     logging:
       driver: "json-file"
