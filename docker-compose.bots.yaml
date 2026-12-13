@@ -4,6 +4,7 @@ x-bot-env: &bot-env
   DB_NAME: ${POSTGRES_DB:-n8n}
   DB_USER: ${SERVICE_USER_POSTGRES}
   DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+  DB_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgresql:5432/${POSTGRES_DB:-n8n}
   DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgresql:5432/${POSTGRES_DB:-n8n}
   PYTHONUNBUFFERED: "1"
   TZ: ${TZ:-Europe/Berlin}
@@ -40,7 +41,32 @@ services:
     environment:
       <<: *bot-env
     command: ["python", "mexc-bot.py"]
-    mem_limit: 750m
+    mem_limit: 500m
+    cpus: 0.5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - n8n-shared-net
+
+  okx-dex-bot:
+    image: custom-bybit-bot:latest
+    pull_policy: never
+    container_name: okx-dex-bot
+    restart: unless-stopped
+    depends_on:
+      - bybit-bot
+    environment:
+      <<: *bot-env
+      ALERT_EVAL_URL: ${ALERT_EVAL_URL:-https://crypto.fastautosol.com/api/alerts/evaluate}
+      OKX_API_KEY: ${OKX_API_KEY}
+      OKX_SECRET_KEY: ${OKX_SECRET_KEY}
+      OKX_PASSPHRASE: ${OKX_PASSPHRASE}
+      OKX_PROJECT_ID: ${OKX_PROJECT_ID}
+    command: ["python", "okx-dex-bot.py"]
+    mem_limit: 500m
     cpus: 0.5
     logging:
       driver: "json-file"
@@ -54,3 +80,4 @@ networks:
   n8n-shared-net:
     external: true
     name: n8n-shared-net
+
