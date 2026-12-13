@@ -235,6 +235,23 @@ def _fetch_cex_base_symbols_sync(pipeline) -> set[str]:
     return cex_bases
 
 
+def _pick_float(sources: tuple[dict, ...], keys: tuple[str, ...], default: float | None = None) -> float | None:
+    for src in sources:
+        if not isinstance(src, dict):
+            continue
+        for k in keys:
+            if k in src and src[k] not in (None, ""):
+                val = _safe_float(src[k], default=None)
+                if val is not None:
+                    return val
+    return default
+
+
+def _pick_int(sources: tuple[dict, ...], keys: tuple[str, ...], default: int | None = None) -> int | None:
+    val = _pick_float(sources, keys, default=None)
+    return int(val) if val is not None else default
+
+
 async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
     cex_bases = await asyncio.to_thread(_fetch_cex_base_symbols_sync, pipeline)
     now_ms = int(time.time() * 1000)
@@ -270,7 +287,7 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
         drop_liq_vol = 0
 
         for item in items:
-            raw_addr = item.get("tokenContractAddress") or item.get("tokenAddress")
+            raw_addr = item.get("tokenAddress") or item.get("tokenContractAddress")
             if not raw_addr:
                 continue
             norm_addr = normalize_address(chain_index, raw_addr)
@@ -282,23 +299,24 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
                 excluded_cex += 1
                 continue
 
-            liq = _safe_float(
-                item.get("liquidityUsd") or item.get("liquidity") or item.get("liq"), 0.0
-            ) or 0.0
-            vol24 = _safe_float(
-                item.get("volumeUsd24h") or item.get("volume24h") or item.get("vol24h") or item.get("volume"), 0.0
-            ) or 0.0
+            market = item.get("market") if isinstance(item.get("market"), dict) else {}
+            tags = item.get("tags") if isinstance(item.get("tags"), dict) else {}
+            sources = (market, tags, item)
+
+            liq = _pick_float(sources, ("liquidityUsd", "liquidity", "liq"), 0.0) or 0.0
+            vol24 = _pick_float(sources, ("volumeUsd24h", "volume24h", "volumeUsd", "vol24h", "volume"), 0.0) or 0.0
             if liq < cfg["min_liq"] or vol24 < cfg["min_vol24h"]:
                 drop_liq_vol += 1
                 continue
 
-            top10 = _safe_float(item.get("top10HoldingsPercent") or item.get("top10HolderPercent"), 0.0) or 0.0
-            bundlers = _safe_float(item.get("bundlersPercent") or item.get("bundlerPercent"), 0.0) or 0.0
+            top10 = _pick_float(sources, ("top10HoldingsPercent", "top10HolderPercent", "top10Percent"), 0.0) or 0.0
+            bundlers = _pick_float(sources, ("bundlersPercent", "bundlerPercent"), 0.0) or 0.0
             if top10 > MAX_TOP10_PCT or bundlers > MAX_BUNDLERS_PCT:
                 continue
 
-            migrated_ms = _safe_int(
-                item.get("migratedTime") or item.get("migrateTimestamp") or item.get("createTime")
+            migrated_ms = _pick_int(
+                (item, market),
+                ("migratedEndTimestamp", "migratedBeginTimestamp", "migratedTime", "migrateTimestamp", "createdTimestamp"),
             )
             if migrated_ms and migrated_ms < 10_000_000_000:
                 migrated_ms *= 1000
@@ -316,21 +334,21 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
                 "name":          str(item.get("name") or symbol).strip(),
                 "top10_pct":     top10,
                 "bundlers_pct":  bundlers,
-                "dev_pct":       _safe_float(item.get("devHoldingPercent") or item.get("devHoldingsPercent")),
+                "dev_pct":       _pick_float(sources, ("devHoldingPercent", "devHoldingsPercent", "devPercent")),
                 "migrated_at":   datetime.fromtimestamp(migrated_ms / 1000, tz=UTC) if migrated_ms else None,
             }
             seed_price = {
-                "market_cap":      _safe_float(item.get("marketCapUsd") or item.get("marketCap")),
+                "market_cap":      _pick_float(sources, ("marketCapUsd", "marketCap")),
                 "liquidity":       liq,
-                "holders":         _safe_int(item.get("holders")),
-                "txs_5m":          _safe_int(item.get("txs5M") or item.get("txs5m")),
-                "txs_1h":          _safe_int(item.get("txs1H") or item.get("txs1h")),
-                "txs_24h":         _safe_int(item.get("txs24H") or item.get("txs24h")),
-                "vol_5m":          _safe_float(item.get("volume5M") or item.get("volume5m")),
-                "vol_1h":          _safe_float(item.get("volume1H") or item.get("volume1h")),
+                "holders":         _pick_int(sources, ("holders", "holderCount")),
+                "txs_5m":          _pick_int(sources, ("txs5M", "txs5m")),
+                "txs_1h":          _pick_int(sources, ("txs1H", "txs1h")),
+                "txs_24h":         _pick_int(sources, ("txs24H", "txs24h", "txs")),
+                "vol_5m":          _pick_float(sources, ("volumeUsd5m", "volume5M", "volume5m")),
+                "vol_1h":          _pick_float(sources, ("volumeUsd1h", "volume1H", "volume1h")),
                 "turnover24h":     vol24,
-                "price_change_1h": _safe_float(item.get("priceChange1H") or item.get("priceChange1h")),
-                "price_change_24h":_safe_float(item.get("priceChange24H") or item.get("priceChange24h")),
+                "price_change_1h": _pick_float(sources, ("priceChange1H", "priceChange1h")),
+                "price_change_24h":_pick_float(sources, ("priceChange24H", "priceChange24h")),
             }
             qualifying.append((vol24, t_key, meta, seed_price))
 
@@ -339,7 +357,12 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
             f"drop_age={drop_age} | drop_liq_vol={drop_liq_vol}"
         )
         if items and not qualifying:
-            log.info(f"[DISCOVERY:{cfg['name']}] sample_keys={list(items[0].keys())}")
+            m_sample = items[0].get("market")
+            t_sample = items[0].get("tags")
+            log.info(
+                f"[DISCOVERY:{cfg['name']}] market_keys={list(m_sample.keys()) if isinstance(m_sample, dict) else m_sample} | "
+                f"tags={t_sample}"
+            )
 
         qualifying.sort(key=lambda x: x[0], reverse=True)
         for _, t_key, meta, seed_price in qualifying[: cfg["max_tokens"]]:
@@ -355,6 +378,7 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
         f"CEX bases loaded: {len(cex_bases)} | Excluded CEX matches: {excluded_cex}"
     )
     return selected_keys
+
 
 
 
