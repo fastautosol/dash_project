@@ -37,7 +37,7 @@ sql_engine = create_engine(
     },
 )
 
-dash.register_page(__name__, icon="fa-solid fa-bolt", name="EIA Grid", order=4)
+dash.register_page(__name__, icon="fa-solid fa-bolt", name="EIA Grid", order=1)
 
 DAILY_TZ = "Eastern"
 DEFAULT_RESPONDENT = "CISO"
