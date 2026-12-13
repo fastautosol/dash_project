@@ -28,11 +28,6 @@ except ImportError:
 # =========================================================
 dash.register_page(__name__, name="Mexc Crypto", order=0, assets_folder="crypto_assets")
 
-app = dash.Dash(__name__, title="MEXC CRYPTO", assets_folder="crypto_assets", suppress_callback_exceptions=True,
-    external_stylesheets=[dbc.themes.DARKLY,"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
-    external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
-
-server = FastAPI(title="FastAutoSol Crypto App")
 
 @server.get("/health")
 def health():
@@ -265,7 +260,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
 # =========================================================
 # 4. LAYOUT
 # =========================================================
-app.layout = dbc.Container(
+dash.layout = dbc.Container(
     [
         html.Div(id="mexc-page-load-trigger", style={"display": "none"}),
         html.Div(id="mexc-lwc-render-trigger", style={"display": "none"}),
