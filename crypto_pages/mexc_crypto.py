@@ -351,14 +351,8 @@ layout = dbc.Container(
             style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
         ),
     ],
-    fluid=True,
-    style={
-        "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)",
-        "--bs-table-bg": "transparent",
-        "--bs-table-accent-bg": "transparent",
-        "minHeight": "100vh",
-        "paddingBottom": "32px",
-    },
+    fluid=True, className="px-1",
+    style={"background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent", "minHeight": "100vh", "paddingBottom": "32px"},
 )
 
 
