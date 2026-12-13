@@ -256,7 +256,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
 # =========================================================
 # 4. LAYOUT
 # =========================================================
-dash.layout = dbc.Container(
+layout = dbc.Container(
     [
         html.Div(id="mexc-page-load-trigger", style={"display": "none"}),
         html.Div(id="mexc-lwc-render-trigger", style={"display": "none"}),
