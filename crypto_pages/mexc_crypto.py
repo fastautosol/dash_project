@@ -28,11 +28,6 @@ except ImportError:
 # =========================================================
 dash.register_page(__name__, name="Mexc Crypto", order=0, assets_folder="crypto_assets")
 
-
-@server.get("/health")
-def health():
-    return {"status": "ok"}
-
 class AlertEvalRequest(BaseModel):
     symbols: list[str] | None = None
 
@@ -40,9 +35,6 @@ class AlertEvalRequest(BaseModel):
 def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
     syms = req.symbols if req else None
     return evaluate_sha_breakout_alerts(symbols=syms)
-
-server.mount("/crypto_assets", StaticFiles(directory="crypto_assets"), name="crypto_assets")
-server.mount("/", WSGIMiddleware(app.server))
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
