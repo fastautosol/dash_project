@@ -238,7 +238,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/", name="Bybit Crypto", order=0, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/bybit-crypto", name="Bybit Crypto", order=0, assets_folder="crypto_assets")
 
 layout = dbc.Container(
     [
