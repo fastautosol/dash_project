@@ -10,7 +10,6 @@ services:
       - "8000"
     environment:
       APP_MODULE: crypto:server
-      DEFAULT_PAGE: ${DEFAULT_PAGE:-/bybit}
       DB_HOST: postgresql
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_DB:-n8n}
