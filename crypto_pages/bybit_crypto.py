@@ -369,7 +369,7 @@ layout = dbc.Container(
             style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
         ),
     ],
-    fluid=True,  className="px-1 pt-2",
+    fluid=True,  className="px-1 pt-1",
     style={"backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent", "minHeight": "100vh", "paddingBottom": "32px",
     },
 )
