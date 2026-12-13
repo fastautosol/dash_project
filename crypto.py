@@ -94,10 +94,6 @@ server = FastAPI(title="FastAutoSol Crypto App")
 from crypto_pages import mexc_crypto
 server.include_router(mexc_crypto.router)
 
-@server.get("/", include_in_schema=False)
-def root_redirect():
-    return RedirectResponse(url=DEFAULT_PAGE, status_code=307)
-
 @server.get("/health")
 def health():
     return {"status": "ok"}
