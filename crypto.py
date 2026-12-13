@@ -1,4 +1,4 @@
-# 2026.12.13  12.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.13  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import os
 import dash
 from dash import html
@@ -11,20 +11,9 @@ from a2wsgi import WSGIMiddleware
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
 # ----- 1. Initialize Dash -----
-app = dash.Dash(
-    __name__,
-    use_pages=True,
-    pages_folder="crypto_pages",
-    assets_folder="crypto_assets",
-    suppress_callback_exceptions=True,
-    external_stylesheets=[
-        dbc.themes.DARKLY,
-        "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css",
-    ],
-    external_scripts=[
-        "https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"
-    ],
-)
+app = dash.Dash(__name__, use_pages=True, pages_folder="crypto_pages", assets_folder="crypto_assets", suppress_callback_exceptions=True,
+    external_stylesheets=[dbc.themes.DARKLY, "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
+    external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
 
 # ----- 2. SIDEBAR & LAYOUT -----
 SIDEBAR_STYLE = {
@@ -43,7 +32,7 @@ SIDEBAR_STYLE = {
 
 sidebar = html.Div(
     [
-        html.H5("FASTAUTOSOL CRYPTO", className="text-center mb-4", style={"letterSpacing": "2px", "color": "ivory"}),
+        html.H5("FASTAUTOSOL CRYPTO/STOCK TRADING", className="text-center mb-4", style={"letterSpacing": "2px", "color": "ivory"}),
         html.Hr(style={"color": "rgba(255,255,255,0.3)"}),
         dbc.Nav(
             [
@@ -76,7 +65,7 @@ app.layout = html.Div(
         html.Div(
             dash.page_container,
             style={
-                "marginLeft": "250px",
+                "marginLeft": "200px",
                 "padding": "2rem",
                 "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)",
                 "minHeight": "100vh",
