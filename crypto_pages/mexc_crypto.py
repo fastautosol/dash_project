@@ -27,7 +27,7 @@ except ImportError:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, name="Mexc Crypto", order=0, assets_folder="crypto_assets")
+dash.register_page(__name__, name="Mexc Crypto", order=2, assets_folder="crypto_assets")
 
 router = APIRouter()
 
