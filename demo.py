@@ -1,4 +1,4 @@
-# 2026.12.09  18.00
+# 2026.12.13  17.00
 import dash
 from dash import html, dcc
 import dash_bootstrap_components as dbc
@@ -52,17 +52,10 @@ sidebar = html.Div([
 
     dbc.Nav([
         dbc.NavLink([
-            html.Div([html.I(className="fa-solid fa-chart-line me-2"), html.Span("MEXC Crypto"),
-            ], className="d-flex align-items-center w-100")
-        ], href="https://crypto.fastautosol.com", external_link=True, target="_blank", className="mb-2 py-2 ps-2 rounded-3 text-light"),
-        *[
-            dbc.NavLink([
-                html.Div([html.I(className=f"{page.get('icon', 'fa-solid fa-chart-line')} me-2"), html.Span(page["name"]),
-                ], className="d-flex align-items-center")
-            ], href=page["relative_path"], active="exact", className="mb-2 py-2 ps-2 rounded-3 text-light")
-            for page in dash.page_registry.values()
-        ],    
-    ], vertical=True, pills=True),   
+            html.Div([html.I(className=f"{page.get('icon', 'fa-solid fa-chart-line')} me-2"), html.Span(page["name"])], className="d-flex align-items-center")
+        ], href=page["relative_path"], active="exact", className="mb-2 py-2 ps-2 rounded-3 text-light")
+        for page in dash.page_registry.values()
+    ], vertical=True, pills=True),
 ], style=SIDEBAR_STYLE)
 
 app.layout = html.Div([
