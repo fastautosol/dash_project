@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from a2wsgi import WSGIMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from fastapi import APIRouter
 
 try:
     from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
@@ -28,10 +29,13 @@ except ImportError:
 # =========================================================
 dash.register_page(__name__, name="Mexc Crypto", order=0, assets_folder="crypto_assets")
 
+router = APIRouter()
+
 class AlertEvalRequest(BaseModel):
     symbols: list[str] | None = None
 
-@server.post("/api/alerts/evaluate")
+
+@router.post("/api/alerts/evaluate")
 def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
     syms = req.symbols if req else None
     return evaluate_sha_breakout_alerts(symbols=syms)
