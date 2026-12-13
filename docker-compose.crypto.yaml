@@ -1,0 +1,50 @@
+services:
+  crypto-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.crypto
+    image: custom-crypto-app:latest
+    container_name: crypto-app
+    restart: unless-stopped
+    expose:
+      - "8000"
+    environment:
+      APP_MODULE: crypto:server
+      DEFAULT_PAGE: ${DEFAULT_PAGE:-/bybit}
+      DB_HOST: postgresql
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-n8n}
+      DB_USER: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgresql:5432/${POSTGRES_DB:-n8n}
+      BYBIT_API_KEY: ${BYBIT_API_KEY}
+      BYBIT_API_SECRET: ${BYBIT_API_SECRET}
+      MEXC_API_KEY: ${MEXC_API_KEY}
+      MEXC_API_SECRET: ${MEXC_API_SECRET}
+      OKX_API_KEY: ${OKX_API_KEY}
+      OKX_API_SECRET: ${OKX_API_SECRET}
+      OKX_PASSPHRASE: ${OKX_PASSPHRASE}
+      ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET}
+      PYTHONUNBUFFERED: "1"
+      TZ: ${TZ:-Europe/Berlin}
+      UVICORN_WORKERS: 1
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    mem_limit: 1200m
+    cpus: 1.0
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "3"
+    networks:
+      - n8n-shared-net
+
+networks:
+  n8n-shared-net:
+    external: true
+    name: n8n-shared-net
