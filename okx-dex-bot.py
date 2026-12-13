@@ -303,9 +303,14 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
             tags = item.get("tags") if isinstance(item.get("tags"), dict) else {}
             sources = (market, tags, item)
 
-            liq = _pick_float(sources, ("liquidityUsd", "liquidity", "liq"), 0.0) or 0.0
-            vol24 = _pick_float(sources, ("volumeUsd24h", "volume24h", "volumeUsd", "vol24h", "volume"), 0.0) or 0.0
-            if liq < cfg["min_liq"] or vol24 < cfg["min_vol24h"]:
+            # A memepump lista nem mindig ad liquidity/24h volume mezőt -> None = ismeretlen,
+            # ilyenkor a szerver oldali minLiquidity/minVolume szűrésre hagyatkozunk.
+            liq   = _pick_float(sources, ("liquidityUsd", "liquidity", "liq"), None)
+            vol24 = _pick_float(sources, ("volumeUsd24h", "volume24h", "vol24h"), None)
+            vol1h = _pick_float(sources, ("volumeUsd1h", "volume1H", "volume1h"), None)
+
+            if (liq is not None and liq < cfg["min_liq"]) or \
+               (vol24 is not None and vol24 < cfg["min_vol24h"]):
                 drop_liq_vol += 1
                 continue
 
