@@ -1,4 +1,4 @@
-# 2026.12.09 19.00 — Bybit xStocks (TradFi)
+# 2026.12.13 18.00 — Bybit xStocks (TradFi)
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -292,7 +292,7 @@ def _build_trade_toast(entry: dict) -> dbc.Toast:
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/xstocks", name="Bybit xStocks", order=1, assets_folder="demo_assets")
+dash.register_page(__name__, path="/xstocks", name="Bybit xStocks", order=1, assets_folder="crypto_assets")
 
 layout = dbc.Container(
     [
