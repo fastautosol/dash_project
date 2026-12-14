@@ -22,7 +22,7 @@ CARD_STYLE = {
 
 TABLE_STYLE = { "backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent", "color": "white"}
 PACKAGES = ["fastapi", "fastmcp", "pandas", "dash", "duckdb", "ccxt", "scikit-learn", "SQLAlchemy", "dlt", "psycopg"]
-ALLOWED_PREFIXES = ("crypto", "n8n", "media-dash", "demo-dash", "postgresql", "crucix", "bybit-bot", "mexc-bot") 
+ALLOWED_PREFIXES = ("crypto", "n8n", "media-dash", "demo-dash", "postgresql", "crucix", "bybit-bot", "mexc-bot", "okx-bot") 
 
 def fetch_one_docker(c) -> dict:
     s = c.stats(stream=False)
