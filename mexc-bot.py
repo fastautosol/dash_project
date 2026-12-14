@@ -531,7 +531,7 @@ async def db_writer_loop(pipeline) -> None:
 async def main() -> None:
     ex_rest = _create_mexc_client()
 
-    pipeline = dlt.pipeline(pipeline_name="crypto_candles_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
+    pipeline = dlt.pipeline(pipeline_name="crypto_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
     pipeline.abort_packages()
 
     tasks = [
