@@ -34,8 +34,11 @@ TICKER_RETRY_INTERVAL = 60        # Hibás ticker refresh után gyorsabb újrapr
 UNIVERSE_INTERVAL     = 900       # Full market reload interval (15 min)
 CLEANUP_HOURS         = 60        # Retention window (hours)
 
-MIN_LEVERAGE          = 20        # Minimum maxLeverage (20x)
-MIN_TURNOVER_24H      = 500_000   # Minimum 24h turnover ($500,000)
+MIN_LEVERAGE             = 20
+MIN_TURNOVER_24H         = 500_000
+MIN_TRADFI_LEVERAGE      = 5
+MIN_TRADFI_TURNOVER_24H  = 50_000
+
 MAX_CRYPTO_SYMBOLS    = 200       # Dedicated cap for crypto pairs
 MAX_TRADFI_SYMBOLS    = 75        # Dedicated cap for TradFi pairs
 WS_SHARD_SIZE         = 30        # Channels per WebSocket client
