@@ -1,4 +1,4 @@
-# 2026.12.14 18.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened)
+# 2026.12.14 18.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
@@ -126,7 +126,6 @@ def _create_mexc_client() -> ccxtpro.mexc:
     return ccxtpro.mexc({
         "enableRateLimit": True,
         "timeout": REST_TIMEOUT_MS,
-        # A ccxt websocket kliens a "streaming" alatti kulcsokat olvassa (ellenőrizd a használt ccxt verziónál)
         "streaming": {"keepAlive": 15000, "maxPingPongMisses": 3.0},
         "options": {"defaultType": "swap", "newUpdates": True},
     })
@@ -409,8 +408,29 @@ def _push_alert_evaluation() -> None:
 
 
 # =========================
-# DB WRITER & CLEANUP LOOP
+# DLT SAFE RUNNER & DB WRITER LOOP
 # =========================
+def _drop_stale_packages(pipeline) -> None:
+    """Függőben ragadt dlt csomagok törlése (dlt verziótól független segédfüggvény)."""
+    if hasattr(pipeline, "drop_pending_packages"):
+        pipeline.drop_pending_packages()
+    elif hasattr(pipeline, "abort_packages"):
+        pipeline.abort_packages()
+
+
+def run_dlt_pipeline(pipeline, data, **run_kwargs):
+    """Automatikus védelem LoadPackageAlreadyCompleted ellen: ha a csomag már bekerült a DB-be,
+    de lokálisan beragadt, törli a függőben lévő csomagokat és újrafuttatja a mentést."""
+    try:
+        return pipeline.run(data, **run_kwargs)
+    except PipelineStepFailed as exc:
+        if isinstance(exc.__cause__, LoadPackageAlreadyCompleted) or isinstance(exc, LoadPackageAlreadyCompleted):
+            log.warning("[DB] Stale dlt load package detected (LoadPackageAlreadyCompleted) — dropping pending packages and retrying...")
+            _drop_stale_packages(pipeline)
+            return pipeline.run(data, **run_kwargs)
+        raise
+
+
 async def db_writer_loop(pipeline) -> None:
     while True:
         await asyncio.sleep(POLL_INTERVAL)
@@ -465,7 +485,14 @@ async def db_writer_loop(pipeline) -> None:
 
             if records:
                 async with state.pipeline_lock:
-                    await asyncio.to_thread(pipeline.run, records, table_name="mexc_candles", write_disposition="merge", primary_key=["symbol", "timestamp"])
+                    await asyncio.to_thread(
+                        run_dlt_pipeline,
+                        pipeline,
+                        records,
+                        table_name="mexc_candles",
+                        write_disposition="merge",
+                        primary_key=["symbol", "timestamp"],
+                    )
                 for sym, ts_ms, bar_sig in pending_marks:
                     f_map = state.flushed_bars.setdefault(sym, {})
                     f_map[ts_ms] = bar_sig
@@ -498,7 +525,14 @@ async def db_writer_loop(pipeline) -> None:
 
                 if snapshots:
                     async with state.pipeline_lock:
-                        await asyncio.to_thread(pipeline.run, snapshots, table_name="mexc_snapshots", write_disposition="merge", primary_key=["symbol", "timestamp"])
+                        await asyncio.to_thread(
+                            run_dlt_pipeline,
+                            pipeline,
+                            snapshots,
+                            table_name="mexc_snapshots",
+                            write_disposition="merge",
+                            primary_key=["symbol", "timestamp"],
+                        )
                     state.last_snapshot_ts = snap_ts
                     log.info(f"[DB] Upserted {len(snapshots)} snapshot rows")
             except Exception as e:
@@ -531,8 +565,11 @@ async def db_writer_loop(pipeline) -> None:
 async def main() -> None:
     ex_rest = _create_mexc_client()
 
-    pipeline = dlt.pipeline(pipeline_name="crypto_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
-    pipeline.abort_packages()
+    pipeline = dlt.pipeline(pipeline_name="crypto_candles_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
+    try:
+        _drop_stale_packages(pipeline)
+    except Exception as e:
+        log.warning(f"[DB] Initial pending package cleanup skipped: {type(e).__name__}: {e}")
 
     tasks = [
         asyncio.create_task(ticker_and_universe_loop(ex_rest), name="mexc-universe-ticker"),
@@ -578,3 +615,4 @@ if __name__ == "__main__":
         asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("Bye.")
+
