@@ -36,7 +36,7 @@ ENDPOINT_PATH   = "/api/v6/dex/market/token/hot-token"
 DATASET_NAME    = "bronze"
 TABLE_NAME      = "okx_dex_tokens"
 
-POLL_INTERVAL   = 900       # 15 perc (mp)
+POLL_INTERVAL   = 3600       # 60 perc (mp)
 CLEANUP_HOURS   = 168       # 7 napos megőrzési ablak (óra)
 REST_RETRIES    = 3
 
