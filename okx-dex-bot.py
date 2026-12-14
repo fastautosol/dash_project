@@ -54,9 +54,6 @@ HOT_TOKEN_PARAMS: dict[str, str] = {
     "marketCapMin":         "50000",   # $50k
     "marketCapMax":         "1000000", # $1M
     "liquidityMin":         "15000",   # Min. $15k likviditás (kiszűri a vékony $50k-s zajt)
-    "top10HoldPercentMax":  "40",      # Hivatalos kulcsnév: max 40% Top 10 holder arány
-    "bundleHoldPercentMax": "20",      # Max 20% bundler arány
-    "devHoldPercentMax":    "10",      # Max 10% dev arány
     "limit":                "100",
 }
 
