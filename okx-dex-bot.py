@@ -64,10 +64,10 @@ BACKFILL_CONCURRENCY = 1
 
 # Lánc-specifikus küszöbök (Solana Base58 case-sensitive; EVM címek lowercase)
 CHAINS: dict[str, dict] = {
-    "501":  {"name": "solana",    "is_evm": False, "min_liq": 30_000.0, "min_vol24h": 50_000.0, "max_tokens": 60, "min_age_h": 6.0},
-    "8453": {"name": "base",      "is_evm": True,  "min_liq": 30_000.0, "min_vol24h": 50_000.0, "max_tokens": 40},
-    "56":   {"name": "bsc",       "is_evm": True,  "min_liq": 10_000.0, "min_vol24h": 15_000.0, "max_tokens": 40, "min_age_h": 6.0},
-    "4663": {"name": "robinhood", "is_evm": True,  "min_liq": 10_000.0, "min_vol24h": 15_000.0, "max_tokens": 30},
+    "501":  {"name": "solana",    "is_evm": False, "min_liq": 150_000.0, "min_vol24h": 500_000.0, "max_tokens": 60, "min_age_h": 2.0},
+    "8453": {"name": "base",      "is_evm": True,  "min_liq": 30_000.0,  "min_vol24h": 50_000.0,  "max_tokens": 40},
+    "56":   {"name": "bsc",       "is_evm": True,  "min_liq": 10_000.0,  "min_vol24h": 15_000.0,  "max_tokens": 40, "min_age_h": 6.0},
+    "4663": {"name": "robinhood", "is_evm": True,  "min_liq": 10_000.0,  "min_vol24h": 15_000.0,  "max_tokens": 30},
 }
 
 
