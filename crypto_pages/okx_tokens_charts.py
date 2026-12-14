@@ -26,7 +26,7 @@ sql_engine = create_engine(
     connect_args={"connect_timeout": 5, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 5},
 )
 
-dash.register_page(__name__, icon="fa-solid fa-fire", name="OKX DEX Tokens", order=6)
+dash.register_page(__name__, icon="fa-solid fa-fire", name="OKX Token", order=3)
 
 # -------------------------------------------------
 # STYLE & CONSTANTS
