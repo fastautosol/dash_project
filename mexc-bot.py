@@ -12,11 +12,6 @@ import urllib.request
 import random
 
 try:
-    from dlt.pipeline.exceptions import PipelineStepFailed
-except ImportError:
-    PipelineStepFailed = Exception
-
-try:
     from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
 except ImportError:
     LoadPackageAlreadyCompleted = ()
@@ -416,11 +411,11 @@ def _push_alert_evaluation() -> None:
 # DLT SAFE RUNNER & DB WRITER LOOP
 # =========================
 def _drop_stale_packages(pipeline) -> None:
-    """Függőben ragadt dlt csomagok törlése (dlt verziótól független segédfüggvény)."""
-    if hasattr(pipeline, "drop_pending_packages"):
-        pipeline.drop_pending_packages()
-    elif hasattr(pipeline, "abort_packages"):
+    """Függőben ragadt dlt csomagok törlése (dlt 1.30+ abort_packages, régebbi verzióknál fallback)."""
+    if hasattr(pipeline, "abort_packages"):
         pipeline.abort_packages()
+    elif hasattr(pipeline, "drop_pending_packages"):
+        pipeline.drop_pending_packages()
 
 
 def _is_already_completed_error(exc: BaseException) -> bool:
@@ -439,9 +434,9 @@ def run_dlt_pipeline(pipeline, data, **run_kwargs):
     de lokálisan beragadt, törli a függőben lévő csomagokat és újrafuttatja a mentést."""
     try:
         return pipeline.run(data, **run_kwargs)
-    except PipelineStepFailed as exc:
+    except Exception as exc:
         if _is_already_completed_error(exc):
-            log.warning("[DB] Stale dlt load package detected (LoadPackageAlreadyCompleted) — dropping pending packages and retrying...")
+            log.warning("[DB] Stale dlt load package detected (LoadPackageAlreadyCompleted) — aborting pending packages and retrying...")
             _drop_stale_packages(pipeline)
             return pipeline.run(data, **run_kwargs)
         raise
@@ -630,3 +625,4 @@ if __name__ == "__main__":
         asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("Bye.")
+
