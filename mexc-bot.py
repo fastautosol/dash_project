@@ -37,7 +37,7 @@ CLEANUP_HOURS         = 60        # Retention window (hours)
 MIN_LEVERAGE          = 20        # Minimum maxLeverage (20x)
 MIN_TURNOVER_24H      = 500_000   # Minimum 24h turnover ($500,000)
 MAX_CRYPTO_SYMBOLS    = 200       # Dedicated cap for crypto pairs
-MAX_TRADFI_SYMBOLS    = 50        # Dedicated cap for TradFi pairs
+MAX_TRADFI_SYMBOLS    = 75        # Dedicated cap for TradFi pairs
 WS_SHARD_SIZE         = 30        # Channels per WebSocket client
 
 # --- Timeout / retry kezelés ---
@@ -51,11 +51,16 @@ KEEP_BARS             = 12        # memóriában tartott gyertyák száma (1 ór
 BACKFILL_CONCURRENCY  = 5         # párhuzamos REST backfill hívások
 
 TRADFI_BASES = {
-    "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
-    "NFLX", "PLTR", "MSTR", "COIN", "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL",
-    "EWY", "SOXS", "SOXL", "KORU", "QQQ", "SPY", "IWM", "TLT",
-    "XAUT", "PAXG", "XAU", "XAG", "USOIL", "UKOIL", "NATGAS", "COPPER", "ALUMINUM"}
-TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX")
+    "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "GOOG", "META",
+    "AMD", "INTC", "NFLX", "PLTR", "MSTR", "COIN", "COINBASE", "HOOD", "ROBINHOOD",
+    "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL", "MU", "SNDK", "SNXX", "MCD",
+    "ATI", "BRK", "TSM", "ARM", "QCOM", "SMCI", "CRCL", "SPCX", "ANT", "DEEPSEEK",
+    "EWY", "SOXS", "SOXL", "KORU", "QQQ", "TQQQ", "SQQQ", "SPY", "IWM", "TLT",
+    "NVDL", "TSLL", "SOXX", "UVXY", "XLE", "XLU", "KRE", "ARTY",
+    "XAUT", "PAXG", "XAU", "XAG", "XPT", "XPD", "XCU", "XZN", "XAL",
+    "USOIL", "UKOIL", "WTI", "BRENT", "NATGAS", "NG", "COPPER", "ALUMINUM"}
+
+TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "EQUITY", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX", "PRE-IPO")
 
 
 def to_linear(symbol: str) -> str:
