@@ -132,14 +132,16 @@ class MarketState:
 state = MarketState()
 backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
 
-
-def _create_mexc_client() -> ccxtpro.mexc:
-    return ccxtpro.mexc({
+def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
+    client = ccxtpro.mexc({
         "enableRateLimit": True,
         "timeout": REST_TIMEOUT_MS,
         "streaming": {"keepAlive": 15000, "maxPingPongMisses": 3.0},
         "options": {"defaultType": "swap", "newUpdates": True},
     })
+    if markets:
+        client.set_markets(markets)   # a watch_ohlcv így nem tölti le újra
+    return client
 
 
 def _merge_bars(symbol: str, bars: list) -> None:
@@ -234,18 +236,22 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
 # WEBSOCKET SHARD POOL & 5M OHLCV WATCHER
 # =========================
 class WsShardPool:
-    def __init__(self) -> None:
+    def __init__(self, ex_rest: ccxtpro.mexc) -> None:
+        self.ex_rest = ex_rest
         self.clients: list[ccxtpro.mexc] = []
         self.counts: list[int] = []
         self.locks: list[asyncio.Lock] = []
         self.last_warn: list[float] = []
+
+    def _new_client(self) -> ccxtpro.mexc:
+        return _create_mexc_client(self.ex_rest.markets)
 
     def assign(self) -> int:
         for idx, count in enumerate(self.counts):
             if count < WS_SHARD_SIZE:
                 self.counts[idx] += 1
                 return idx
-        self.clients.append(_create_mexc_client())
+        self.clients.append(self._new_client())
         self.counts.append(1)
         self.locks.append(asyncio.Lock())
         self.last_warn.append(0.0)
@@ -276,7 +282,7 @@ class WsShardPool:
                 await failed_client.close()
             except Exception:
                 pass
-            self.clients[idx] = _create_mexc_client()
+            self.clients[idx] = self._new_client()
             await asyncio.sleep(1.5)
 
     async def close_all(self) -> None:
