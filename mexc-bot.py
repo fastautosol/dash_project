@@ -17,6 +17,7 @@ except ImportError:
     LoadPackageAlreadyCompleted = ()
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
+os.environ.setdefault("RUNTIME__LOG_LEVEL", "WARNING")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 log = logging.getLogger(__name__)
 
