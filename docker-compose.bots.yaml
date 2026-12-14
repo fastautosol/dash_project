@@ -65,7 +65,7 @@ services:
       OKX_SECRET_KEY: ${OKX_SECRET_KEY}
       OKX_PASSPHRASE: ${OKX_PASSPHRASE}
       OKX_PROJECT_ID: ${OKX_PROJECT_ID}
-    command: ["python", "okx-dex-bot.py"]
+    command: ["python", "okx-bot.py"]
     mem_limit: 500m
     cpus: 0.5
     logging:
