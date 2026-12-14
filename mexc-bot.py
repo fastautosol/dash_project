@@ -594,6 +594,7 @@ async def main() -> None:
     ex_rest = _create_mexc_client()
 
     pipeline = dlt.pipeline(pipeline_name="crypto_candles_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
+    logging.getLogger("dlt").setLevel(logging.WARNING)
     try:
         _drop_stale_packages(pipeline)
     except Exception as e:
