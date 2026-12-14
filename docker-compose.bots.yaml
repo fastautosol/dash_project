@@ -26,7 +26,7 @@ services:
     logging:
       driver: "json-file"
       options:
-        max-size: "10m"
+        max-size: "5m"
         max-file: "3"
     networks:
       - n8n-shared-net
@@ -41,12 +41,12 @@ services:
     environment:
       <<: *bot-env
     command: ["python", "mexc-bot.py"]
-    mem_limit: 500m
+    mem_limit: 750m
     cpus: 0.5
     logging:
       driver: "json-file"
       options:
-        max-size: "10m"
+        max-size: "5m"
         max-file: "3"
     networks:
       - n8n-shared-net
