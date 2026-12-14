@@ -1,4 +1,4 @@
-# 2026.12.14 — OKX Web3 DEX Hot-Token Collector (15m REST + dlt merge)
+# 2026.12.14 14.00 — OKX Web3 DEX Hot-Token Collector (15m REST + dlt merge)
 import base64
 import hashlib
 import hmac
@@ -10,12 +10,13 @@ import time
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
-
 import dlt
 import httpx
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 log = logging.getLogger("okx_dex_bot")
 
 # =========================
