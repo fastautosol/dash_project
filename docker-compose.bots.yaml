@@ -51,10 +51,10 @@ services:
     networks:
       - n8n-shared-net
 
-  okx-dex-bot:
+  okx-bot:
     image: custom-bybit-bot:latest
     pull_policy: never
-    container_name: okx-dex-bot
+    container_name: okx-bot
     restart: unless-stopped
     depends_on:
       - bybit-bot
