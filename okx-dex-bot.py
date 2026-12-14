@@ -28,10 +28,10 @@ log = logging.getLogger("okx_dex_bot")
 DB_URL          = os.getenv("DB_URL", "")
 ALERT_EVAL_URL  = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
-OKX_API_KEY     = os.getenv("OKX_API_KEY", "ae33fcfc-79cc-48f3-b77e-af54a09a28df")
-OKX_SECRET_KEY  = os.getenv("OKX_SECRET_KEY", "6B5EF3551C5033366C0E6DCA261D000B")
-OKX_PASSPHRASE  = os.getenv("OKX_PASSPHRASE", "Sapka_OKX_579")
-OKX_PROJECT_ID  = os.getenv("OKX_PROJECT_ID", "09d3c6341a568177066ba64920019de2")
+OKX_API_KEY     = os.getenv("OKX_API_KEY", "")
+OKX_SECRET_KEY  = os.getenv("OKX_SECRET_KEY", "")
+OKX_PASSPHRASE  = os.getenv("OKX_PASSPHRASE", "")
+OKX_PROJECT_ID  = os.getenv("OKX_PROJECT_ID", "")
 
 OKX_REST_BASE   = "https://web3.okx.com"
 OKX_WS_URL      = "wss://wsdex.okx.com/ws/v6/dex"
@@ -41,7 +41,7 @@ TABLE_NAME      = "okx_dex_candles"
 
 TIMEFRAME               = "3m"
 TF_SECONDS              = 180
-POLL_INTERVAL           = 30      # DB upsert ciklus (mp)
+POLL_INTERVAL           = 15      # DB upsert ciklus (mp)
 UNIVERSE_INTERVAL       = 1800    # 30 perc (kíméli a havi ingyenes REST kvótát)
 UNIVERSE_RETRY_INTERVAL = 120     # Sikertelen discovery utáni újrapróbálás (mp)
 CLEANUP_HOURS           = 60      # Megőrzött adatok hossza (óra)
@@ -64,9 +64,9 @@ BACKFILL_CONCURRENCY = 1
 
 # Lánc-specifikus küszöbök (Solana Base58 case-sensitive; EVM címek lowercase)
 CHAINS: dict[str, dict] = {
-    "501":  {"name": "solana",    "is_evm": False, "min_liq": 30_000.0, "min_vol24h": 50_000.0, "max_tokens": 60},
+    "501":  {"name": "solana",    "is_evm": False, "min_liq": 30_000.0, "min_vol24h": 50_000.0, "max_tokens": 60, "min_age_h": 6.0},
     "8453": {"name": "base",      "is_evm": True,  "min_liq": 30_000.0, "min_vol24h": 50_000.0, "max_tokens": 40},
-    "56":   {"name": "bsc",       "is_evm": True,  "min_liq": 10_000.0, "min_vol24h": 15_000.0, "max_tokens": 40},
+    "56":   {"name": "bsc",       "is_evm": True,  "min_liq": 10_000.0, "min_vol24h": 15_000.0, "max_tokens": 40, "min_age_h": 6.0},
     "4663": {"name": "robinhood", "is_evm": True,  "min_liq": 10_000.0, "min_vol24h": 15_000.0, "max_tokens": 30},
 }
 
@@ -276,7 +276,6 @@ def _pick_int(sources: tuple[dict, ...], keys: tuple[str, ...], default: int | N
 async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
     cex_bases = await asyncio.to_thread(_fetch_cex_base_symbols_sync, pipeline)
     now_ms = int(time.time() * 1000)
-    min_age_ms = int(MIN_MIGRATED_HOURS * 3600 * 1000)
 
     new_meta: dict[str, dict] = {}
     new_price_cache: dict[str, dict] = {}
@@ -284,6 +283,8 @@ async def refresh_universe(client: httpx.AsyncClient, pipeline) -> list[str]:
     excluded_cex = 0
 
     for chain_index, cfg in CHAINS.items():
+        # Láncra szabott minimális kor (a tokenList csak a legfrissebb ~30 tokent adja vissza)
+        min_age_ms = int(cfg.get("min_age_h", MIN_MIGRATED_HOURS) * 3600 * 1000)
         try:
             payload = await okx_get(
                 client,
