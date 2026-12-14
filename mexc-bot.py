@@ -384,7 +384,11 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 sleep_for = TICKER_RETRY_INTERVAL
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e} — retry in {sleep_for}s")
 
-            await asyncio.sleep(sleep_for)
+            delay = sleep_for - (time.time() % sleep_for)
+            if delay < 1.0:
+                delay += sleep_for
+            log.debug("[TICKER/UNIVERSE] Next cycle in %.1f seconds.", delay)
+            await asyncio.sleep(delay)
     finally:
         remaining_tasks = [task for task, _ in watcher_tasks.values()]
         for task in remaining_tasks:
@@ -393,6 +397,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
             await asyncio.gather(*remaining_tasks, return_exceptions=True)
         await shard_pool.close_all()
         log.info("[WS] All watchers stopped. WebSocket clients closed.")
+
 
 
 # =========================
