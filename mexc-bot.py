@@ -10,8 +10,16 @@ import os
 import json
 import urllib.request
 import random
-from dlt.common.pipeline import PipelineStepFailed
-from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
+
+try:
+    from dlt.pipeline.exceptions import PipelineStepFailed
+except ImportError:
+    PipelineStepFailed = Exception
+
+try:
+    from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
+except ImportError:
+    LoadPackageAlreadyCompleted = ()
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
@@ -23,29 +31,29 @@ log = logging.getLogger(__name__)
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
-TIMEFRAME          = "5m"      # Native MEXC Futures 5m WS timeframe
-TF_SECONDS         = 300
-POLL_INTERVAL      = 15        # DB upsert interval (sec)
-TICKER_INTERVAL    = 300       # Ticker cache refresh (1 bulk REST call / cycle)
-TICKER_RETRY_INTERVAL = 60     # Hibás ticker refresh után gyorsabb újrapróbálás
-UNIVERSE_INTERVAL  = 900       # Full market reload interval (15 min)
-CLEANUP_HOURS      = 60        # Retention window (hours)
+TIMEFRAME             = "5m"      # Native MEXC Futures 5m WS timeframe
+TF_SECONDS            = 300
+POLL_INTERVAL         = 15        # DB upsert interval (sec)
+TICKER_INTERVAL       = 300       # Ticker cache refresh (1 bulk REST call / cycle)
+TICKER_RETRY_INTERVAL = 60        # Hibás ticker refresh után gyorsabb újrapróbálás
+UNIVERSE_INTERVAL     = 900       # Full market reload interval (15 min)
+CLEANUP_HOURS         = 60        # Retention window (hours)
 
-MIN_LEVERAGE       = 20        # Minimum maxLeverage (20x)
-MIN_TURNOVER_24H   = 500_000   # Minimum 24h turnover ($500,000)
-MAX_CRYPTO_SYMBOLS = 200       # Dedicated cap for crypto pairs
-MAX_TRADFI_SYMBOLS = 50        # Dedicated cap for TradFi pairs
-WS_SHARD_SIZE      = 30        # Channels per WebSocket client
+MIN_LEVERAGE          = 20        # Minimum maxLeverage (20x)
+MIN_TURNOVER_24H      = 500_000   # Minimum 24h turnover ($500,000)
+MAX_CRYPTO_SYMBOLS    = 200       # Dedicated cap for crypto pairs
+MAX_TRADFI_SYMBOLS    = 50        # Dedicated cap for TradFi pairs
+WS_SHARD_SIZE         = 30        # Channels per WebSocket client
 
 # --- Timeout / retry kezelés ---
-REST_TIMEOUT_MS      = 30_000  # ccxt alap 10 mp, a bulk fetch_tickers lassabb lehet
-REST_RETRIES         = 3
-REST_RETRY_BASE      = 1.5     # exponenciális backoff alap (mp)
-WS_RESET_AFTER_FAILS = 3       # ennyi egymás utáni hiba után építjük újra a shard kliensét
-WS_MAX_BACKOFF       = 15      # watcher max várakozás (mp)
-WS_WARN_WINDOW       = 10      # shardonként ennyi mp-en belül csak 1 WARNING
-KEEP_BARS            = 12      # memóriában tartott gyertyák száma (1 óra 5m-en) — backfill miatt
-BACKFILL_CONCURRENCY = 5       # párhuzamos REST backfill hívások
+REST_TIMEOUT_MS       = 30_000    # ccxt alap 10 mp, a bulk fetch_tickers lassabb lehet
+REST_RETRIES          = 3
+REST_RETRY_BASE       = 1.5       # exponenciális backoff alap (mp)
+WS_RESET_AFTER_FAILS  = 3         # ennyi egymás utáni hiba után építjük újra a shard kliensét
+WS_MAX_BACKOFF        = 15        # watcher max várakozás (mp)
+WS_WARN_WINDOW        = 10        # shardonként ennyi mp-en belül csak 1 WARNING
+KEEP_BARS             = 12        # memóriában tartott gyertyák száma (1 óra 5m-en) — backfill miatt
+BACKFILL_CONCURRENCY  = 5         # párhuzamos REST backfill hívások
 
 TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "AMD", "INTC",
@@ -106,8 +114,8 @@ async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_
 # =========================
 class MarketState:
     def __init__(self) -> None:
-        self.ohlcv: dict[str, dict[int, list]] = {}      # symbol -> {ts_ms: bar}
-        self.flushed_bars: dict[str, dict[int, tuple]] = {}  # symbol -> {ts_ms: bar_tuple}
+        self.ohlcv: dict[str, dict[int, list]] = {}           # symbol -> {ts_ms: bar}
+        self.flushed_bars: dict[str, dict[int, tuple]] = {}   # symbol -> {ts_ms: bar_tuple}
         self.ticker_cache: dict[str, dict] = {}
         self.leverage_map: dict[str, int] = {}
         self.contract_size_map: dict[str, float] = {}
@@ -286,7 +294,6 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
                 _merge_bars(symbol, ohlcv[-2:])
                 fails = 0
                 if needs_backfill:
-                    # Kiesett gyertyák pótlása; ha elbukik, a következő sikeres update után újra próbáljuk
                     needs_backfill = not await backfill_symbol(ex_rest, symbol)
         except asyncio.CancelledError:
             try:
@@ -296,8 +303,6 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
                 pass
             break
         except NetworkError as e:
-            # RequestTimeout (ping-pong keepalive), ExchangeNotAvailable, DDoSProtection stb.
-            # A ccxt a következő watch hívásnál magától újracsatlakozik — shard reset csak tartós hibánál.
             fails += 1
             needs_backfill = True
             err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
@@ -418,13 +423,24 @@ def _drop_stale_packages(pipeline) -> None:
         pipeline.abort_packages()
 
 
+def _is_already_completed_error(exc: BaseException) -> bool:
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if (LoadPackageAlreadyCompleted and isinstance(cur, LoadPackageAlreadyCompleted)) or type(cur).__name__ == "LoadPackageAlreadyCompleted":
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return "LoadPackageAlreadyCompleted" in str(exc)
+
+
 def run_dlt_pipeline(pipeline, data, **run_kwargs):
     """Automatikus védelem LoadPackageAlreadyCompleted ellen: ha a csomag már bekerült a DB-be,
     de lokálisan beragadt, törli a függőben lévő csomagokat és újrafuttatja a mentést."""
     try:
         return pipeline.run(data, **run_kwargs)
     except PipelineStepFailed as exc:
-        if isinstance(exc.__cause__, LoadPackageAlreadyCompleted) or isinstance(exc, LoadPackageAlreadyCompleted):
+        if _is_already_completed_error(exc):
             log.warning("[DB] Stale dlt load package detected (LoadPackageAlreadyCompleted) — dropping pending packages and retrying...")
             _drop_stale_packages(pipeline)
             return pipeline.run(data, **run_kwargs)
@@ -600,7 +616,6 @@ async def run_forever() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            # Ha a futás legalább 10 percig stabil volt, a backoff visszaáll
             if time.time() - started > 600:
                 backoff = 5
             log.error(f"[SUPERVISOR] main() crashed: {type(e).__name__}: {e} — restart in {backoff}s")
@@ -615,4 +630,3 @@ if __name__ == "__main__":
         asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("Bye.")
-
