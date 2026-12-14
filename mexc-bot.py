@@ -224,7 +224,8 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     state.contract_size_map = new_csize_map
     state.asset_type_map = new_atype_map
     state.active_symbols = selected
-    state.ticker_updated_at = datetime.now(UTC).replace(second=0, microsecond=0)
+    state.ticker_updated_at = (datetime.now(UTC) + timedelta(seconds=5)).replace(second=0, microsecond=0)
+
 
     return selected
 
