@@ -1,4 +1,4 @@
-# 2026.12.14 18.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
+# 2026.12.14 20.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
@@ -187,8 +187,6 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
 
         m_info = market.get("info") or {}
         max_lev = int(float(m_info.get("maxLeverage") or (market.get("limits") or {}).get("leverage", {}).get("max") or 0))
-        if max_lev < MIN_LEVERAGE:
-            continue
 
         ticker = raw_tickers.get(ccxt_sym)
         if not ticker:
@@ -196,11 +194,15 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
 
         t_info = ticker.get("info") or {}
         turnover_24h = _safe_float(ticker.get("quoteVolume") or t_info.get("amount24"), default=0.0) or 0.0
-        if turnover_24h < MIN_TURNOVER_24H:
-            continue
 
         clean_sym = ccxt_sym.replace(":USDT", "")
         a_type = classify_asset_type(clean_sym, market)
+
+        min_lev = MIN_TRADFI_LEVERAGE if a_type == "tradfi" else MIN_LEVERAGE
+        min_turn = MIN_TRADFI_TURNOVER_24H if a_type == "tradfi" else MIN_TURNOVER_24H
+
+        if max_lev < min_lev or turnover_24h < min_turn:
+            continue
 
         if a_type == "tradfi":
             tradfi_qualifying.append((clean_sym, turnover_24h))
