@@ -19,6 +19,8 @@ except ImportError:
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("RUNTIME__LOG_LEVEL", "WARNING")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
+for noisy_logger in ("dlt", "httpx", "httpcore", "urllib3"):
+    logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 # =========================
