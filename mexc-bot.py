@@ -37,10 +37,10 @@ CLEANUP_HOURS         = 60        # Retention window (hours)
 MIN_LEVERAGE             = 20
 MIN_TURNOVER_24H         = 300_000
 MIN_TRADFI_LEVERAGE      = 5
-MIN_TRADFI_TURNOVER_24H  = 50_000
+MIN_TRADFI_TURNOVER_24H  = 75_000
 
 MAX_CRYPTO_SYMBOLS    = 200       # Dedicated cap for crypto pairs
-MAX_TRADFI_SYMBOLS    = 100        # Dedicated cap for TradFi pairs
+MAX_TRADFI_SYMBOLS    = 75        # Dedicated cap for TradFi pairs
 WS_SHARD_SIZE         = 30        # Channels per WebSocket client
 
 # --- Timeout / retry kezelés ---
