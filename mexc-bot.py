@@ -1,4 +1,4 @@
-# 2026.12.11 16.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened)
+# 2026.12.14 18.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened)
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
@@ -10,6 +10,8 @@ import os
 import json
 import urllib.request
 import random
+from dlt.common.pipeline import PipelineStepFailed
+from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
