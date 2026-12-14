@@ -48,13 +48,16 @@ CHAINS: dict[str, dict] = {
 }
 
 HOT_TOKEN_PARAMS: dict[str, str] = {
-    "rankingType":           "4",
-    "rankBy":                "2",
-    "rankingTimeFrame":      "4",
-    "marketCapMin":          "100000",
-    "marketCapMax":          "1000000",
-    "top10HoldPercentMax15": "5",
-    "limit":                 "100",
+    "rankingType":          "4",       # Trending
+    "rankBy":               "2",       # Price change % (vagy "5" a volumen szerinti rendezéshez)
+    "rankingTimeFrame":     "4",       # 24h
+    "marketCapMin":         "50000",   # $50k
+    "marketCapMax":         "1000000", # $1M
+    "liquidityMin":         "15000",   # Min. $15k likviditás (kiszűri a vékony $50k-s zajt)
+    "top10HoldPercentMax":  "40",      # Hivatalos kulcsnév: max 40% Top 10 holder arány
+    "bundleHoldPercentMax": "20",      # Max 20% bundler arány
+    "devHoldPercentMax":    "10",      # Max 10% dev arány
+    "limit":                "100",
 }
 
 
