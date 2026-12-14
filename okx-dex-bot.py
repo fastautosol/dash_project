@@ -29,10 +29,10 @@ log = logging.getLogger("okx_dex_bot")
 DB_URL          = os.getenv("DB_URL", "")
 ALERT_EVAL_URL  = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
-OKX_API_KEY     = os.getenv("OKX_API_KEY", "")
-OKX_SECRET_KEY  = os.getenv("OKX_SECRET_KEY", "")
-OKX_PASSPHRASE  = os.getenv("OKX_PASSPHRASE", "")
-OKX_PROJECT_ID  = os.getenv("OKX_PROJECT_ID", "")
+#OKX_API_KEY     = os.getenv("OKX_API_KEY", "")
+#OKX_SECRET_KEY  = os.getenv("OKX_SECRET_KEY", "")
+#OKX_PASSPHRASE  = os.getenv("OKX_PASSPHRASE", "")
+#OKX_PROJECT_ID  = os.getenv("OKX_PROJECT_ID", "")
 
 OKX_REST_BASE   = "https://web3.okx.com"
 OKX_WS_URL      = "wss://wsdex.okx.com/ws/v6/dex"
@@ -42,9 +42,9 @@ TABLE_NAME      = "okx_dex_candles"
 
 TIMEFRAME               = "3m"
 TF_SECONDS              = 180
-POLL_INTERVAL           = 15      # DB upsert ciklus (mp)
+POLL_INTERVAL           = 250      # DB upsert ciklus (mp)
 UNIVERSE_INTERVAL       = 3600    # 60 perc (toplist: 1 hívás / lánc)
-UNIVERSE_RETRY_INTERVAL = 120     # Sikertelen discovery utáni újrapróbálás (mp)
+UNIVERSE_RETRY_INTERVAL = 1200     # Sikertelen discovery utáni újrapróbálás (mp)
 CLEANUP_HOURS           = 60      # Megőrzött adatok hossza (óra)
 
 # --- Discovery szűrők (toplist alapú) ---
