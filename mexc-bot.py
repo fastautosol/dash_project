@@ -340,7 +340,7 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
 # UNIVERSE & TICKER LOOP
 # =========================
 async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
-    shard_pool = WsShardPool()
+    shard_pool = WsShardPool(ex_rest)
     watcher_tasks: dict[str, tuple[asyncio.Task, int]] = {}
     last_market_reload = time.time()
 
