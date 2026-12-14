@@ -376,7 +376,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
                 tradfi_cnt = len(selected) - crypto_cnt
-                log.info("")
+                log.info("----- New MEXC Cycle -----")
                 log.info(
                     f"[TICKER/UNIVERSE] Active: {len(watcher_tasks)} pairs (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
                     f"+{len(added)} / -{len(removed)} | WS shards: {len(shard_pool.clients)}"
@@ -527,7 +527,6 @@ async def db_writer_loop(pipeline) -> None:
                         for old_ts in sorted(f_map.keys())[:-(KEEP_BARS + 2)]:
                             del f_map[old_ts]
 
-                #log.info(f"[DB] Upserted {len(records)} 5m rows ({len(state.active_symbols)} symbols)")
                 asyncio.create_task(asyncio.to_thread(_push_alert_evaluation))
 
         except Exception as e:
