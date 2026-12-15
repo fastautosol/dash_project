@@ -1,4 +1,8 @@
-# 2026.12.15 12.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
+# 2026.12.15 18.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (memory)
+import os
+os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
+os.environ.setdefault("MALLOC_ARENA_MAX", "2")
+
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
@@ -6,19 +10,18 @@ import dlt
 from datetime import datetime, UTC, timedelta
 import time
 import logging
-import os
 import json
 import urllib.request
 import random
 import ctypes
 import gc
+import uuid
 
 try:
     from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
 except ImportError:
     LoadPackageAlreadyCompleted = ()
 
-os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 log = logging.getLogger("mexc_bot")
 
@@ -28,11 +31,11 @@ log = logging.getLogger("mexc_bot")
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
-TIMEFRAME             = "5m"      # Native MEXC Futures 5m WS timeframe
+TIMEFRAME             = "5m"
 TF_SECONDS            = 300
 POLL_INTERVAL         = 15        # DB upsert interval (sec)
 TICKER_INTERVAL       = 300       # Ticker cache refresh (1 bulk REST call / cycle)
-TICKER_RETRY_INTERVAL = 60        # Hibás ticker refresh után gyorsabb újrapróbálás
+TICKER_RETRY_INTERVAL = 60
 UNIVERSE_INTERVAL     = 900       # Full market reload interval (15 min)
 CLEANUP_HOURS         = 60        # Retention window (hours)
 
@@ -41,19 +44,21 @@ MIN_TURNOVER_24H         = 300_000
 MIN_TRADFI_LEVERAGE      = 5
 MIN_TRADFI_TURNOVER_24H  = 100_000
 
-MAX_CRYPTO_SYMBOLS    = 200       # Dedicated cap for crypto pairs
-MAX_TRADFI_SYMBOLS    = 100        # Dedicated cap for TradFi pairs
-WS_SHARD_SIZE         = 30        # Channels per WebSocket client
+MAX_CRYPTO_SYMBOLS    = 200
+MAX_TRADFI_SYMBOLS    = 100
+WS_SHARD_SIZE         = 30
+WS_SHARD_MAX_AGE      = 7200      # 2 óránként shard frissítés (ccxt.pro / aiohttp buffer ürítés)
+WS_SHARD_MAX_STALE    = 15        # ennyi kiesett szimbólum után shard reset (zombi WS stream-ek ellen)
 
 # --- Timeout / retry kezelés ---
-REST_TIMEOUT_MS       = 30_000    # ccxt alap 10 mp, a bulk fetch_tickers lassabb lehet
+REST_TIMEOUT_MS       = 30_000
 REST_RETRIES          = 3
-REST_RETRY_BASE       = 1.5       # exponenciális backoff alap (mp)
-WS_RESET_AFTER_FAILS  = 3         # ennyi egymás utáni hiba után építjük újra a shard kliensét
-WS_MAX_BACKOFF        = 15        # watcher max várakozás (mp)
-WS_WARN_WINDOW        = 10        # shardonként ennyi mp-en belül csak 1 WARNING
-KEEP_BARS             = 12        # memóriában tartott gyertyák száma (1 óra 5m-en) — backfill miatt
-BACKFILL_CONCURRENCY  = 5         # párhuzamos REST backfill hívások
+REST_RETRY_BASE       = 1.5
+WS_RESET_AFTER_FAILS  = 3
+WS_MAX_BACKOFF        = 15
+WS_WARN_WINDOW        = 10
+KEEP_BARS             = 12
+BACKFILL_CONCURRENCY  = 5
 
 TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "GOOG", "META",
@@ -63,12 +68,13 @@ TRADFI_BASES = {
     "EWY", "SOXS", "SOXL", "KORU", "QQQ", "TQQQ", "SQQQ", "SPY", "IWM", "TLT",
     "NVDL", "TSLL", "SOXX", "UVXY", "XLE", "XLU", "KRE", "ARTY",
     "XAUT", "PAXG", "XAU", "XAG", "XPT", "XPD", "XCU", "XZN", "XAL",
-    "USOIL", "UKOIL", "WTI", "BRENT", "NATGAS", "NG", "COPPER", "ALUMINUM"}
+    "USOIL", "UKOIL", "WTI", "BRENT", "NATGAS", "NG", "COPPER", "ALUMINUM",
+}
 TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "EQUITY", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX", "PRE-IPO")
 
 
 def _trim_memory() -> None:
-    """glibc-nek visszaadja a felszabadított, de még lefoglalt memóriát (RSS csökken)."""
+    """Felszabadított Python objektumok gyűjtése és glibc RSS memória visszaadása az OS-nek."""
     gc.collect()
     try:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
@@ -109,8 +115,6 @@ def classify_asset_type(clean_sym: str, market: dict) -> str:
 # RETRY HELPER (REST)
 # =========================
 async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_RETRY_BASE, **kwargs):
-    """Átmeneti hálózati hibák (RequestTimeout, ExchangeNotAvailable, DDoSProtection/429) esetén
-    exponenciális backoff + jitter. Az utolsó sikertelen próba után továbbdobja a kivételt."""
     for attempt in range(retries):
         try:
             return await fn(*args, **kwargs)
@@ -127,8 +131,8 @@ async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_
 # =========================
 class MarketState:
     def __init__(self) -> None:
-        self.ohlcv: dict[str, dict[int, list]] = {}           # symbol -> {ts_ms: bar}
-        self.flushed_bars: dict[str, dict[int, tuple]] = {}   # symbol -> {ts_ms: bar_tuple}
+        self.ohlcv: dict[str, dict[int, list]] = {}
+        self.flushed_bars: dict[str, dict[int, tuple]] = {}
         self.ticker_cache: dict[str, dict] = {}
         self.leverage_map: dict[str, int] = {}
         self.contract_size_map: dict[str, float] = {}
@@ -138,9 +142,13 @@ class MarketState:
         self.last_snapshot_ts: datetime | None = None
         self.last_cleanup: float = time.time()
         self.pipeline_lock = asyncio.Lock()
+        self.candles_schema_ready: bool = False
+        self.snapshots_schema_ready: bool = False
+
 
 state = MarketState()
 backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
+
 
 def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
     client = ccxtpro.mexc({
@@ -150,7 +158,7 @@ def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
         "options": {"defaultType": "swap", "newUpdates": True, "OHLCVLimit": 10},
     })
     if markets:
-        client.set_markets(markets)   # a watch_ohlcv így nem tölti le újra
+        client.set_markets(markets)
     return client
 
 
@@ -164,7 +172,6 @@ def _merge_bars(symbol: str, bars: list) -> None:
 
 
 async def backfill_symbol(ex_rest: ccxtpro.mexc, symbol: str) -> bool:
-    """Reconnect után a kiesett gyertyák pótlása REST-ből. A DB merge-el, így biztonságos."""
     since = int((time.time() - KEEP_BARS * TF_SECONDS) * 1000)
     try:
         async with backfill_sem:
@@ -229,7 +236,10 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     crypto_qualifying.sort(key=lambda x: x[1], reverse=True)
     tradfi_qualifying.sort(key=lambda x: x[1], reverse=True)
 
-    selected = ([sym for sym, _ in crypto_qualifying[:MAX_CRYPTO_SYMBOLS]] + [sym for sym, _ in tradfi_qualifying[:MAX_TRADFI_SYMBOLS]])
+    selected = (
+        [sym for sym, _ in crypto_qualifying[:MAX_CRYPTO_SYMBOLS]]
+        + [sym for sym, _ in tradfi_qualifying[:MAX_TRADFI_SYMBOLS]]
+    )
 
     state.ticker_cache = new_ticker_cache
     state.leverage_map = new_lev_map
@@ -237,7 +247,6 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
     state.asset_type_map = new_atype_map
     state.active_symbols = selected
     state.ticker_updated_at = (datetime.now(UTC) + timedelta(seconds=5)).replace(second=0, microsecond=0)
-
 
     return selected
 
@@ -248,55 +257,88 @@ async def refresh_tickers_and_universe(ex_rest: ccxtpro.mexc, reload_markets: bo
 class WsShardPool:
     def __init__(self, ex_rest: ccxtpro.mexc) -> None:
         self.ex_rest = ex_rest
-        self.clients: list[ccxtpro.mexc] = []
+        self.clients: list[ccxtpro.mexc | None] = []
         self.counts: list[int] = []
         self.locks: list[asyncio.Lock] = []
         self.last_warn: list[float] = []
+        self.created_at: list[float] = []
+        self.stale_subs: list[int] = []
 
     def _new_client(self) -> ccxtpro.mexc:
         return _create_mexc_client(self.ex_rest.markets)
 
     def assign(self) -> int:
+        now = time.time()
         for idx, count in enumerate(self.counts):
             if count < WS_SHARD_SIZE:
+                if self.clients[idx] is None:
+                    self.clients[idx] = self._new_client()
+                    self.created_at[idx] = now
+                    self.stale_subs[idx] = 0
                 self.counts[idx] += 1
                 return idx
         self.clients.append(self._new_client())
         self.counts.append(1)
         self.locks.append(asyncio.Lock())
         self.last_warn.append(0.0)
+        self.created_at.append(now)
+        self.stale_subs.append(0)
         return len(self.clients) - 1
 
     def release(self, idx: int) -> None:
         if 0 <= idx < len(self.counts):
             self.counts[idx] = max(0, self.counts[idx] - 1)
+            self.stale_subs[idx] += 1
 
-    def get(self, idx: int) -> ccxtpro.mexc:
+    def get(self, idx: int) -> ccxtpro.mexc | None:
         return self.clients[idx]
 
+    def active_shard_count(self) -> int:
+        return sum(1 for c in self.clients if c is not None)
+
     def should_warn(self, idx: int) -> bool:
-        """Shardonként WS_WARN_WINDOW másodpercen belül csak az első hiba kerül WARNING-ra."""
         now = time.time()
         if now - self.last_warn[idx] >= WS_WARN_WINDOW:
             self.last_warn[idx] = now
             return True
         return False
 
-    async def reset(self, idx: int, failed_client: ccxtpro.mexc) -> None:
-        """Shard-szintű zárás és új kliens létrehozása (30 pár közül egyszerre csak 1 futtatja)."""
+    async def reset(self, idx: int, failed_client: ccxtpro.mexc | None, reason: str = "dead client") -> None:
         async with self.locks[idx]:
             if self.clients[idx] is not failed_client:
                 return
-            log.warning(f"[WS SHARD {idx}] Resetting dead WebSocket client...")
-            try:
-                await failed_client.close()
-            except Exception:
-                pass
-            self.clients[idx] = self._new_client()
-            await asyncio.sleep(1.5)
+            log.warning(f"[WS SHARD {idx}] Resetting WebSocket client ({reason})...")
+            if failed_client is not None:
+                try:
+                    await failed_client.close()
+                except Exception:
+                    pass
+            if self.counts[idx] > 0:
+                self.clients[idx] = self._new_client()
+                self.created_at[idx] = time.time()
+                self.stale_subs[idx] = 0
+                await asyncio.sleep(1.0)
+            else:
+                self.clients[idx] = None
+                self.stale_subs[idx] = 0
+
+    async def prune_and_recycle(self) -> int:
+        """Üres shardok lezárása + elöregedett / túl sok zombi feliratkozást gyűjtött shardok frissítése."""
+        now = time.time()
+        recycled = 0
+        for idx, client in enumerate(self.clients):
+            if client is None:
+                continue
+            if self.counts[idx] == 0:
+                await self.reset(idx, client, reason="empty shard")
+                recycled += 1
+            elif (now - self.created_at[idx]) >= WS_SHARD_MAX_AGE or self.stale_subs[idx] >= WS_SHARD_MAX_STALE:
+                await self.reset(idx, client, reason=f"age={int(now - self.created_at[idx])}s, stale={self.stale_subs[idx]}")
+                recycled += 1
+        return recycled
 
     async def close_all(self) -> None:
-        await asyncio.gather(*(c.close() for c in self.clients), return_exceptions=True)
+        await asyncio.gather(*(c.close() for c in self.clients if c is not None), return_exceptions=True)
 
 
 async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: str,
@@ -310,6 +352,10 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
 
     while True:
         exchange = shard_pool.get(shard_idx)
+        if exchange is None:
+            await asyncio.sleep(0.5)
+            continue
+
         try:
             ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2)
             if ohlcv:
@@ -318,11 +364,6 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
                 if needs_backfill:
                     needs_backfill = not await backfill_symbol(ex_rest, symbol)
         except asyncio.CancelledError:
-            try:
-                if hasattr(exchange, "un_watch_ohlcv"):
-                    await asyncio.wait_for(exchange.un_watch_ohlcv(ws_symbol, timeframe=TIMEFRAME), timeout=3.0)
-            except BaseException:
-                pass
             break
         except NetworkError as e:
             fails += 1
@@ -363,6 +404,9 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                 selected = await refresh_tickers_and_universe(ex_rest, reload_markets=need_reload)
                 if need_reload:
                     last_market_reload = now
+                    for cl in shard_pool.clients:
+                        if cl is not None:
+                            cl.set_markets(ex_rest.markets)
 
                 selected_set = set(selected)
                 current_set = set(watcher_tasks.keys())
@@ -381,27 +425,39 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
                 if removed_tasks:
                     await asyncio.gather(*removed_tasks, return_exceptions=True)
-                    # a watcher le is állította a feliratkozást; a ccxt belső cache-ét itt töröljük
                     for sym, shard_idx in removed_info:
-                        if shard_idx < len(shard_pool.clients):
-                            shard_pool.clients[shard_idx].ohlcvs.pop(to_linear(sym), None)
-                    _trim_memory()
+                        cl = shard_pool.get(shard_idx)
+                        if cl is not None:
+                            cl.ohlcvs.pop(to_linear(sym), None)
 
                 added = [s for s in selected if s not in watcher_tasks]
                 for i, sym in enumerate(added):
                     shard_idx = shard_pool.assign()
                     delay = i * 0.05
-                    t = asyncio.create_task(watch_ohlcv_symbol(shard_pool, shard_idx, sym, ex_rest, start_delay=delay), name=f"ws-mexc-{sym}")
+                    t = asyncio.create_task(
+                        watch_ohlcv_symbol(shard_pool, shard_idx, sym, ex_rest, start_delay=delay),
+                        name=f"ws-mexc-{sym}",
+                    )
                     watcher_tasks[sym] = (t, shard_idx)
+
+                recycled = await shard_pool.prune_and_recycle()
+                _trim_memory()
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
                 tradfi_cnt = len(selected) - crypto_cnt
-                cached = sum(len(c) for cl in shard_pool.clients for tfs in cl.ohlcvs.values() for c in tfs.values())
+                cached = sum(
+                    len(c)
+                    for cl in shard_pool.clients
+                    if cl is not None
+                    for tfs in cl.ohlcvs.values()
+                    for c in tfs.values()
+                )
                 log.info("")
                 log.info("----- MEXC Bot Cycle (5m) ----- (ccxt cached bars: %d)", cached)
                 log.info(
                     f"[TICKER/UNIVERSE] Active: {len(watcher_tasks)} pairs (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(removed)} | WS shards: {len(shard_pool.clients)}")
+                    f"+{len(added)} / -{len(removed)} | WS shards: {shard_pool.active_shard_count()} (recycled: {recycled})"
+                )
             except Exception as e:
                 sleep_for = TICKER_RETRY_INTERVAL
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e} — retry in {sleep_for}s")
@@ -421,11 +477,11 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
         log.info("[WS] All watchers stopped. WebSocket clients closed.")
 
 
-
 # =========================
 # PUSH ALERTS
 # =========================
 _alert_eval_in_flight = False
+
 
 def _push_alert_evaluation() -> None:
     global _alert_eval_in_flight
@@ -433,7 +489,12 @@ def _push_alert_evaluation() -> None:
         return
     _alert_eval_in_flight = True
     try:
-        req = urllib.request.Request(ALERT_EVAL_URL, data=json.dumps({}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+        req = urllib.request.Request(
+            ALERT_EVAL_URL,
+            data=json.dumps({}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=10) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             if res.get("triggered", 0) > 0:
@@ -445,10 +506,23 @@ def _push_alert_evaluation() -> None:
 
 
 # =========================
-# DLT SAFE RUNNER & DB WRITER LOOP
+# DLT BOOTSTRAP + FAST SQL UPSERT
 # =========================
+CANDLE_COLS = (
+    "symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume",
+    "bid", "ask", "bid1_size", "ask1_size", "vwap", "turnover24h", "price24hpcnt",
+    "funding", "max_leverage", "contract_size", "_dlt_load_id", "_dlt_id",
+)
+CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
+
+SNAPSHOT_COLS = (
+    "symbol", "timestamp", "open_interest", "open_interest_usdt",
+    "funding", "last_price", "mark_price", "_dlt_load_id", "_dlt_id",
+)
+SNAPSHOT_UPDATE_COLS = tuple(c for c in SNAPSHOT_COLS if c not in ("symbol", "timestamp"))
+
+
 def _drop_stale_packages(pipeline) -> None:
-    """Függőben ragadt dlt csomagok törlése (dlt 1.30+ abort_packages, régebbi verzióknál fallback)."""
     if hasattr(pipeline, "abort_packages"):
         pipeline.abort_packages()
     elif hasattr(pipeline, "drop_pending_packages"):
@@ -467,16 +541,41 @@ def _is_already_completed_error(exc: BaseException) -> bool:
 
 
 def run_dlt_pipeline(pipeline, data, **run_kwargs):
-    """Automatikus védelem LoadPackageAlreadyCompleted ellen: ha a csomag már bekerült a DB-be,
-    de lokálisan beragadt, törli a függőben lévő csomagokat és újrafuttatja a mentést."""
     try:
         return pipeline.run(data, **run_kwargs)
     except Exception as exc:
         if _is_already_completed_error(exc):
-            log.warning("[DB] Stale dlt load package detected (LoadPackageAlreadyCompleted) — aborting pending packages and retrying...")
+            log.warning("[DB] Stale dlt load package detected — aborting pending packages and retrying...")
             _drop_stale_packages(pipeline)
             return pipeline.run(data, **run_kwargs)
         raise
+
+
+def _fast_sql_upsert(pipeline, table_name: str, rows: list[dict], cols: tuple[str, ...], update_cols: tuple[str, ...]) -> None:
+    """Közvetlen bulk INSERT ... ON CONFLICT DO UPDATE (elkerüli a 15 mp-es dlt staging/normalizer memória-szivárgást)."""
+    load_id = f"fast_{int(time.time())}"
+    row_ph = "(" + ", ".join(["%s"] * len(cols)) + ")"
+    values_sql = ", ".join([row_ph] * len(rows))
+    update_sql = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
+
+    params: list = []
+    for r in rows:
+        for c in cols:
+            if c == "_dlt_load_id":
+                params.append(load_id)
+            elif c == "_dlt_id":
+                params.append(uuid.uuid4().hex[:16])
+            else:
+                params.append(r.get(c))
+
+    with pipeline.sql_client() as client:
+        qualified = client.make_qualified_table_name(table_name)
+        sql = (
+            f"INSERT INTO {qualified} ({', '.join(cols)}) "
+            f"VALUES {values_sql} "
+            f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
+        )
+        client.execute_sql(sql, tuple(params))
 
 
 async def db_writer_loop(pipeline) -> None:
@@ -505,7 +604,6 @@ async def db_writer_loop(pipeline) -> None:
                 for ts_ms in sorted_ts:
                     bar = bars_map[ts_ms]
                     bar_sig = (bar[1], bar[2], bar[3], bar[4], bar[5])
-                    # Skip unchanged closed candles; always upsert the active (latest) candle
                     if ts_ms != latest_ts and sym_flushed.get(ts_ms) == bar_sig:
                         continue
 
@@ -533,14 +631,31 @@ async def db_writer_loop(pipeline) -> None:
 
             if records:
                 async with state.pipeline_lock:
-                    await asyncio.to_thread(
-                        run_dlt_pipeline,
-                        pipeline,
-                        records,
-                        table_name="mexc_candles",
-                        write_disposition="merge",
-                        primary_key=["symbol", "timestamp"],
-                    )
+                    if not state.candles_schema_ready:
+                        await asyncio.to_thread(
+                            run_dlt_pipeline,
+                            pipeline,
+                            records,
+                            table_name="mexc_candles",
+                            write_disposition="merge",
+                            primary_key=["symbol", "timestamp"],
+                        )
+                        state.candles_schema_ready = True
+                        _trim_memory()
+                    else:
+                        try:
+                            await asyncio.to_thread(
+                                _fast_sql_upsert,
+                                pipeline,
+                                "mexc_candles",
+                                records,
+                                CANDLE_COLS,
+                                CANDLE_UPDATE_COLS,
+                            )
+                        except Exception:
+                            state.candles_schema_ready = False
+                            raise
+
                 for sym, ts_ms, bar_sig in pending_marks:
                     f_map = state.flushed_bars.setdefault(sym, {})
                     f_map[ts_ms] = bar_sig
@@ -566,20 +681,43 @@ async def db_writer_loop(pipeline) -> None:
                     csize = state.contract_size_map.get(sym, 1.0)
                     ref_px = mark or last
 
-                    snapshots.append({"symbol": sym, "timestamp": snap_ts, "open_interest": hold,
+                    snapshots.append({
+                        "symbol": sym,
+                        "timestamp": snap_ts,
+                        "open_interest": hold,
                         "open_interest_usdt": (hold * csize * ref_px) if (hold is not None and ref_px is not None) else None,
-                        "funding": _safe_float(info.get("fundingRate"), default=None), "last_price": last, "mark_price": mark})
+                        "funding": _safe_float(info.get("fundingRate"), default=None),
+                        "last_price": last,
+                        "mark_price": mark,
+                    })
 
                 if snapshots:
                     async with state.pipeline_lock:
-                        await asyncio.to_thread(
-                            run_dlt_pipeline,
-                            pipeline,
-                            snapshots,
-                            table_name="mexc_snapshots",
-                            write_disposition="merge",
-                            primary_key=["symbol", "timestamp"],
-                        )
+                        if not state.snapshots_schema_ready:
+                            await asyncio.to_thread(
+                                run_dlt_pipeline,
+                                pipeline,
+                                snapshots,
+                                table_name="mexc_snapshots",
+                                write_disposition="merge",
+                                primary_key=["symbol", "timestamp"],
+                            )
+                            state.snapshots_schema_ready = True
+                            _trim_memory()
+                        else:
+                            try:
+                                await asyncio.to_thread(
+                                    _fast_sql_upsert,
+                                    pipeline,
+                                    "mexc_snapshots",
+                                    snapshots,
+                                    SNAPSHOT_COLS,
+                                    SNAPSHOT_UPDATE_COLS,
+                                )
+                            except Exception:
+                                state.snapshots_schema_ready = False
+                                raise
+
                     state.last_snapshot_ts = snap_ts
                     log.debug(f"[DB] Upserted {len(snapshots)} snapshot rows")
             except Exception as e:
@@ -589,7 +727,6 @@ async def db_writer_loop(pipeline) -> None:
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
             try:
                 async with state.pipeline_lock:
-
                     def _cleanup():
                         with pipeline.sql_client() as client:
                             t_candles = client.make_qualified_table_name("mexc_candles")
@@ -613,7 +750,11 @@ async def db_writer_loop(pipeline) -> None:
 async def main() -> None:
     ex_rest = _create_mexc_client()
 
-    pipeline = dlt.pipeline(pipeline_name="crypto_candles_mexc", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name="bronze")
+    pipeline = dlt.pipeline(
+        pipeline_name="crypto_candles_mexc",
+        destination=dlt.destinations.postgres(credentials=DB_URL),
+        dataset_name="bronze",
+    )
     logging.getLogger("dlt").setLevel(logging.WARNING)
     try:
         _drop_stale_packages(pipeline)
@@ -639,7 +780,6 @@ async def main() -> None:
 
 
 async def run_forever() -> None:
-    """Ha a main() váratlan kivétellel leáll, rövid backoff után újraindítja (nem esik ki a konténer)."""
     backoff = 5
     while True:
         started = time.time()
@@ -663,4 +803,3 @@ if __name__ == "__main__":
         asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("Bye.")
-
