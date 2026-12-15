@@ -1,4 +1,4 @@
-# 2026.12.11 19.00 — Historikus Bybit Linear OHLCV Backfill (ccxt REST + dlt merge)
+# 2026.12.15 8.00 — Historikus Bybit Linear OHLCV Backfill (ccxt REST + dlt merge)
 import asyncio
 import logging
 import math
