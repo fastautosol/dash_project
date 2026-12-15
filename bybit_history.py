@@ -1,4 +1,4 @@
-# 2026.12.15 8.00 — Historikus Bybit Linear OHLCV Backfill (ccxt REST + dlt merge)
+# 2026.12.15 9.00 — Historikus Bybit Linear OHLCV Backfill (ccxt REST + dlt merge)
 import asyncio
 import logging
 import math
@@ -6,6 +6,7 @@ import os
 from datetime import UTC, datetime
 import ccxt.async_support as ccxt
 import dlt
+import time
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 log = logging.getLogger("bybit_candles_hist")
@@ -23,6 +24,14 @@ MIN_TURNOVER       = 500_000
 BACKFILL_LIMIT     = 300   # 15 óra (300 db 3m gyertya)
 MIN_VALID_BACKFILL = 280   # Ennyi gyertya alatt visszatölti a párt
 OHLCV_CONCURRENCY  = 5     # Bybit 10006 rate limit ellen
+
+ATTEMPT_COOLDOWN   = 3600  # mp: ugyanazt a párt max. óránként próbáljuk visszatölteni
+MARKETS_TTL        = 6 * 3600
+
+_PIPELINE = None
+_MARKETS_CACHE: dict | None = None
+_MARKETS_CACHE_TS = 0.0
+_ATTEMPTED: dict[str, float] = {}
 
 DATASET_NAME       = "bronze"
 TABLE_NAME         = "bybit_candles"
@@ -46,7 +55,10 @@ def _classify_asset_type(info: dict) -> str:
 
 
 def _get_pipeline():
-    return dlt.pipeline(pipeline_name="crypto_candles_bybit_hist", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
+    global _PIPELINE
+    if _PIPELINE is None:
+        _PIPELINE = dlt.pipeline(pipeline_name="crypto_candles_bybit_hist", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
+    return _PIPELINE
 
 
 def _get_backfilled_symbols(pipeline) -> set[str]:
@@ -101,13 +113,25 @@ async def _fetch_ohlcv(sem: asyncio.Semaphore, ex: ccxt.bybit, meta: dict) -> tu
 async def _async_backfill(markets: list[dict] | None = None) -> int:
     pipeline = _get_pipeline()
     already_ok = _get_backfilled_symbols(pipeline)
-
+            
+    global _MARKETS_CACHE, _MARKETS_CACHE_TS
     ex = ccxt.bybit({"enableRateLimit": True, "rateLimit": 80, "options": {"defaultType": "linear"}})
     try:
+        now = time.time()
+        if _MARKETS_CACHE and now - _MARKETS_CACHE_TS < MARKETS_TTL:
+            ex.set_markets(_MARKETS_CACHE)          # nincs újabb letöltés
+        else:
+            await ex.load_markets(reload=True)
+            _MARKETS_CACHE, _MARKETS_CACHE_TS = ex.markets, now
+
         target_markets = markets if markets is not None else await _discover_active_markets(ex)
-        missing = [m for m in target_markets if m["symbol"] not in already_ok]
+        missing = [m for m in target_markets
+                   if m["symbol"] not in already_ok
+                   and now - _ATTEMPTED.get(m["symbol"], 0.0) >= ATTEMPT_COOLDOWN]
         if not missing:
             return 0
+        for m in missing:
+            _ATTEMPTED[m["symbol"]] = now
 
         log.info("[BACKFILL] Hiányzó párok visszatöltése: %d db", len(missing))
         sem = asyncio.Semaphore(OHLCV_CONCURRENCY)
