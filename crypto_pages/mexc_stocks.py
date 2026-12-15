@@ -12,45 +12,11 @@ from dash import html, dcc, Input, Output, State, callback, clientside_callback,
 import dash_bootstrap_components as dbc
 
 try:
-    from crypto_assets.mexc_func import (
-        CANDLE_MINUTES,
-        calc_active_tpsl_pct,
-        calc_pos_margin,
-        fetch_candles,
-        fetch_screener_df,
-        fetch_symbols_by_asset_type,
-        fmt_price,
-        fmt_spread,
-        fmt_usdt,
-        fmt_vol,
-        is_valid_num,
-    )
-    from crypto_assets.mexc_trading import (
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-        update_linear_tpsl,
-    )
+    from crypto_assets.mexc_func import (CANDLE_MINUTES, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from crypto_assets.mexc_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 except ImportError:
-    from mexc_func import (
-        CANDLE_MINUTES,
-        calc_active_tpsl_pct,
-        calc_pos_margin,
-        fetch_candles,
-        fetch_screener_df,
-        fetch_symbols_by_asset_type,
-        fmt_price,
-        fmt_spread,
-        fmt_usdt,
-        fmt_vol,
-        is_valid_num,
-    )
-    from mexc_trading import (
-        send_market_order,
-        close_linear_position,
-        fetch_live_trading_state,
-        update_linear_tpsl,
-    )
+    from mexc_func import (CANDLE_MINUTES, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    from mexc_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
 
 try:
     from crypto_assets.mexc_func import fetch_symbols_by_asset_type
@@ -146,7 +112,7 @@ def _call_mexc_screener_df(**kwargs) -> pl.DataFrame:
 
 def _get_filtered_stocks_df() -> pl.DataFrame:
     """Lekéri a MEXC TradFi/Stock instrumentumokat 24h forgalom szerint csökkenő sorrendben."""
-    df = _call_mexc_screener_df(asset_type="tradfi", max_spread_bps=None)
+    df = fetch_screener_df(asset_type="tradfi", max_spread_bps=None)
     if df.height == 0:
         return df
 
@@ -154,18 +120,7 @@ def _get_filtered_stocks_df() -> pl.DataFrame:
     if df.height == 0:
         return df
 
-    base_mask = pl.col("symbol").map_elements(_is_tradfi_stock, return_dtype=pl.Boolean)
-    if "asset_type" in df.columns:
-        tradfi_df = df.filter((pl.col("asset_type") == "tradfi") & base_mask)
-        if tradfi_df.height == 0:
-            tradfi_df = df.filter(pl.col("asset_type") == "tradfi")
-    else:
-        tradfi_df = df.filter(base_mask)
-
-    if tradfi_df.height == 0:
-        return tradfi_df
-
-    return tradfi_df.sort("turnover24h", descending=True, nulls_last=True).head(MAX_STOCKS)
+    return df.sort("turnover24h", descending=True, nulls_last=True).head(MAX_STOCKS)
 
 
 # =========================================================
