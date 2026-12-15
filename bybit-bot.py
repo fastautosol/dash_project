@@ -1,4 +1,4 @@
-# 2026.12.15  9.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.15  12.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -252,7 +252,7 @@ async def db_writer_loop(pipeline) -> None:
                 async with state.pipeline_lock:
                     t0 = time.perf_counter()
                     await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
-                    log.info("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
+                    log.debug("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
                     if now - state.last_backfill >= BACKFILL_INTERVAL:
                         await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
