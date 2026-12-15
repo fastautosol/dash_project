@@ -251,8 +251,6 @@ async def db_writer_loop(pipeline) -> None:
             try:
                 async with state.pipeline_lock:
                     t0 = time.perf_counter()
-                    log.info("")
-                    log.info("----- Cycle Start -----")
                     await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
                     log.info("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
@@ -260,6 +258,7 @@ async def db_writer_loop(pipeline) -> None:
                         await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
                         state.last_backfill = time.time()
                         _trim_memory()
+                        log.info("----- Bybit Cycle (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
                     
             except Exception as e:
                 log.error("[DB] Upsert / post-hook failed: %s", e)
