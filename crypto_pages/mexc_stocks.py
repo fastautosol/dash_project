@@ -455,29 +455,67 @@ layout = dbc.Container(
 # =========================================================
 # 5. CALLBACKS
 # =========================================================
+def _extract_open_symbols(active_levels: dict | None) -> list[str]:
+    if not isinstance(active_levels, dict):
+        return []
+    return sorted(sym for sym, val in active_levels.items() if not str(sym).startswith("_") and isinstance(val, dict))
+
+
+@callback(
+    Output("ms-open-symbols-store", "data"),
+    Input("ms-active-levels-store", "data"),
+    State("ms-open-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def sync_mexc_stocks_open_symbols(active_levels, current_open_syms):
+    new_syms = _extract_open_symbols(active_levels)
+    if new_syms == (current_open_syms or []):
+        return no_update
+    return new_syms
+
+
 @callback(
     Output("ms-charts-grid-container", "children"),
     Output("ms-grid-symbols-store", "data"),
     Input("ms-page-load-trigger", "children"),
     Input("ms-card-limit-dropdown", "value"),
+    Input("ms-open-symbols-store", "data"),
     State("ms-active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def build_mexc_stocks_chart_grid(_, card_limit, active_levels):
-    stock_df = _get_filtered_stocks_df()
+def build_mexc_stocks_chart_grid(_, limit_val, open_symbols, active_levels):
+    is_active_view = limit_val == "active_trades"
 
+    if ctx.triggered_id == "ms-open-symbols-store" and not is_active_view:
+        return no_update, no_update
+
+    levels_map = active_levels or {}
+
+    if is_active_view:
+        open_syms = list(open_symbols or [])
+        if not open_syms:
+            return [dbc.Alert("No active TradFi/Stocks trades open.", color="secondary")], []
+
+        active_df = fetch_screener_df(symbols=open_syms)
+        if active_df.height == 0:
+            return [dbc.Alert("No candle data available for active positions.", color="warning")], []
+
+        rows_by_sym = {r["symbol"]: r for r in active_df.to_dicts()}
+        rows = [rows_by_sym[s] for s in open_syms if s in rows_by_sym]
+        return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
+
+    stock_df = _get_filtered_stocks_df()
     if stock_df.height == 0:
         empty_msg = dbc.Alert(
-            "Waiting for MEXC TradFi/Stocks market data (bronze.mexc_candles has no matching TRADFI_BASES rows)...",
+            "Waiting for MEXC TradFi/Stocks market data (bronze.mexc_candles has no tradfi rows)...",
             color="warning",
         )
         return [empty_msg], []
 
-    rows = stock_df.head(int(card_limit or 12)).to_dicts()
+    rows = stock_df.head(int(limit_val or 12)).to_dicts()
     if not rows:
         return [dbc.Alert("No MEXC Stocks instruments available to display.", color="secondary")], []
 
-    levels_map = active_levels or {}
     return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
 
@@ -487,32 +525,39 @@ def build_mexc_stocks_chart_grid(_, card_limit, active_levels):
     Output("ms-market-summary-badges", "children"),
     Input("ms-lwc-timer", "n_intervals"),
     Input("ms-grid-symbols-store", "data"),
+    State("ms-open-symbols-store", "data"),
     prevent_initial_call=False,
 )
-def refresh_mexc_stocks_card_stats(_, __):
+def refresh_mexc_stocks_card_stats(_, __, open_symbols):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
+    open_syms = list(open_symbols or [])
 
     df = _get_filtered_stocks_df()
-    if df.height == 0:
-        return (
-            [no_update] * len(price_ids),
-            [no_update] * len(stats_ids),
-            [],
-        )
+    rows = {r["symbol"]: r for r in df.to_dicts()} if df.height > 0 else {}
 
-    green_cnt = df.filter(pl.col("r1h") > 0).height
-    red_cnt = df.filter(pl.col("r1h") < 0).height
+    missing_syms = [s for s in price_ids if s not in rows]
+    if missing_syms:
+        extra_df = fetch_screener_df(symbols=missing_syms)
+        if extra_df.height > 0:
+            rows.update({r["symbol"]: r for r in extra_df.to_dicts()})
+
+    if df.height == 0 and not rows:
+        return ([no_update] * len(price_ids), [no_update] * len(stats_ids), [])
+
+    green_cnt = df.filter(pl.col("r1h") > 0).height if df.height > 0 else 0
+    red_cnt = df.filter(pl.col("r1h") < 0).height if df.height > 0 else 0
     badges = [
         dbc.Badge(f"Stocks / TradFi: {df.height}", color="info", text_color="dark", className="px-2 py-1"),
+        dbc.Badge(f"Active: {len(open_syms)}", color="secondary", className="px-2 py-1"),
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
         dbc.Badge(f"Timeframe: {CANDLE_MINUTES}m", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
-    rows = {r["symbol"]: r for r in df.to_dicts()}
     prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
     stats  = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
     return prices, stats, badges
+
 
 
 @callback(
