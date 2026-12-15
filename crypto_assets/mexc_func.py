@@ -1,9 +1,9 @@
-# 2026.12.08  18.00  — MEXC Core Data Engine, Formatting & Polars Indicators
+# 2026.12.15  18.00  — MEXC Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
 from zoneinfo import ZoneInfo
-
+import time
 import duckdb
 import polars as pl
 
@@ -26,6 +26,9 @@ SHA_LEN        = 50       # Smoothed Heikin Ashi EMA length
 
 _IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
+
+_ASSET_TYPE_CACHE: dict[str, tuple[float, set[str]]] = {}
+_ASSET_TYPE_TTL_SEC = 60.0
 
 duck_conn = duckdb.connect()
 duck_conn.execute("INSTALL postgres; LOAD postgres;")
@@ -309,3 +312,27 @@ def fetch_screener_df(
         LEFT JOIN oi_latest o USING (symbol)
         {where_clause}
     """)
+
+import time  # <-- a többi import mellé a fájl tetejére
+
+_ASSET_TYPE_CACHE: dict[str, tuple[float, set[str]]] = {}
+_ASSET_TYPE_TTL_SEC = 60.0
+
+
+def fetch_symbols_by_asset_type(asset_type: str = "tradfi") -> set[str]:
+    """Visszaadja az adott asset_type ('tradfi' vagy 'crypto') szimbólumait a bronze.mexc_candles táblából."""
+    now = time.monotonic()
+    cached = _ASSET_TYPE_CACHE.get(asset_type)
+    if cached and (now - cached[0]) < _ASSET_TYPE_TTL_SEC:
+        return cached[1]
+
+    df = _pg_pl(f"""
+        SELECT DISTINCT symbol
+        FROM bronze.mexc_candles
+        WHERE asset_type = {_sql_lit(asset_type)}
+          AND timestamp >= NOW() - INTERVAL '24 hours'
+    """)
+    syms = set(df["symbol"].to_list()) if df.height > 0 else set()
+    _ASSET_TYPE_CACHE[asset_type] = (now, syms)
+    return syms
+
