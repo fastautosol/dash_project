@@ -72,7 +72,7 @@ def _get_backfilled_symbols(pipeline) -> set[str]:
 
 
 async def _discover_active_markets(ex: ccxt.bybit) -> list[dict]:
-    markets, tickers = await asyncio.gather(ex.load_markets(reload=True), ex.fetch_tickers(params={"category": "linear"}))
+    markets, tickers = ex.markets, await ex.fetch_tickers(params={"category": "linear"})
     active: list[dict] = []
     for ccxt_sym, m in markets.items():
         if (not m or not m.get("swap") or not m.get("linear") or m.get("quote") != "USDT" or m.get("settle") != "USDT" or m.get("active") is False):
