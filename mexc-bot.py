@@ -1,4 +1,4 @@
-# 2026.12.14 20.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
+# 2026.12.15 8.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
