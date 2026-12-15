@@ -1,4 +1,4 @@
-# 2026.12.14 18.00 — OKX Web3 DEX Hot-Token Collector (15m REST + dlt merge)
+# 2026.12.15 12.00 — OKX Web3 DEX Hot-Token Collector (15m REST + dlt merge)
 import base64
 import hashlib
 import hmac
@@ -17,7 +17,7 @@ os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
-log = logging.getLogger("okx_dex_bot")
+log = logging.getLogger("okx_bot")
 
 # =========================
 # CONFIGURATION
@@ -36,7 +36,7 @@ ENDPOINT_PATH   = "/api/v6/dex/market/token/hot-token"
 DATASET_NAME    = "bronze"
 TABLE_NAME      = "okx_dex_tokens"
 
-POLL_INTERVAL   = 3600       # 60 perc (mp)
+POLL_INTERVAL   = 1800       # 30 perc (mp)
 CLEANUP_HOURS   = 168       # 7 napos megőrzési ablak (óra)
 REST_RETRIES    = 3
 
@@ -158,6 +158,9 @@ def collect_all_chains(client: httpx.Client, cex_bases: set[str], snap_ts: datet
     records: list[dict] = []
     excluded_cex = 0
 
+    log.info("")
+    log.info("----- OKX Bot Cycle (30m) -----")
+
     for chain_index, cfg in CHAINS.items():
         params = {**HOT_TOKEN_PARAMS, "chainIndex": chain_index}
         try:
@@ -198,7 +201,7 @@ def collect_all_chains(client: httpx.Client, cex_bases: set[str], snap_ts: datet
             kept += 1
 
         log.info(f"[FETCH:{cfg['name']}] raw={len(items)} | kept={kept}")
-        time.sleep(0.4)
+        time.sleep(0.5)
 
     log.info(f"[CYCLE] Total kept={len(records)} | Excluded CEX matches={excluded_cex}")
     return records
