@@ -1,4 +1,4 @@
-# 2026.12.15  12.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.15  14.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import os
 import dash
 from dash import html
@@ -7,6 +7,9 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
+from concurrent.futures import ThreadPoolExecutor
+from dash import dcc, callback, Output, Input
+import docker
 
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
@@ -14,6 +17,26 @@ DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 app = dash.Dash(__name__, use_pages=True, pages_folder="crypto_pages", assets_folder="crypto_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY, "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
     external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
+
+BOT_CONTAINERS = ["bybit-bot", "mexc-bot", "okx-bot"]
+def _bot_stats(name: str) -> dict:
+    try:
+        client = docker.from_env()
+        c = client.containers.get(name)
+        if c.status != "running":
+            return {"name": name, "status": c.status}
+        s = c.stats(stream=False)
+        cpu_delta = s["cpu_stats"]["cpu_usage"]["total_usage"] - s["precpu_stats"]["cpu_usage"]["total_usage"]
+        sys_delta = s["cpu_stats"]["system_cpu_usage"] - s["precpu_stats"]["system_cpu_usage"]
+        cpus = s["cpu_stats"].get("online_cpus", 1)
+        cpu = round(cpu_delta / sys_delta * cpus * 100, 1) if sys_delta > 0 else 0.0
+        mem = s["memory_stats"]
+        cache = (mem.get("stats") or {}).get("inactive_file", (mem.get("stats") or {}).get("total_inactive_file", 0))
+        used = max(mem.get("usage", 0) - cache, 0)   # ugyanúgy, mint a `docker stats`: a page cache nélkül
+        limit = mem.get("limit", 1)
+        return {"name": name, "status": "running", "cpu": cpu, "mem_pct": round(used / limit * 100, 1), "mem_mb": used / 1024 / 1024}
+    except Exception:
+        return {"name": name, "status": "n/a"}
 
 # ----- 2. SIDEBAR & LAYOUT -----
 SIDEBAR_STYLE = {
@@ -28,6 +51,8 @@ SIDEBAR_STYLE = {
     "border-radius": "20px",
     "border": "1px solid rgba(255, 255, 255, 0.1)",
     "box-shadow": "0 8px 32px 0 rgba(0, 0, 0, 0.5)",
+    "display": "flex",
+    "flexDirection": "column",
 }
 
 sidebar = html.Div(
@@ -36,41 +61,31 @@ sidebar = html.Div(
         html.Hr(style={"color": "rgba(255,255,255,0.3)"}),
         dbc.Nav(
             [
-                dbc.NavLink(
-                    [
-                        html.Div(
-                            [
-                                html.I(className=f"{page.get('icon', 'fa-solid fa-chart-line')} me-2"),
-                                html.Span(page["name"]),
-                            ],
-                            className="d-flex align-items-center",
-                        )
-                    ],
-                    href=page["relative_path"],
-                    active="exact",
-                    className="mb-2 py-2 ps-2 rounded-3 text-light",
-                )
+            dbc.NavLink(
+                [
+                html.Div(
+                    [html.I(className=f"{page.get('icon', 'fa-solid fa-chart-line')} me-2"), html.Span(page["name"]),
+                    ], className="d-flex align-items-center")
+                ], href=page["relative_path"], active="exact", className="mb-2 py-2 ps-2 rounded-3 text-light")
                 for page in sorted(dash.page_registry.values(), key=lambda p: p.get("order", 99))
-            ],
-            vertical=True,
-            pills=True,
-        ),
+            ], vertical=True, pills=True),
+
+        html.Div(
+            [
+                html.Hr(style={"color": "rgba(255,255,255,0.3)"}),
+                html.Div("BOTS", className="small text-muted mb-2", style={"letterSpacing": "2px"}),
+                html.Div(id="bot-stats"),
+                dcc.Interval(id="bot-stats-interval", interval=30_000, n_intervals=0),
+            ], style={"marginTop": "auto"}),
+        
     ],
     style=SIDEBAR_STYLE,
 )
 
 app.layout = html.Div(
     [
-        sidebar,
-        html.Div(
-            dash.page_container,
-            style={
-                "marginLeft": "220px",
-                "padding": "2rem",
-                "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)",
-                "minHeight": "100vh",
-            },
-        ),
+    sidebar, html.Div(dash.page_container,
+            style={"marginLeft": "220px", "padding": "2rem", "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "minHeight": "100vh"}),
     ]
 )
 
