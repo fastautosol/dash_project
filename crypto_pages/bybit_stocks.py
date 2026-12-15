@@ -303,6 +303,7 @@ layout = dbc.Container(
         dcc.Store(id="xs-lwc-store"),
         dcc.Store(id="xs-grid-symbols-store", data=[]),
         dcc.Store(id="xs-active-levels-store", data={}),
+        dcc.Store(id="xs-open-symbols-store", data=[]),
         dcc.Store(id="xs-trade-log-store", data=[]),
 
         # Floating Toast container (top-right)
@@ -347,7 +348,7 @@ layout = dbc.Container(
                 dbc.Col(
                     dcc.Dropdown(
                         id="xs-card-limit-dropdown",
-                        options=[{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 15, 21]],
+                        options=[{"label": "Active Charts", "value": "active_trades"}] + [{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 15, 21]],
                         value=12,
                         clearable=False,
                         searchable=False,
@@ -357,6 +358,7 @@ layout = dbc.Container(
                     sm=4,
                     lg=2,
                 ),
+
             ],
             className="align-items-center justify-content-between g-2",
             style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
