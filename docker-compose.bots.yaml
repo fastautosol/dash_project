@@ -1,3 +1,7 @@
+x-bot-build: &bot-build
+  context: .
+  dockerfile: Dockerfile.bot
+
 x-bot-env: &bot-env
   DB_HOST: postgresql
   DB_PORT: 5432
@@ -6,6 +10,8 @@ x-bot-env: &bot-env
   DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
   DB_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgresql:5432/${POSTGRES_DB:-n8n}
   DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgresql:5432/${POSTGRES_DB:-n8n}
+  ALERT_EVAL_URL: ${ALERT_EVAL_URL:-https://crypto.fastautosol.com/api/alerts/evaluate}
+  DLT_DATA_DIR: /tmp/dlt
   PYTHONUNBUFFERED: "1"
   TZ: ${TZ:-Europe/Berlin}
   MALLOC_ARENA_MAX: "2"
@@ -13,18 +19,19 @@ x-bot-env: &bot-env
 
 services:
   bybit-bot:
-    build:
-      context: .
-      dockerfile: Dockerfile.bot
+    build: *bot-build
     image: custom-bybit-bot:latest
     container_name: bybit-bot
     restart: unless-stopped
+    stop_grace_period: 20s
     environment:
       <<: *bot-env
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/crypto-alert}
     command: ["python", "bybit-bot.py"]
     mem_limit: 768m
     cpus: 0.5
+    tmpfs:
+      - /tmp:size=64m
     logging:
       driver: "json-file"
       options:
@@ -34,17 +41,18 @@ services:
       - n8n-shared-net
 
   mexc-bot:
+    build: *bot-build
     image: custom-bybit-bot:latest
-    pull_policy: never
     container_name: mexc-bot
     restart: unless-stopped
-    depends_on:
-      - bybit-bot
+    stop_grace_period: 20s
     environment:
       <<: *bot-env
     command: ["python", "mexc-bot.py"]
     mem_limit: 768m
     cpus: 0.5
+    tmpfs:
+      - /tmp:size=64m
     logging:
       driver: "json-file"
       options:
@@ -54,22 +62,22 @@ services:
       - n8n-shared-net
 
   okx-bot:
+    build: *bot-build
     image: custom-bybit-bot:latest
-    pull_policy: never
     container_name: okx-bot
     restart: unless-stopped
-    depends_on:
-      - bybit-bot
+    stop_grace_period: 20s
     environment:
       <<: *bot-env
-      ALERT_EVAL_URL: ${ALERT_EVAL_URL:-https://crypto.fastautosol.com/api/alerts/evaluate}
       OKX_API_KEY: ${OKX_API_KEY}
       OKX_SECRET_KEY: ${OKX_SECRET_KEY}
       OKX_PASSPHRASE: ${OKX_PASSPHRASE}
       OKX_PROJECT_ID: ${OKX_PROJECT_ID}
     command: ["python", "okx-bot.py"]
-    mem_limit: 501m
+    mem_limit: 512m
     cpus: 0.5
+    tmpfs:
+      - /tmp:size=64m
     logging:
       driver: "json-file"
       options:
@@ -82,4 +90,3 @@ networks:
   n8n-shared-net:
     external: true
     name: n8n-shared-net
-
