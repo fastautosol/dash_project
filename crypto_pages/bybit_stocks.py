@@ -420,16 +420,60 @@ layout = dbc.Container(
 # =========================================================
 # 5. CALLBACKS
 # =========================================================
+def _extract_open_symbols(active_levels: dict | None) -> list[str]:
+    if not isinstance(active_levels, dict):
+        return []
+    return sorted(sym for sym, val in active_levels.items() if not str(sym).startswith("_") and isinstance(val, dict))
+
+
+@callback(
+    Output("xs-open-symbols-store", "data"),
+    Input("xs-active-levels-store", "data"),
+    State("xs-open-symbols-store", "data"),
+    prevent_initial_call=False,
+)
+def sync_xstocks_open_symbols(active_levels, current_open_syms):
+    new_syms = _extract_open_symbols(active_levels)
+    if new_syms == (current_open_syms or []):
+        return no_update
+    return new_syms
+
+
 @callback(
     Output("xs-charts-grid-container", "children"),
     Output("xs-grid-symbols-store", "data"),
     Input("xs-page-load-trigger", "children"),
     Input("xs-card-limit-dropdown", "value"),
+    Input("xs-open-symbols-store", "data"),
+    State("xs-trade-log-store", "data"),
     State("xs-active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def build_xstocks_chart_grid(_, card_limit, active_levels):
+def build_xstocks_chart_grid(_, card_limit, open_symbols, trade_log, active_levels):
+    open_syms = list(open_symbols or [])
+    is_active_view = card_limit == "active_trades"
+
+    if ctx.triggered_id == "xs-open-symbols-store":
+        if not is_active_view and bool(trade_log):
+            return no_update, no_update
+
+    levels_map = active_levels or {}
+
+    if is_active_view:
+        if not open_syms:
+            return [dbc.Alert("No active xStocks trades open.", color="secondary")], []
+
+        active_df = fetch_screener_df(symbols=open_syms)
+        if active_df.height == 0:
+            return [dbc.Alert("No candle data available for active positions.", color="warning")], []
+
+        rows_by_sym = {r["symbol"]: r for r in active_df.to_dicts()}
+        rows = [rows_by_sym[s] for s in open_syms if s in rows_by_sym]
+        return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
+
     stock_df = _get_filtered_stocks_df()
+    if open_syms and stock_df.height > 0:
+        stock_df = stock_df.filter(~pl.col("symbol").is_in(open_syms))
 
     if stock_df.height == 0:
         empty_msg = dbc.Alert(
@@ -442,7 +486,6 @@ def build_xstocks_chart_grid(_, card_limit, active_levels):
     if not rows:
         return [dbc.Alert("No xStocks instruments available to display.", color="secondary")], []
 
-    levels_map = active_levels or {}
     return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
 
@@ -452,29 +495,35 @@ def build_xstocks_chart_grid(_, card_limit, active_levels):
     Output("xs-market-summary-badges", "children"),
     Input("xs-lwc-timer", "n_intervals"),
     Input("xs-grid-symbols-store", "data"),
+    State("xs-open-symbols-store", "data"),
     prevent_initial_call=False,
 )
-def refresh_xstocks_card_stats(_, __):
+def refresh_xstocks_card_stats(_, __, open_symbols):
     price_ids = [o["id"]["symbol"] for o in ctx.outputs_list[0]]
     stats_ids = [o["id"]["symbol"] for o in ctx.outputs_list[1]]
+    open_syms = list(open_symbols or [])
 
     df = _get_filtered_stocks_df()
-    if df.height == 0:
-        return (
-            [no_update] * len(price_ids),
-            [no_update] * len(stats_ids),
-            [],
-        )
+    rows = {r["symbol"]: r for r in df.to_dicts()} if df.height > 0 else {}
 
-    green_cnt = df.filter(pl.col("r1h") > 0).height
-    red_cnt = df.filter(pl.col("r1h") < 0).height
+    missing_syms = [s for s in price_ids if s not in rows]
+    if missing_syms:
+        extra_df = fetch_screener_df(symbols=missing_syms)
+        if extra_df.height > 0:
+            rows.update({r["symbol"]: r for r in extra_df.to_dicts()})
+
+    if df.height == 0 and not rows:
+        return ([no_update] * len(price_ids), [no_update] * len(stats_ids), [])
+
+    green_cnt = df.filter(pl.col("r1h") > 0).height if df.height > 0 else 0
+    red_cnt = df.filter(pl.col("r1h") < 0).height if df.height > 0 else 0
     badges = [
         dbc.Badge(f"xStocks (>=20x): {df.height}", color="info", text_color="dark", className="px-2 py-1"),
+        dbc.Badge(f"Active: {len(open_syms)}", color="secondary", className="px-2 py-1"),
         dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
         dbc.Badge(f"Timeframe: {CANDLE_MINUTES}m", color="dark", className="border border-secondary px-2 py-1"),
     ]
 
-    rows = {r["symbol"]: r for r in df.to_dicts()}
     prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
     stats  = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
     return prices, stats, badges
