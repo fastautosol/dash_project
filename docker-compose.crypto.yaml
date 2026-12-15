@@ -8,6 +8,8 @@ services:
     restart: unless-stopped
     expose:
       - "8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
       APP_MODULE: crypto:server
       DB_HOST: postgresql
