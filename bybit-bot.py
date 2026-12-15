@@ -1,4 +1,4 @@
-# 2026.12.15  8.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.15  9.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
 import asyncio
 import logging
 import math
@@ -259,6 +259,7 @@ async def db_writer_loop(pipeline) -> None:
                     if now - state.last_backfill >= BACKFILL_INTERVAL:
                         await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
                         state.last_backfill = time.time()
+                        _trim_memory()
                     
             except Exception as e:
                 log.error("[DB] Upsert / post-hook failed: %s", e)
@@ -275,6 +276,7 @@ async def db_writer_loop(pipeline) -> None:
 
                     await asyncio.to_thread(_cleanup)
                 log.info("[CLEANUP] candles deleted older than %dh", CLEANUP_HOURS)
+                _trim_memory()
             except Exception as e:
                 log.error("[CLEANUP] Failed: %s", e)
             state.last_cleanup = now
