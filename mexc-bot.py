@@ -481,8 +481,6 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 # PUSH ALERTS
 # =========================
 _alert_eval_in_flight = False
-
-
 def _push_alert_evaluation() -> None:
     global _alert_eval_in_flight
     if not ALERT_EVAL_URL or _alert_eval_in_flight:
@@ -508,6 +506,11 @@ def _push_alert_evaluation() -> None:
 # =========================
 # DLT BOOTSTRAP + FAST SQL UPSERT
 # =========================
+# =========================
+# DLT BOOTSTRAP + FAST SQL UPSERT
+# =========================
+UPSERT_CHUNK_SIZE = 500  # 500 * 20 = 10 000 paraméter (< 65 535 PG limit)
+
 CANDLE_COLS = (
     "symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume",
     "bid", "ask", "bid1_size", "ask1_size", "vwap", "turnover24h", "price24hpcnt",
@@ -551,31 +554,47 @@ def run_dlt_pipeline(pipeline, data, **run_kwargs):
         raise
 
 
+def _ensure_unique_index(pipeline, table_name: str, index_name: str) -> None:
+    """Biztosítja az ON CONFLICT (symbol, timestamp) működéséhez szükséges egyedi indexet."""
+    with pipeline.sql_client() as client:
+        qualified = client.make_qualified_table_name(table_name)
+        client.execute_sql(
+            f"DELETE FROM {qualified} a USING {qualified} b "
+            f"WHERE a.ctid < b.ctid AND a.symbol = b.symbol AND a.timestamp = b.timestamp"
+        )
+        client.execute_sql(
+            f"CREATE UNIQUE INDEX IF NOT EXISTS {index_name} ON {qualified} (symbol, timestamp)"
+        )
+
+
 def _fast_sql_upsert(pipeline, table_name: str, rows: list[dict], cols: tuple[str, ...], update_cols: tuple[str, ...]) -> None:
     """Közvetlen bulk INSERT ... ON CONFLICT DO UPDATE (elkerüli a 15 mp-es dlt staging/normalizer memória-szivárgást)."""
     load_id = f"fast_{int(time.time())}"
     row_ph = "(" + ", ".join(["%s"] * len(cols)) + ")"
-    values_sql = ", ".join([row_ph] * len(rows))
     update_sql = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
-
-    params: list = []
-    for r in rows:
-        for c in cols:
-            if c == "_dlt_load_id":
-                params.append(load_id)
-            elif c == "_dlt_id":
-                params.append(uuid.uuid4().hex[:16])
-            else:
-                params.append(r.get(c))
+    cols_sql = ", ".join(cols)
 
     with pipeline.sql_client() as client:
         qualified = client.make_qualified_table_name(table_name)
-        sql = (
-            f"INSERT INTO {qualified} ({', '.join(cols)}) "
-            f"VALUES {values_sql} "
-            f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
-        )
-        client.execute_sql(sql, tuple(params))
+        for i in range(0, len(rows), UPSERT_CHUNK_SIZE):
+            chunk = rows[i : i + UPSERT_CHUNK_SIZE]
+            values_sql = ", ".join([row_ph] * len(chunk))
+            params: list = []
+            for r in chunk:
+                for c in cols:
+                    if c == "_dlt_load_id":
+                        params.append(load_id)
+                    elif c == "_dlt_id":
+                        params.append(uuid.uuid4().hex[:16])
+                    else:
+                        params.append(r.get(c))
+
+            sql = (
+                f"INSERT INTO {qualified} ({cols_sql}) "
+                f"VALUES {values_sql} "
+                f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
+            )
+            client.execute_sql(sql, *params)
 
 
 async def db_writer_loop(pipeline) -> None:
@@ -640,6 +659,7 @@ async def db_writer_loop(pipeline) -> None:
                             write_disposition="merge",
                             primary_key=["symbol", "timestamp"],
                         )
+                        await asyncio.to_thread(_ensure_unique_index, pipeline, "mexc_candles", "uq_mexc_candles_sym_ts")
                         state.candles_schema_ready = True
                         _trim_memory()
                     else:
@@ -702,6 +722,7 @@ async def db_writer_loop(pipeline) -> None:
                                 write_disposition="merge",
                                 primary_key=["symbol", "timestamp"],
                             )
+                            await asyncio.to_thread(_ensure_unique_index, pipeline, "mexc_snapshots", "uq_mexc_snapshots_sym_ts")
                             state.snapshots_schema_ready = True
                             _trim_memory()
                         else:
@@ -731,10 +752,10 @@ async def db_writer_loop(pipeline) -> None:
                         with pipeline.sql_client() as client:
                             t_candles = client.make_qualified_table_name("mexc_candles")
                             client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_candles_ts ON {t_candles} (timestamp)")
-                            client.execute_sql(f"DELETE FROM {t_candles} WHERE timestamp < %s", (threshold,))
+                            client.execute_sql(f"DELETE FROM {t_candles} WHERE timestamp < %s", threshold)
                             t_snaps = client.make_qualified_table_name("mexc_snapshots")
                             client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_mexc_snapshots_ts ON {t_snaps} (timestamp)")
-                            client.execute_sql(f"DELETE FROM {t_snaps} WHERE timestamp < %s", (threshold,))
+                            client.execute_sql(f"DELETE FROM {t_snaps} WHERE timestamp < %s", threshold)
 
                     await asyncio.to_thread(_cleanup)
                 log.info(f"[CLEANUP] Removed mexc_candles older than {CLEANUP_HOURS}h")
