@@ -1,17 +1,25 @@
-# 2026.12.15  12.00 — Dynamic Linear WebSocket Candles Bot (ccxt.pro + dlt)
+# 2026.12.15 19.00 — Dynamic Linear WebSocket Candles Bot (memory-hardened ccxt.pro + fast SQL upsert)
+import os
+os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
+os.environ.setdefault("MALLOC_ARENA_MAX", "2")
+
 import asyncio
+import ctypes
+import gc
 import logging
 import math
-import os
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 import ccxt.pro as ccxtpro
 import dlt
-from bybit_history import run_bybit_candles_backfill
-import ctypes
-import gc
+from bybit_history import async_bybit_candles_backfill
 
-os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
+try:
+    from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
+except ImportError:
+    LoadPackageAlreadyCompleted = ()
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 log = logging.getLogger("bybit_bot")
 
@@ -29,14 +37,28 @@ TIMEFRAME          = "3m"
 MIN_LEVERAGE       = 20.0
 MIN_TURNOVER       = 500_000   # USDT / 24h (linear párokra)
 
-POLL_INTERVAL      = 15          # Másodperc a DB mentések között
-TICKER_INTERVAL    = 15          # Másodperc a ticker + aktív lista frissítése között
-BACKFILL_INTERVAL  = 180         # Másodperc a historikus backfill ellenőrzések között
-MARKET_REFRESH_SEC = 3600        # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
-CLEANUP_HOURS      = 30          # Megőrzött adatok hossza (óra)
+POLL_INTERVAL      = 15        # Másodperc a DB mentések között
+TICKER_INTERVAL    = 15        # Másodperc a ticker + aktív lista frissítése között
+BACKFILL_INTERVAL  = 180       # Másodperc a historikus backfill ellenőrzések között
+MARKET_REFRESH_SEC = 3600      # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
+CLEANUP_HOURS      = 30        # Megőrzött adatok hossza (óra)
+
+WS_MAX_AGE         = 7200      # 2 óránként WS kliens frissítés (ccxt.pro / aiohttp buffer ürítés)
+WS_MAX_STALE       = 20        # Ennyi sikertelen unwatch után WS kliens reset
+UPSERT_CHUNK_SIZE  = 500       # 500 * 27 = 13 500 paraméter (< 65 535 PG limit)
 
 DATASET_NAME       = "bronze"
 TABLE_NAME         = "bybit_candles"
+
+CANDLE_COLS = (
+    "symbol", "timestamp", "asset_type", "market_type", "max_leverage",
+    "open", "high", "low", "close", "volume",
+    "mark_price", "index_price", "high_24h", "low_24h",
+    "bid", "ask", "bid1_size", "ask1_size", "vwap",
+    "turnover24h", "prev_price_1h", "price_24h_pcnt",
+    "funding", "oi", "oi_value", "_dlt_load_id", "_dlt_id",
+)
+CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
 
 
 def _trim_memory() -> None:
@@ -65,20 +87,35 @@ def _classify_asset_type(info: dict) -> str:
     return "crypto"
 
 
+def _create_bybit_client(markets: dict | None = None) -> ccxtpro.bybit:
+    client = ccxtpro.bybit({
+        "enableRateLimit": True,
+        "options": {"defaultType": "linear", "OHLCVLimit": 10},
+    })
+    if markets:
+        client.set_markets(markets)
+    return client
+
+
 # =========================
 # SHARED STATE
 # =========================
 class MarketState:
     def __init__(self) -> None:
-        self.eligible_markets: dict[str, dict] = {}         # norm_sym -> meta (linear >= MIN_LEVERAGE)
-        self.active_markets: dict[str, dict] = {}           # norm_sym -> meta (turnover24h >= MIN_TURNOVER)
-        self.ohlcv: dict[str, dict[int, list]] = {}         # norm_sym -> {ts_ms: bar} (utolsó 2 gyertya)
-        self.ticker_cache: dict[str, dict] = {}             # norm_sym -> ticker dict
-        self.ws_tasks: dict[str, asyncio.Task] = {}         # norm_sym -> WS watcher task
+        self.eligible_markets: dict[str, dict] = {}
+        self.active_markets: dict[str, dict] = {}
+        self.ohlcv: dict[str, dict[int, list]] = {}
+        self.flushed_bars: dict[str, dict[int, tuple]] = {}
+        self.ticker_cache: dict[str, dict] = {}
+        self.ws_tasks: dict[str, asyncio.Task] = {}
+        self.ws_created_at: float = time.time()
+        self.stale_unwatches: int = 0
         self.last_market_refresh: float = 0.0
         self.last_backfill: float = 0.0
         self.last_cleanup: float = 0.0
         self.pipeline_lock = asyncio.Lock()
+        self.schema_ready: bool = False
+
 
 state = MarketState()
 
@@ -98,9 +135,15 @@ async def fetch_eligible_markets(ex_linear: ccxtpro.bybit) -> dict[str, dict]:
         lev = _f((info.get("leverageFilter") or {}).get("maxLeverage"), 0.0)
         if lev < MIN_LEVERAGE:
             continue
-            
+
         norm_sym = f"{m['base']}/{m['quote']}"
-        eligible[norm_sym] = {"symbol": norm_sym, "ccxt_symbol": ccxt_sym, "asset_type": _classify_asset_type(info), "market_type": "linear", "max_leverage": lev}
+        eligible[norm_sym] = {
+            "symbol": norm_sym,
+            "ccxt_symbol": ccxt_sym,
+            "asset_type": _classify_asset_type(info),
+            "market_type": "linear",
+            "max_leverage": lev,
+        }
 
     return eligible
 
@@ -108,7 +151,10 @@ async def fetch_eligible_markets(ex_linear: ccxtpro.bybit) -> dict[str, dict]:
 # =========================
 # WEBSOCKET — OHLCV WATCHER
 # =========================
-async def watch_ohlcv_symbol(exchange: ccxtpro.bybit, norm_sym: str, ws_symbol: str) -> None:
+async def watch_ohlcv_symbol(exchange: ccxtpro.bybit, norm_sym: str, ws_symbol: str, start_delay: float = 0.0) -> None:
+    if start_delay > 0:
+        await asyncio.sleep(start_delay)
+
     while norm_sym in state.active_markets:
         try:
             ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2)
@@ -133,35 +179,72 @@ async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
     current_syms = set(state.ws_tasks.keys())
 
     # ----- Kiesett párok leállítása -----
-    for sym in current_syms - active_syms:
+    removed = current_syms - active_syms
+    removed_tasks = []
+    for sym in removed:
         task = state.ws_tasks.pop(sym, None)
         if task:
             task.cancel()
+            removed_tasks.append(task)
         state.ohlcv.pop(sym, None)
+        state.flushed_bars.pop(sym, None)
         cs = state.eligible_markets.get(sym, {}).get("ccxt_symbol") or f"{sym}:USDT"
         try:
             await asyncio.wait_for(ex_linear.un_watch_ohlcv(cs, timeframe=TIMEFRAME), timeout=3.0)
         except Exception:
-            pass
+            state.stale_unwatches += 1
         ex_linear.ohlcvs.pop(cs, None)
 
-    # ----- Új párok indítása enyhe lépcsőzéssel (WS subscribe rate limit ellen) -----
-    for sym in sorted(active_syms - current_syms):
+    if removed_tasks:
+        await asyncio.gather(*removed_tasks, return_exceptions=True)
+
+    # ----- Új párok indítása enyhe lépcsőzéssel -----
+    added = sorted(active_syms - current_syms)
+    for i, sym in enumerate(added):
         meta = state.active_markets[sym]
-        state.ws_tasks[sym] = asyncio.create_task(watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"]), name=f"ws-{sym}")
-        await asyncio.sleep(0.05)
+        state.ws_tasks[sym] = asyncio.create_task(
+            watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05),
+            name=f"ws-{sym}",
+        )
+
+
+async def recycle_ws_client(ex_linear: ccxtpro.bybit, reason: str) -> ccxtpro.bybit:
+    """Tiszta WS kliens újraindítás a ccxt.pro / aiohttp belső bufferek ürítéséhez."""
+    log.info("[WS] Recycling Bybit WS client (%s)...", reason)
+    old_tasks = list(state.ws_tasks.values())
+    state.ws_tasks.clear()
+    for t in old_tasks:
+        t.cancel()
+    if old_tasks:
+        await asyncio.gather(*old_tasks, return_exceptions=True)
+
+    cached_markets = ex_linear.markets
+    try:
+        await ex_linear.close()
+    except Exception:
+        pass
+
+    new_client = _create_bybit_client(cached_markets)
+    state.ws_created_at = time.time()
+    state.stale_unwatches = 0
+    _trim_memory()
+
+    await sync_ws_tasks(new_client)
+    return new_client
 
 
 # =========================
 # TICKER & ACTIVE UNIVERSE LOOP
 # =========================
-async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
+async def refresh_ticker_loop(ex_holder: dict[str, ccxtpro.bybit]) -> None:
     while True:
+        ex_linear = ex_holder["client"]
         try:
             now = time.time()
             if not state.eligible_markets or (now - state.last_market_refresh >= MARKET_REFRESH_SEC):
                 state.eligible_markets = await fetch_eligible_markets(ex_linear)
                 state.last_market_refresh = now
+                _trim_memory()
                 log.info("[MARKETS] Eligible linear (>=%.0fx): %d", MIN_LEVERAGE, len(state.eligible_markets))
 
             tickers_raw = await ex_linear.fetch_tickers(params={"category": "linear"})
@@ -182,11 +265,17 @@ async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
 
             state.active_markets = new_active
             state.ticker_cache = new_tickers
-            await sync_ws_tasks(ex_linear)
+
+            if (now - state.ws_created_at) >= WS_MAX_AGE or state.stale_unwatches >= WS_MAX_STALE:
+                reason = f"age={int(now - state.ws_created_at)}s, stale={state.stale_unwatches}"
+                ex_holder["client"] = await recycle_ws_client(ex_linear, reason)
+                ex_linear = ex_holder["client"]
+            else:
+                await sync_ws_tasks(ex_linear)
 
             cached = sum(len(c) for tfs in ex_linear.ohlcvs.values() for c in tfs.values())
             log.debug("[TICKER] Active linear pairs: %d | WS tasks: %d | ccxt cached bars: %d", len(new_active), len(state.ws_tasks), cached)
-            
+
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -196,19 +285,94 @@ async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
 
 
 # =========================
-# DB WRITER, OPTIONAL HOOKS & CLEANUP
+# DLT BOOTSTRAP + FAST SQL UPSERT
 # =========================
-async def db_writer_loop(pipeline) -> None:
+def _drop_stale_packages(pipeline) -> None:
+    if hasattr(pipeline, "abort_packages"):
+        pipeline.abort_packages()
+    elif hasattr(pipeline, "drop_pending_packages"):
+        pipeline.drop_pending_packages()
+
+
+def _is_already_completed_error(exc: BaseException) -> bool:
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if (LoadPackageAlreadyCompleted and isinstance(cur, LoadPackageAlreadyCompleted)) or type(cur).__name__ == "LoadPackageAlreadyCompleted":
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return "LoadPackageAlreadyCompleted" in str(exc)
+
+
+def run_dlt_pipeline(pipeline, data, **run_kwargs):
+    try:
+        return pipeline.run(data, **run_kwargs)
+    except Exception as exc:
+        if _is_already_completed_error(exc):
+            log.warning("[DB] Stale dlt load package detected — aborting and retrying...")
+            _drop_stale_packages(pipeline)
+            return pipeline.run(data, **run_kwargs)
+        raise
+
+
+def _ensure_unique_index(pipeline) -> None:
+    with pipeline.sql_client() as client:
+        qualified = client.make_qualified_table_name(TABLE_NAME)
+        client.execute_sql(
+            f"DELETE FROM {qualified} a USING {qualified} b "
+            f"WHERE a.ctid < b.ctid AND a.symbol = b.symbol AND a.timestamp = b.timestamp"
+        )
+        client.execute_sql(
+            f"CREATE UNIQUE INDEX IF NOT EXISTS uq_bybit_candles_sym_ts ON {qualified} (symbol, timestamp)"
+        )
+
+
+def _fast_sql_upsert(pipeline, rows: list[dict]) -> None:
+    """Közvetlen bulk INSERT ... ON CONFLICT DO UPDATE (elkerüli a 15 mp-es dlt staging/normalizer memória-szivárgást)."""
+    load_id = f"fast_{int(time.time())}"
+    row_ph = "(" + ", ".join(["%s"] * len(CANDLE_COLS)) + ")"
+    cols_sql = ", ".join(CANDLE_COLS)
+    update_sql = ", ".join(f"{c} = EXCLUDED.{c}" for c in CANDLE_UPDATE_COLS)
+
+    with pipeline.sql_client() as client:
+        qualified = client.make_qualified_table_name(TABLE_NAME)
+        for i in range(0, len(rows), UPSERT_CHUNK_SIZE):
+            chunk = rows[i : i + UPSERT_CHUNK_SIZE]
+            values_sql = ", ".join([row_ph] * len(chunk))
+            params: list = []
+            for r in chunk:
+                for c in CANDLE_COLS:
+                    if c == "_dlt_load_id":
+                        params.append(load_id)
+                    elif c == "_dlt_id":
+                        params.append(uuid.uuid4().hex[:16])
+                    else:
+                        params.append(r.get(c))
+
+            sql = (
+                f"INSERT INTO {qualified} ({cols_sql}) "
+                f"VALUES {values_sql} "
+                f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
+            )
+            client.execute_sql(sql, *params)
+
+
+# =========================
+# DB WRITER, BACKFILL & CLEANUP
+# =========================
+async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
     while True:
         delay = POLL_INTERVAL - (time.time() % POLL_INTERVAL)
         if delay < 1.0:
             delay += POLL_INTERVAL
         log.debug("[WAIT] Next cycle in %.1f seconds.", delay)
         await asyncio.sleep(delay)
-        
+
         now = time.time()
         now_utc = datetime.now(UTC)
-        records = []
+        records: list[dict] = []
+        pending_marks: list[tuple[str, int, tuple]] = []
 
         for norm_sym, meta in list(state.active_markets.items()):
             bars_map = state.ohlcv.get(norm_sym)
@@ -217,11 +381,22 @@ async def db_writer_loop(pipeline) -> None:
 
             ticker = state.ticker_cache.get(norm_sym, {})
             info = ticker.get("info") or {}
+            sym_flushed = state.flushed_bars.setdefault(norm_sym, {})
 
-            for bar in list(bars_map.values()):
+            sorted_ts = sorted(bars_map.keys())
+            latest_ts = sorted_ts[-1]
+
+            for ts_ms in sorted_ts:
+                bar = bars_map[ts_ms]
+                bar_sig = (bar[1], bar[2], bar[3], bar[4], bar[5])
+                # A már lezárt, változatlan gyertyát nem küldjük el újra 15 mp-enként
+                if ts_ms != latest_ts and sym_flushed.get(ts_ms) == bar_sig:
+                    continue
+
+                pending_marks.append((norm_sym, ts_ms, bar_sig))
                 records.append({
                     "symbol":         norm_sym,
-                    "timestamp":      datetime.fromtimestamp(bar[0] / 1000, tz=UTC),
+                    "timestamp":      datetime.fromtimestamp(ts_ms / 1000, tz=UTC),
                     "asset_type":     meta["asset_type"],
                     "market_type":    meta["market_type"],
                     "max_leverage":   meta["max_leverage"],
@@ -251,16 +426,45 @@ async def db_writer_loop(pipeline) -> None:
             try:
                 async with state.pipeline_lock:
                     t0 = time.perf_counter()
-                    await asyncio.to_thread(pipeline.run, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
+                    if not state.schema_ready:
+                        await asyncio.to_thread(
+                            run_dlt_pipeline,
+                            pipeline,
+                            records,
+                            table_name=TABLE_NAME,
+                            write_disposition="merge",
+                            primary_key=["symbol", "timestamp"],
+                        )
+                        await asyncio.to_thread(_ensure_unique_index, pipeline)
+                        state.schema_ready = True
+                        _trim_memory()
+                    else:
+                        try:
+                            await asyncio.to_thread(_fast_sql_upsert, pipeline, records)
+                        except Exception:
+                            state.schema_ready = False
+                            raise
+
+                    for norm_sym, ts_ms, bar_sig in pending_marks:
+                        f_map = state.flushed_bars.setdefault(norm_sym, {})
+                        f_map[ts_ms] = bar_sig
+                        if len(f_map) > 4:
+                            for old_ts in sorted(f_map.keys())[:-4]:
+                                del f_map[old_ts]
+
                     log.debug("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
                     if now - state.last_backfill >= BACKFILL_INTERVAL:
-                        await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
+                        await async_bybit_candles_backfill(
+                            markets=list(state.active_markets.values()),
+                            raw_markets=ex_holder["client"].markets,
+                            schema_already_ready=state.schema_ready,
+                        )
                         state.last_backfill = time.time()
                         _trim_memory()
                         log.info("")
                         log.info("----- Bybit Bot Cycle (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
-                    
+
             except Exception as e:
                 log.error("[DB] Upsert / post-hook failed: %s", e)
 
@@ -272,7 +476,7 @@ async def db_writer_loop(pipeline) -> None:
                         with pipeline.sql_client() as client:
                             tname = client.make_qualified_table_name(TABLE_NAME)
                             client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_bronze_candles_ts ON {tname} (timestamp)")
-                            client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", (threshold,))
+                            client.execute_sql(f"DELETE FROM {tname} WHERE timestamp < %s", threshold)
 
                     await asyncio.to_thread(_cleanup)
                 log.info("[CLEANUP] candles deleted older than %dh", CLEANUP_HOURS)
@@ -283,31 +487,64 @@ async def db_writer_loop(pipeline) -> None:
 
 
 # =========================
-# MAIN
+# MAIN + SUPERVISOR
 # =========================
 async def main() -> None:
-    ex_linear = ccxtpro.bybit({"enableRateLimit": True, "options": {"defaultType": "linear", "OHLCVLimit": 10}})
+    ex_holder = {"client": _create_bybit_client()}
+    state.ws_created_at = time.time()
 
-    pipeline = dlt.pipeline(pipeline_name="crypto_candles_bybit", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
-    pipeline.abort_packages()
+    pipeline = dlt.pipeline(
+        pipeline_name="crypto_candles_bybit",
+        destination=dlt.destinations.postgres(credentials=DB_URL),
+        dataset_name=DATASET_NAME,
+    )
+    logging.getLogger("dlt").setLevel(logging.WARNING)
+    try:
+        _drop_stale_packages(pipeline)
+    except Exception as e:
+        log.warning("[DB] Initial pending package cleanup skipped: %s", e)
 
     tasks = [
-        asyncio.create_task(refresh_ticker_loop(ex_linear), name="ticker-loop"),
-        asyncio.create_task(db_writer_loop(pipeline), name="db-writer")]
+        asyncio.create_task(refresh_ticker_loop(ex_holder), name="ticker-loop"),
+        asyncio.create_task(db_writer_loop(pipeline, ex_holder), name="db-writer"),
+    ]
 
     try:
         await asyncio.gather(*tasks)
     except asyncio.CancelledError:
         log.info("Shutdown signal received.")
+        raise
     finally:
         for t in list(state.ws_tasks.values()) + tasks:
             t.cancel()
-        await asyncio.gather(ex_linear.close(), return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(ex_holder["client"].close(), return_exceptions=True)
         log.info("All connections closed.")
+
+
+async def run_forever() -> None:
+    backoff = 5
+    while True:
+        started = time.time()
+        try:
+            await main()
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            if time.time() - started > 600:
+                backoff = 5
+            log.error("[SUPERVISOR] main() crashed: %s — restart in %ds", e, backoff)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 120)
+            state.ohlcv.clear()
+            state.flushed_bars.clear()
+            state.ws_tasks.clear()
 
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
+        asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("[STOP] Bot stopped by user.")
+
