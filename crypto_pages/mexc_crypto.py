@@ -1,4 +1,4 @@
-# 2026.12.13  19.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.15  18.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
 import threading
@@ -783,7 +783,14 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     force = triggered == "mexc-active-levels-store" and bool(levels_map.get("_action_ts"))
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
-    positions = state.get("positions", [])
+    all_positions = state.get("positions", [])
+
+    # Csak a kripto pozíciók megtartása (TradFi / Stock kizárása)
+    tradfi_syms = set(fetch_symbols_by_asset_type("tradfi")) if callable(fetch_symbols_by_asset_type) else set()
+    positions = [
+        p for p in all_positions
+        if p.get("symbol") not in tradfi_syms and not _is_tradfi_stock(p.get("symbol", ""))
+    ]
 
     # Sync live MEXC TP / SL / Entry levels to charts on initial load and timer refresh
     if state.get("ok") and triggered != "mexc-active-levels-store":
@@ -793,33 +800,36 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
             if not sym:
                 continue
             saved = levels_map.get(sym) if isinstance(levels_map.get(sym), dict) else {}
-            live_levels[sym] = {"side": p.get("side"), "entry": p.get("entry_price"),
+            live_levels[sym] = {
+                "side": p.get("side"),
+                "entry": p.get("entry_price"),
                 "tp": p.get("tp_price") if p.get("tp_price") is not None else saved.get("tp"),
-                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl")}
-            
+                "sl": p.get("sl_price") if p.get("sl_price") is not None else saved.get("sl"),
+            }
+
         clean_current = {
             k: {fld: v.get(fld) for fld in ("side", "entry", "tp", "sl")}
             for k, v in levels_map.items()
-            if not k.startswith("_") and isinstance(v, dict)}
-        
+            if not k.startswith("_") and isinstance(v, dict)
+        }
+
         levels_out = live_levels if live_levels != clean_current else no_update
     else:
         levels_out = no_update
 
-    # ----- 1. Pozíciónkénti és összesített margin számítása -----
+    # ----- 1. Csak a kripto pozíciókra összesített margin / notional / uPnL -----
     pos_margins = [calc_pos_margin(p) for p in positions]
-    api_used_margin = float(summary.get("used_usdt") or 0.0)
-    total_used_margin = api_used_margin if api_used_margin > 0 else sum(pos_margins)
-
-    upnl_val = float(summary.get("total_upnl") or 0.0)
+    total_used_margin = sum(pos_margins)
+    total_notional = sum(float(p.get("notional") or 0.0) for p in positions)
+    upnl_val = sum(float(p.get("upnl") or 0.0) for p in positions)
     upnl_cls = "text-success" if upnl_val > 0 else ("text-danger" if upnl_val < 0 else "text-light")
 
     kpi_items = [
         ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info"),
         ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light"),
-        ("Used Margin", fmt_usdt(total_used_margin), "text-warning"),
-        ("Open Notional", fmt_usdt(summary.get("total_notional", 0.0)), "text-light"),
-        ("Unrealized PnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
+        ("Crypto Margin", fmt_usdt(total_used_margin), "text-warning"),
+        ("Crypto Notional", fmt_usdt(total_notional), "text-light"),
+        ("Crypto uPnL", fmt_usdt(upnl_val, signed=True), upnl_cls),
     ]
 
     kpi_cards = dbc.Row(
@@ -844,7 +854,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         return kpi_cards, pos_view, levels_out
 
     if not positions:
-        pos_view = html.Div("No open swap positions.", className="text-secondary", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
+        pos_view = html.Div("No open crypto swap positions.", className="text-secondary", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
         return kpi_cards, pos_view, levels_out
 
     pos_rows = []
@@ -925,6 +935,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     )
 
     return kpi_cards, pos_table, levels_out
+
 
 
 def _build_signal_toast(alert: dict) -> dbc.Toast:
