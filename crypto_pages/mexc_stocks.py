@@ -480,19 +480,22 @@ def sync_mexc_stocks_open_symbols(active_levels, current_open_syms):
     Input("ms-page-load-trigger", "children"),
     Input("ms-card-limit-dropdown", "value"),
     Input("ms-open-symbols-store", "data"),
+    State("ms-trade-log-store", "data"),
     State("ms-active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def build_mexc_stocks_chart_grid(_, limit_val, open_symbols, active_levels):
+def build_mexc_stocks_chart_grid(_, limit_val, open_symbols, trade_log, active_levels):
+    open_syms = list(open_symbols or [])
     is_active_view = limit_val == "active_trades"
 
-    if ctx.triggered_id == "ms-open-symbols-store" and not is_active_view:
-        return no_update, no_update
+    # Normál nézetben ne ugorjon szét a rács közvetlenül egy gombnyomás után
+    if ctx.triggered_id == "ms-open-symbols-store":
+        if not is_active_view and bool(trade_log):
+            return no_update, no_update
 
     levels_map = active_levels or {}
 
     if is_active_view:
-        open_syms = list(open_symbols or [])
         if not open_syms:
             return [dbc.Alert("No active TradFi/Stocks trades open.", color="secondary")], []
 
@@ -505,6 +508,9 @@ def build_mexc_stocks_chart_grid(_, limit_val, open_symbols, active_levels):
         return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
     stock_df = _get_filtered_stocks_df()
+    if open_syms and stock_df.height > 0:
+        stock_df = stock_df.filter(~pl.col("symbol").is_in(open_syms))
+
     if stock_df.height == 0:
         empty_msg = dbc.Alert(
             "Waiting for MEXC TradFi/Stocks market data (bronze.mexc_candles has no tradfi rows)...",
@@ -517,6 +523,7 @@ def build_mexc_stocks_chart_grid(_, limit_val, open_symbols, active_levels):
         return [dbc.Alert("No MEXC Stocks instruments available to display.", color="secondary")], []
 
     return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
+
 
 
 @callback(
