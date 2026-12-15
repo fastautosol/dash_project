@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 import ccxt.pro as ccxtpro
 import dlt
 from bybit_history import run_bybit_candles_backfill
+import ctypes
+import gc
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
@@ -35,6 +37,15 @@ CLEANUP_HOURS      = 30          # Megőrzött adatok hossza (óra)
 
 DATASET_NAME       = "bronze"
 TABLE_NAME         = "bybit_candles"
+
+
+def _trim_memory() -> None:
+    """glibc-nek visszaadja a felszabadított, de még lefoglalt memóriát (RSS csökken)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 def _f(value, default=None):
@@ -121,14 +132,20 @@ async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
     active_syms = set(state.active_markets.keys())
     current_syms = set(state.ws_tasks.keys())
 
-    # Kiesett párok leállítása
+    # ----- Kiesett párok leállítása -----
     for sym in current_syms - active_syms:
         task = state.ws_tasks.pop(sym, None)
         if task:
             task.cancel()
         state.ohlcv.pop(sym, None)
+        cs = state.eligible_markets.get(sym, {}).get("ccxt_symbol") or f"{sym}:USDT"
+        try:
+            await asyncio.wait_for(ex_linear.un_watch_ohlcv(cs, timeframe=TIMEFRAME), timeout=3.0)
+        except Exception:
+            pass
+        ex_linear.ohlcvs.pop(cs, None)
 
-    # Új párok indítása enyhe lépcsőzéssel (WS subscribe rate limit ellen)
+    # ----- Új párok indítása enyhe lépcsőzéssel (WS subscribe rate limit ellen) -----
     for sym in sorted(active_syms - current_syms):
         meta = state.active_markets[sym]
         state.ws_tasks[sym] = asyncio.create_task(watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"]), name=f"ws-{sym}")
@@ -166,7 +183,10 @@ async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
             state.active_markets = new_active
             state.ticker_cache = new_tickers
             await sync_ws_tasks(ex_linear)
-            log.info("[TICKER] Active linear pairs: %d | WS tasks: %d", len(new_active), len(state.ws_tasks))
+
+            cached = sum(len(c) for tfs in ex_linear.ohlcvs.values() for c in tfs.values())
+            log.info("[TICKER] Active linear pairs: %d | WS tasks: %d | ccxt cached bars: %d", len(new_active), len(state.ws_tasks), cached)
+            
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -264,11 +284,9 @@ async def db_writer_loop(pipeline) -> None:
 # MAIN
 # =========================
 async def main() -> None:
-    ex_linear = ccxtpro.bybit({"enableRateLimit": True, "options": {"defaultType": "linear"}})
+    ex_linear = ccxtpro.bybit({"enableRateLimit": True, "options": {"defaultType": "linear", "OHLCVLimit": 10}})
 
-    pipeline = dlt.pipeline(pipeline_name="crypto_candles_bybit",
-        destination=dlt.destinations.postgres(credentials=DB_URL),
-        dataset_name=DATASET_NAME)
+    pipeline = dlt.pipeline(pipeline_name="crypto_candles_bybit", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
     pipeline.abort_packages()
 
     tasks = [
