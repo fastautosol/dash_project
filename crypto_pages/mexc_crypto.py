@@ -297,7 +297,7 @@ layout = dbc.Container(
                 ),
                 dbc.Col(
                     dcc.Dropdown(
-                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [8, 12, 16, 20, 40]],
+                        id="mexc-card-limit-dropdown", options=[{"label": f"{n} charts", "value": n} for n in [9, 12, 15, 21]],
                         value=12, clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ), xs=6, sm=4, lg=2,
