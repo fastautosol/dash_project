@@ -1,4 +1,4 @@
-# 2026.12.15 8.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
+# 2026.12.15 9.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
@@ -10,6 +10,8 @@ import os
 import json
 import urllib.request
 import random
+import ctypes
+import gc
 
 try:
     from dlt.common.storages.exceptions import LoadPackageAlreadyCompleted
@@ -62,8 +64,16 @@ TRADFI_BASES = {
     "NVDL", "TSLL", "SOXX", "UVXY", "XLE", "XLU", "KRE", "ARTY",
     "XAUT", "PAXG", "XAU", "XAG", "XPT", "XPD", "XCU", "XZN", "XAL",
     "USOIL", "UKOIL", "WTI", "BRENT", "NATGAS", "NG", "COPPER", "ALUMINUM"}
-
 TRADFI_PLATE_KEYWORDS = ("STOCK", "TRADFI", "EQUITY", "ETF", "COMMODITY", "METAL", "INDEX", "FOREX", "PRE-IPO")
+
+
+def _trim_memory() -> None:
+    """glibc-nek visszaadja a felszabadított, de még lefoglalt memóriát (RSS csökken)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 def to_linear(symbol: str) -> str:
@@ -137,7 +147,7 @@ def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
         "enableRateLimit": True,
         "timeout": REST_TIMEOUT_MS,
         "streaming": {"keepAlive": 15000, "maxPingPongMisses": 3.0},
-        "options": {"defaultType": "swap", "newUpdates": True},
+        "options": {"defaultType": "swap", "newUpdates": True, "OHLCVLimit": 10},
     })
     if markets:
         client.set_markets(markets)   # a watch_ohlcv így nem tölti le újra
@@ -359,6 +369,7 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
 
                 removed = current_set - selected_set
                 removed_tasks = []
+                removed_info = []
                 for sym in removed:
                     task, shard_idx = watcher_tasks.pop(sym)
                     task.cancel()
@@ -366,27 +377,30 @@ async def ticker_and_universe_loop(ex_rest: ccxtpro.mexc) -> None:
                     state.ohlcv.pop(sym, None)
                     state.flushed_bars.pop(sym, None)
                     removed_tasks.append(task)
+                    removed_info.append((sym, shard_idx))
 
                 if removed_tasks:
                     await asyncio.gather(*removed_tasks, return_exceptions=True)
+                    # a watcher le is állította a feliratkozást; a ccxt belső cache-ét itt töröljük
+                    for sym, shard_idx in removed_info:
+                        if shard_idx < len(shard_pool.clients):
+                            shard_pool.clients[shard_idx].ohlcvs.pop(to_linear(sym), None)
+                    _trim_memory()
 
                 added = [s for s in selected if s not in watcher_tasks]
                 for i, sym in enumerate(added):
                     shard_idx = shard_pool.assign()
                     delay = i * 0.05
-                    t = asyncio.create_task(
-                        watch_ohlcv_symbol(shard_pool, shard_idx, sym, ex_rest, start_delay=delay),
-                        name=f"ws-mexc-{sym}",
-                    )
+                    t = asyncio.create_task(watch_ohlcv_symbol(shard_pool, shard_idx, sym, ex_rest, start_delay=delay), name=f"ws-mexc-{sym}")
                     watcher_tasks[sym] = (t, shard_idx)
 
                 crypto_cnt = sum(1 for s in selected if state.asset_type_map.get(s) == "crypto")
                 tradfi_cnt = len(selected) - crypto_cnt
-                log.info("----- New MEXC Cycle -----")
+                cached = sum(len(c) for cl in shard_pool.clients for tfs in cl.ohlcvs.values() for c in tfs.values())
+                log.info("----- New MEXC Cycle ----- (ccxt cached bars: %d)", cached)
                 log.info(
                     f"[TICKER/UNIVERSE] Active: {len(watcher_tasks)} pairs (crypto: {crypto_cnt}, tradfi: {tradfi_cnt}) | "
-                    f"+{len(added)} / -{len(removed)} | WS shards: {len(shard_pool.clients)}"
-                )
+                    f"+{len(added)} / -{len(removed)} | WS shards: {len(shard_pool.clients)}")
             except Exception as e:
                 sleep_for = TICKER_RETRY_INTERVAL
                 log.warning(f"[TICKER/UNIVERSE] refresh failed: {type(e).__name__}: {e} — retry in {sleep_for}s")
