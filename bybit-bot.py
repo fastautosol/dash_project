@@ -258,7 +258,7 @@ async def db_writer_loop(pipeline) -> None:
                         await asyncio.to_thread(run_bybit_candles_backfill, list(state.active_markets.values()))
                         state.last_backfill = time.time()
                         _trim_memory()
-                        log.info("----- Bybit Cycle (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
+                        log.info("----- Bybit Bot Cycle (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
                     
             except Exception as e:
                 log.error("[DB] Upsert / post-hook failed: %s", e)
