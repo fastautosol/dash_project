@@ -8,6 +8,8 @@ x-bot-env: &bot-env
   DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgresql:5432/${POSTGRES_DB:-n8n}
   PYTHONUNBUFFERED: "1"
   TZ: ${TZ:-Europe/Berlin}
+  MALLOC_ARENA_MAX: "2"
+  MALLOC_TRIM_THRESHOLD_: "131072"
 
 services:
   bybit-bot:
@@ -21,7 +23,7 @@ services:
       <<: *bot-env
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/crypto-alert}
     command: ["python", "bybit-bot.py"]
-    mem_limit: 500m
+    mem_limit: 768m
     cpus: 0.5
     logging:
       driver: "json-file"
@@ -41,7 +43,7 @@ services:
     environment:
       <<: *bot-env
     command: ["python", "mexc-bot.py"]
-    mem_limit: 750m
+    mem_limit: 768m
     cpus: 0.5
     logging:
       driver: "json-file"
@@ -66,7 +68,7 @@ services:
       OKX_PASSPHRASE: ${OKX_PASSPHRASE}
       OKX_PROJECT_ID: ${OKX_PROJECT_ID}
     command: ["python", "okx-bot.py"]
-    mem_limit: 500m
+    mem_limit: 501m
     cpus: 0.5
     logging:
       driver: "json-file"
