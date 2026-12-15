@@ -600,6 +600,7 @@ async def db_writer_loop(pipeline) -> None:
 
                     await asyncio.to_thread(_cleanup)
                 log.info(f"[CLEANUP] Removed mexc_candles older than {CLEANUP_HOURS}h")
+                _trim_memory()
             except Exception as e:
                 log.error(f"[CLEANUP] Failed: {type(e).__name__}: {e}")
             state.last_cleanup = now
