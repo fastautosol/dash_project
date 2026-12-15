@@ -185,7 +185,7 @@ async def refresh_ticker_loop(ex_linear: ccxtpro.bybit) -> None:
             await sync_ws_tasks(ex_linear)
 
             cached = sum(len(c) for tfs in ex_linear.ohlcvs.values() for c in tfs.values())
-            log.info("[TICKER] Active linear pairs: %d | WS tasks: %d | ccxt cached bars: %d", len(new_active), len(state.ws_tasks), cached)
+            log.debug("[TICKER] Active linear pairs: %d | WS tasks: %d | ccxt cached bars: %d", len(new_active), len(state.ws_tasks), cached)
             
         except asyncio.CancelledError:
             raise
