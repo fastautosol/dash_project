@@ -18,6 +18,7 @@ try:
         calc_pos_margin,
         fetch_candles,
         fetch_screener_df,
+        fetch_symbols_by_asset_type,
         fmt_price,
         fmt_spread,
         fmt_usdt,
@@ -37,6 +38,7 @@ except ImportError:
         calc_pos_margin,
         fetch_candles,
         fetch_screener_df,
+        fetch_symbols_by_asset_type,
         fmt_price,
         fmt_spread,
         fmt_usdt,
@@ -70,17 +72,6 @@ TZ_BUDAPEST        = ZoneInfo("Europe/Budapest")
 STATE_TTL_SEC      = 3.5
 POS_REFRESH_MS     = 5_000
 CHART_REFRESH_MS   = 15_000
-
-TRADFI_BASES = {
-    "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "GOOG", "META",
-    "AMD", "INTC", "NFLX", "PLTR", "MSTR", "COIN", "COINBASE", "HOOD", "ROBINHOOD",
-    "ORCL", "AVGO", "CRM", "UBER", "SHOP", "PYPL", "MU", "SNDK", "SNXX", "MCD",
-    "ATI", "BRK", "TSM", "ARM", "QCOM", "SMCI", "CRCL", "SPCX", "ANT", "DEEPSEEK",
-    "EWY", "SOXS", "SOXL", "KORU", "QQQ", "TQQQ", "SQQQ", "SPY", "IWM", "TLT",
-    "NVDL", "TSLL", "SOXX", "UVXY", "XLE", "XLU", "KRE", "ARTY",
-    "XAUT", "PAXG", "XAU", "XAG", "XPT", "XPD", "XCU", "XZN", "XAL",
-    "USOIL", "UKOIL", "WTI", "BRENT", "NATGAS", "NG", "COPPER", "ALUMINUM",
-}
 
 CARD_STYLE = {
     "backgroundColor": "#111317",
@@ -137,15 +128,15 @@ def get_trading_state(force: bool = False) -> dict:
         return _STATE_CACHE["val"]
 
 
-def _is_tradfi_stock(symbol: str) -> bool:
-    base = symbol.split("/", 1)[0].upper()
-    if base in TRADFI_BASES or base.endswith("STOCK"):
-        return True
-    if base.endswith("USDT") and base[:-4] in TRADFI_BASES:
-        return True
-    if len(base) > 3 and base.endswith("X") and base[:-1] in TRADFI_BASES:
-        return True
-    return False
+def _get_filtered_stocks_df() -> pl.DataFrame:
+    """Lekéri a MEXC TradFi/Stock instrumentumokat 24h forgalom szerint csökkenő sorrendben."""
+    df = fetch_screener_df(asset_type="tradfi", max_spread_bps=None)
+    if df.height == 0:
+        return df
+    df = df.filter(pl.col("max_leverage").fill_null(0) >= MIN_STOCK_LEVERAGE)
+    if df.height == 0:
+        return df
+    return df.sort("turnover24h", descending=True, nulls_last=True).head(MAX_STOCKS)
 
 
 def _call_mexc_screener_df(**kwargs) -> pl.DataFrame:
@@ -927,11 +918,13 @@ def refresh_mexc_stocks_live_account_and_positions(_, n_intervals, active_levels
     summary = state.get("summary", {})
     all_positions = state.get("positions", [])
 
-    tradfi_syms = set(fetch_symbols_by_asset_type("tradfi")) if callable(fetch_symbols_by_asset_type) else set()
+    tradfi_syms = fetch_symbols_by_asset_type("tradfi")
     positions = [
         p for p in all_positions
-        if (p.get("symbol") in tradfi_syms) or _is_tradfi_stock(p.get("symbol", ""))
+        if p.get("symbol") in tradfi_syms
+        or p.get("symbol", "").split("/", 1)[0].upper().endswith("STOCK")
     ]
+
 
     if state.get("ok") and triggered != "ms-active-levels-store":
         live_levels = {}
