@@ -83,11 +83,30 @@ sidebar = html.Div(
 )
 
 app.layout = html.Div(
-    [
-    sidebar, html.Div(dash.page_container,
+    [sidebar, html.Div(dash.page_container,
             style={"marginLeft": "220px", "padding": "2rem", "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "minHeight": "100vh"}),
-    ]
-)
+    ])
+
+
+@callback(Output("bot-stats", "children"), Input("bot-stats-interval", "n_intervals"))
+def render_bot_stats(_):
+    with ThreadPoolExecutor(max_workers=len(BOT_CONTAINERS)) as ex:
+        rows = list(ex.map(_bot_stats, BOT_CONTAINERS))
+
+    items = []
+    for r in rows:
+        label = r["name"].replace("-bot", "").upper()
+        if r["status"] != "running":
+            items.append(html.Div([html.Span("● ", className="text-danger"), html.Span(f"{label}: {r['status']}", className="small text-light")], className="mb-2"))
+            continue
+        color = "danger" if r["mem_pct"] >= 90 else "warning" if r["mem_pct"] >= 75 else "success"
+        items.append(html.Div([
+            html.Div([html.Span("● ", className=f"text-{color}"), html.Span(label, className="small fw-bold text-light")]),
+            html.Div(f"CPU {r['cpu']}% · MEM {r['mem_pct']}% ({r['mem_mb']:.0f} MiB)", className="small text-muted"),
+            dbc.Progress(value=r["mem_pct"], color=color, style={"height": "4px"}, className="mt-1"),
+        ], className="mb-3"))
+    return items
+
 
 # ----- 3. FastAPI server -----
 server = FastAPI(title="FastAutoSol Crypto App")
