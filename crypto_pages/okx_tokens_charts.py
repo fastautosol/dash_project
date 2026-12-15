@@ -1,4 +1,4 @@
-# 2026.12.14 - OKX Web3 DEX Hot Tokens Dashboard (based on tmdb_charts.py)
+# 2026.12.15 19.00 - OKX Web3 DEX Hot Tokens Dashboard
 import os
 import dash
 import numpy as np
@@ -17,16 +17,10 @@ if DB_CONFIG.startswith("postgresql://"):
 
 TABLE = "bronze.okx_dex_tokens"
 
-sql_engine = create_engine(
-    DB_CONFIG,
-    pool_size=5,
-    max_overflow=10,
-    pool_pre_ping=True,
-    pool_recycle=1800,
-    connect_args={"connect_timeout": 5, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 5},
-)
+sql_engine = create_engine(DB_CONFIG, pool_size=5, max_overflow=10, pool_pre_ping=True, pool_recycle=1800,
+    connect_args={"connect_timeout": 5, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 5})
 
-dash.register_page(__name__, icon="fa-solid fa-fire", name="OKX Token", order=3)
+dash.register_page(__name__, icon="fa-solid fa-fire", name="OKX Token", order=4)
 
 # -------------------------------------------------
 # STYLE & CONSTANTS
@@ -244,14 +238,7 @@ def build_chain_table_card(chain_key: str, chain_label: str, df_chain: pd.DataFr
     Input(f"{DASH_ID_TAG}-sort-by", "value"),
 )
 def load_okx_dex_data(_, top_n, sort_by):
-    query = f"""
-        WITH latest_ts AS (
-            SELECT MAX(timestamp) AS ts FROM {TABLE}
-        )
-        SELECT t.*
-        FROM {TABLE} t
-        JOIN latest_ts l ON t.timestamp = l.ts
-    """
+    query = f"WITH latest_ts AS (SELECT MAX(timestamp) AS ts FROM {TABLE}) SELECT t.* FROM {TABLE} t JOIN latest_ts l ON t.timestamp = l.ts"
     with sql_engine.connect() as conn:
         df = pd.read_sql(query, conn)
 
@@ -267,8 +254,9 @@ def load_okx_dex_data(_, top_n, sort_by):
     df["first_trade_time"] = pd.to_datetime(df["first_trade_time"], utc=True, errors="coerce")
     df = df.drop_duplicates(subset=["chain_index", "token_address"], keep="first").copy()
 
-    df["vol_mcap"] = np.where(df["market_cap"] > 0, df["volume"] / df["market_cap"], np.nan)
     ref_ts = df["timestamp"].max()
+    df = df[(ref_ts - df["first_trade_time"]) >= pd.Timedelta(days=1)].copy()
+    df["vol_mcap"] = np.where(df["market_cap"] > 0, df["volume"] / df["market_cap"], np.nan)
 
     # -------------------------------------------------
     # MINI CHARTS (1x3)
@@ -283,11 +271,9 @@ def load_okx_dex_data(_, top_n, sort_by):
 
     # 2. Liquidity vs Market Cap (log-log)
     lm = df[(df["liquidity"] > 0) & (df["market_cap"] > 0)]
-    fig2 = px.scatter(
-        lm, x="market_cap", y="liquidity", color="chain_name",
-        hover_name="symbol", hover_data={"volume": ":,.0f", "change": ":.1f"},
-        log_x=True, log_y=True, color_discrete_map=CHAIN_COLORS,
-    )
+    fig2 = px.scatter(lm, x="market_cap", y="liquidity", color="chain_name", hover_name="symbol", hover_data={"volume": ":,.0f", "change": ":.1f"},
+        log_x=True, log_y=True, color_discrete_map=CHAIN_COLORS)
+    
     fig2.update_layout(legend_title_text="", xaxis_title="MCap ($)", yaxis_title="Liquidity ($)")
     mini_charts.append(make_chart_card("Market Cap vs Liquidity", fig2))
 
