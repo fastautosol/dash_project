@@ -22,9 +22,13 @@ BOT_CONTAINERS = ["bybit-bot", "mexc-bot", "okx-bot"]
 def _bot_stats(name: str) -> dict:
     try:
         client = docker.from_env()
-        c = client.containers.get(name)
+        matches = [c for c in client.containers.list(all=True) if c.name.startswith(name)]
+        if not matches:
+            return {"name": name, "status": "not found"}
+        c = matches[0]
         if c.status != "running":
             return {"name": name, "status": c.status}
+      
         s = c.stats(stream=False)
         cpu_delta = s["cpu_stats"]["cpu_usage"]["total_usage"] - s["precpu_stats"]["cpu_usage"]["total_usage"]
         sys_delta = s["cpu_stats"]["system_cpu_usage"] - s["precpu_stats"]["system_cpu_usage"]
@@ -35,8 +39,10 @@ def _bot_stats(name: str) -> dict:
         used = max(mem.get("usage", 0) - cache, 0)   # ugyanúgy, mint a `docker stats`: a page cache nélkül
         limit = mem.get("limit", 1)
         return {"name": name, "status": "running", "cpu": cpu, "mem_pct": round(used / limit * 100, 1), "mem_mb": used / 1024 / 1024}
-    except Exception:
+    except Exception as e:
+        print(f"[BOT-STATS] {name}: {type(e).__name__}: {e}", flush=True)
         return {"name": name, "status": "n/a"}
+
 
 # ----- 2. SIDEBAR & LAYOUT -----
 SIDEBAR_STYLE = {
