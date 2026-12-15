@@ -781,16 +781,18 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
     triggered = ctx.triggered_id
     levels_map = active_levels or {}
     force = triggered == "mexc-active-levels-store" and bool(levels_map.get("_action_ts"))
+
     state = get_trading_state(force=force)
     summary = state.get("summary", {})
     all_positions = state.get("positions", [])
 
-    # Csak a kripto pozíciók megtartása (TradFi / Stock kizárása)
-    tradfi_syms = set(fetch_symbols_by_asset_type("tradfi")) if callable(fetch_symbols_by_asset_type) else set()
+    tradfi_syms = fetch_symbols_by_asset_type("tradfi")
     positions = [
         p for p in all_positions
-        if p.get("symbol") not in tradfi_syms and not _is_tradfi_stock(p.get("symbol", ""))
+        if p.get("symbol") not in tradfi_syms
+        and not p.get("symbol", "").split("/", 1)[0].upper().endswith("STOCK")
     ]
+
 
     # Sync live MEXC TP / SL / Entry levels to charts on initial load and timer refresh
     if state.get("ok") and triggered != "mexc-active-levels-store":
