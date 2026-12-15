@@ -38,7 +38,7 @@ def _bot_stats(name: str) -> dict:
         cache = (mem.get("stats") or {}).get("inactive_file", (mem.get("stats") or {}).get("total_inactive_file", 0))
         used = max(mem.get("usage", 0) - cache, 0)   # ugyanúgy, mint a `docker stats`: a page cache nélkül
         limit = mem.get("limit", 1)
-        return {"name": name, "status": "running", "cpu": cpu, "mem_pct": round(used / limit * 100, 1), "mem_mb": used / 1024 / 1024}
+        return {"name": name, "status": "running", "cpu": cpu, "mem_pct": round(used / limit * 100, 1)}
     except Exception as e:
         print(f"[BOT-STATS] {name}: {type(e).__name__}: {e}", flush=True)
         return {"name": name, "status": "n/a"}
@@ -108,9 +108,8 @@ def render_bot_stats(_):
         color = "danger" if r["mem_pct"] >= 90 else "warning" if r["mem_pct"] >= 75 else "success"
         items.append(html.Div([
             html.Div([html.Span("● ", className=f"text-{color}"), html.Span(label, className="small fw-bold text-light")]),
-            html.Div(f"CPU {r['cpu']}% · MEM {r['mem_pct']}% ({r['mem_mb']:.0f} MiB)", className="small text-muted"),
-            dbc.Progress(value=r["mem_pct"], color=color, style={"height": "4px"}, className="mt-1"),
-        ], className="mb-3"))
+            html.Div(f"CPU {r['cpu']}% · MEM {r['mem_pct']}%", className="small text-muted"),
+        ], className="mb-2"))
     return items
 
 
