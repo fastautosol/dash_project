@@ -1,4 +1,4 @@
-# 2026.12.15 9.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
+# 2026.12.15 12.00  — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (timeout-hardened + dlt auto-recovery)
 import asyncio
 import ccxt.pro as ccxtpro
 from ccxt.base.errors import NetworkError
@@ -20,7 +20,7 @@ except ImportError:
 
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
-log = logging.getLogger(__name__)
+log = logging.getLogger("mexc_bot")
 
 # =========================
 # CONFIGURATION
