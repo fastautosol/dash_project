@@ -31,7 +31,7 @@ services:
     logging:
       driver: "json-file"
       options:
-        max-size: "10m"
+        max-size: "5m"
         max-file: "3"
     networks:
       n8n-shared-net:
@@ -40,7 +40,7 @@ services:
 
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:2.50.7
+    image: docker.n8n.io/n8nio/n8n:2.50.11
     container_name: n8n
     restart: unless-stopped
     depends_on:
@@ -77,12 +77,12 @@ services:
       timeout: 30s
       retries: 5
       start_period: 90s
-    mem_limit: 2500m
+    mem_limit: 2001m
     cpus: 1.0
     logging:
       driver: "json-file"
       options:
-        max-size: "10m"
+        max-size: "5m"
         max-file: "3"
     networks:
       - n8n-shared-net
@@ -102,13 +102,13 @@ services:
       REFRESH_INTERVAL_MINUTES: ${CRUCIX_REFRESH_MINUTES:-15}
     volumes:
       - crucix-runs:/app/runs
-    mem_limit: 1000m
-    cpus: 0.5
+    mem_limit: 501m
+    cpus: 0.25
     logging:
       driver: "json-file"
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: "5m"
+        max-file: "1"
     networks:
       n8n-shared-net:
         aliases:
