@@ -1,4 +1,4 @@
-# 2026.12.15 18.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (memory)
+# 2026.12.16 10.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (memory)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
