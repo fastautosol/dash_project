@@ -1,4 +1,4 @@
-# 2026.12.13 18.00 — Bybit xStocks (TradFi)
+# 2026.12.16 18.00 — Bybit xStocks (TradFi)
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -19,8 +19,8 @@ except ImportError:
 # =========================================================
 # 1. UI CONSTANTS & FILTERING CONFIG
 # =========================================================
-MIN_STOCK_LEVERAGE = 20
-MAX_STOCKS         = 30
+MIN_STOCK_LEVERAGE = 10
+MAX_STOCKS         = 35
 MAX_LOG_ENTRIES    = 15
 TZ_BUDAPEST        = ZoneInfo("Europe/Budapest")
 
