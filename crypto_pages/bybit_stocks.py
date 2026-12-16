@@ -19,7 +19,7 @@ except ImportError:
 # =========================================================
 # 1. UI CONSTANTS & FILTERING CONFIG
 # =========================================================
-MIN_STOCK_LEVERAGE = 10
+MIN_STOCK_LEVERAGE = 20
 MAX_STOCKS         = 35
 MAX_LOG_ENTRIES    = 15
 TZ_BUDAPEST        = ZoneInfo("Europe/Budapest")
