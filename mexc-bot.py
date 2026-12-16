@@ -147,13 +147,21 @@ def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
     return client
 
 
-def _merge_bars(symbol: str, bars: list) -> None:
+def _merge_bars(symbol: str, bars: list) -> int:
+    max_valid_ts_ms = int((time.time() + TF_SECONDS) * 1000)
     sym_bars = state.ohlcv.setdefault(symbol, {})
+    merged = 0
     for bar in bars:
-        sym_bars[bar[0]] = bar
+        ts_ms = bar[0]
+        if ts_ms is None or ts_ms > max_valid_ts_ms:
+            continue
+        sym_bars[ts_ms] = bar
+        merged += 1
     if len(sym_bars) > KEEP_BARS:
         for old_ts in sorted(sym_bars.keys())[:-KEEP_BARS]:
             del sym_bars[old_ts]
+    return merged
+
 
 
 async def backfill_symbol(ex_rest: ccxtpro.mexc, symbol: str) -> bool:
@@ -313,14 +321,14 @@ async def watch_symbol_loop(ws_mgr: DedicatedWsClient, symbol: str, ex_rest: ccx
                 await ws_mgr.throttle_subscribe()
                 need_sub_throttle = False
 
-            ohlcv = await asyncio.wait_for(
-                exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2),
-                timeout=WS_SYMBOL_TIMEOUT,
-            )
+            ohlcv = await asyncio.wait_for(exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=WS_SYMBOL_TIMEOUT)
             if ohlcv:
-                _merge_bars(symbol, ohlcv[-2:])
-                ws_mgr.mark_alive()
-                fails = 0
+                if _merge_bars(symbol, ohlcv[-2:]) > 0:
+                    ws_mgr.mark_alive()
+                    fails = 0
+                else:
+                    await asyncio.sleep(1.0)
+                
         except asyncio.CancelledError:
             break
         except asyncio.TimeoutError:
