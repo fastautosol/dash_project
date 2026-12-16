@@ -1,5 +1,7 @@
 # 2026.12.16 18.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
 import os
+# 2026.12.16 18.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
+import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
@@ -69,6 +71,7 @@ SUB_SPACING_SEC         = 0.18      # Feliratkozások közti szünet (anti-flood
 REST_TIMEOUT_MS         = 30_000
 REST_RETRIES            = 3
 REST_RETRY_BASE         = 1.5
+WS_SYMBOL_TIMEOUT       = 120       # Ennyi mp WS-csend után REST backfill (a ritkán kereskedett stockoknál ez tölti az adatot)
 WS_RESET_AFTER_FAILS    = 3
 WS_MAX_BACKOFF          = 15
 BACKFILL_CONCURRENCY    = 4
@@ -310,13 +313,20 @@ async def watch_symbol_loop(ws_mgr: DedicatedWsClient, symbol: str, ex_rest: ccx
                 await ws_mgr.throttle_subscribe()
                 need_sub_throttle = False
 
-            ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2)
+            ohlcv = await asyncio.wait_for(
+                exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2),
+                timeout=WS_SYMBOL_TIMEOUT,
+            )
             if ohlcv:
                 _merge_bars(symbol, ohlcv[-2:])
                 ws_mgr.mark_alive()
                 fails = 0
         except asyncio.CancelledError:
             break
+        except asyncio.TimeoutError:
+            # Nincs WS-üzenet: REST-ből pótoljuk a gyertyákat, a klienst nem resetelzük
+            needs_backfill = True
+            await asyncio.sleep(random.uniform(0.2, 1.0))
         except NetworkError as e:
             fails += 1
             needs_backfill = True
@@ -364,10 +374,14 @@ def _is_already_completed_error(exc: BaseException) -> bool:
 
 
 def _drop_pending(pipeline) -> None:
+    """Eldobja a korábbi, félbemaradt (hibás) dlt load package-eket, hogy ne ismétlődjön a hiba."""
     try:
-        pipeline.abort_packages()
+        if hasattr(pipeline, "abort_packages"):
+            pipeline.abort_packages()
+        elif hasattr(pipeline, "drop_pending_packages"):
+            pipeline.drop_pending_packages()
     except Exception as e:
-        log.warning(f"[DLT] abort pending packages failed: {type(e).__name__}: {e}")
+        log.warning(f"[DLT] drop pending packages failed: {type(e).__name__}: {e}")
 
 
 def _ensure_unique_index(pipeline, table_name: str, index_name: str) -> None:
