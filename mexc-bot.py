@@ -364,14 +364,10 @@ def _is_already_completed_error(exc: BaseException) -> bool:
 
 
 def _drop_pending(pipeline) -> None:
-    """Eldobja a korábbi, félbemaradt (hibás) dlt load package-eket, hogy ne ismétlődjön a hiba."""
     try:
-        if hasattr(pipeline, "drop_pending_packages"):
-            pipeline.drop_pending_packages()
-        elif hasattr(pipeline, "abort_packages"):
-            pipeline.abort_packages()
+        pipeline.abort_packages()
     except Exception as e:
-        log.warning(f"[DLT] drop pending packages failed: {type(e).__name__}: {e}")
+        log.warning(f"[DLT] abort pending packages failed: {type(e).__name__}: {e}")
 
 
 def _ensure_unique_index(pipeline, table_name: str, index_name: str) -> None:
@@ -555,7 +551,7 @@ async def candle_upsert_loop(
                         del flushed[old_ts]
 
             elapsed = time.monotonic() - t0
-            log.info(f"[DB {label}] Upserted {len(rows)} M5 bar(s) in {elapsed:.2f}s")
+            log.debug(f"[DB {label}] Upserted {len(rows)} M5 bar(s) in {elapsed:.2f}s")
 
             if trigger_alerts:
                 asyncio.create_task(asyncio.to_thread(_push_alert_evaluation))
