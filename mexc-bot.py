@@ -1,7 +1,5 @@
 # 2026.12.16 18.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
 import os
-# 2026.12.16 18.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
-import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
@@ -42,10 +40,14 @@ CRYPTO_SYMBOLS: list[str] = [
 ]
 
 STOCK_SYMBOLS: list[str] = [
-    "NVDA/USDT", "TSLA/USDT", "AAPL/USDT", "MSFT/USDT", "AMZN/USDT", "GOOGL/USDT",
-    "META/USDT", "AMD/USDT", "PLTR/USDT", "MSTR/USDT", "COIN/USDT", "HOOD/USDT",
-    "NFLX/USDT", "INTC/USDT", "MU/USDT", "AVGO/USDT", "ORCL/USDT", "TSM/USDT",
-    "ARM/USDT", "SMCI/USDT", "QCOM/USDT", "CRM/USDT", "UBER/USDT", "SHOP/USDT",
+    # Árupiac (Arany, Ezüst, WTI & Brent olaj) — 4 db:
+    "XAU/USDT", "XAG/USDT", "USOIL/USDT", "UKOIL/USDT",
+    # Megtartott (Bybiten nem szereplő) részvények — 9 db:
+    "NFLX/USDT", "MU/USDT", "TSM/USDT", "ARM/USDT", "SMCI/USDT",
+    "QCOM/USDT", "CRM/USDT", "UBER/USDT", "SHOP/USDT",
+    # Egyedi MEXC részvények — 11 db (összesen 24 db):
+    "DELL/USDT", "COST/USDT", "ASML/USDT", "LLY/USDT", "CSCO/USDT",
+    "PEP/USDT", "MA/USDT", "MRVL/USDT", "ACN/USDT", "GE/USDT", "SPOT/USDT",
 ]
 
 SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
@@ -55,29 +57,29 @@ SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
     "TSLA": ("TSLA", "TESLA", "TSLASTOCK"),
     "COIN": ("COIN", "COINBASE", "COINSTOCK"),
     "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK"),
-    "DeepSeek":  ["DEEPSEEKSTOCK_USDT", "DEEPSEEK_USDT"],
-    "Anthropic": ["ANT_USDT", "ANTHROPIC_USDT"],
-    "SK hynix":  ["SKHYNIXSTOCK_USDT", "SKHYNIX_USDT", "SKHY_USDT"],
-    "Micron":    ["MU_USDT", "MUSTOCK_USDT"],
-    "Gold":      ["XAUT_USDT", "PAXG_USDT"],
-    "Silver":    ["SILVER_USDT"],
-    "WTI":       ["USOIL_USDT"],
-    "Brent":     ["UKOIL_USDT"],
-    "COST":  ["COSTSTOCK_USDT", "COST_USDT"],
-    "SPOT":  ["SPOT_USDT", "SPOTSTOCK_USDT"],
-    "ASML":  ["ASML_USDT", "ASMLSTOCK_USDT"],
-    "LLY":   ["LLY_USDT", "LLYSTOCK_USDT"],
-    "CSCO":  ["CSCO_USDT", "CSCOSTOCK_USDT"],
-    "PEP":   ["PEPSTOCK_USDT", "PEP_USDT"],
-    "MA":    ["MASTOCK_USDT", "MA_USDT"],
-    "MRVL":  ["MRVL_USDT", "MRVLSTOCK_USDT"],
-    "ACN":   ["ACN_USDT", "ACNSTOCK_USDT"],
-    "GE":    ["GESTOCK_USDT", "GE_USDT"],
-    "MSI":   ["MSI_USDT", "MSISTOCK_USDT"],
-    "SO":    ["SO_USDT", "SOSTOCK_USDT"],
-}
-
-}
+    # Árupiaci aliasok:
+    "XAU": ("XAU", "XAUT", "PAXG", "GOLD"),
+    "XAG": ("XAG", "SILVER", "XAGX"),
+    "USOIL": ("USOIL", "WTI", "CL"),
+    "UKOIL": ("UKOIL", "BRENT"),
+    # Egyéb TradFi / Stock aliasok:
+    "DEEPSEEK": ("DEEPSEEK", "DEEPSEEKSTOCK"),
+    "ANT": ("ANT", "ANTHROPIC"),
+    "SKHYNIX": ("SKHYNIX", "SKHYNIXSTOCK", "SKHY"),
+    "MU": ("MU", "MUSTOCK"),
+    "COST": ("COST", "COSTSTOCK"),
+    "SPOT": ("SPOT", "SPOTSTOCK"),
+    "ASML": ("ASML", "ASMLSTOCK"),
+    "LLY": ("LLY", "LLYSTOCK"),
+    "CSCO": ("CSCO", "CSCOSTOCK"),
+    "PEP": ("PEP", "PEPSTOCK"),
+    "MA": ("MA", "MASTOCK"),
+    "MRVL": ("MRVL", "MRVLSTOCK"),
+    "ACN": ("ACN", "ACNSTOCK"),
+    "GE": ("GE", "GESTOCK"),
+    "MSI": ("MSI", "MSISTOCK"),
+    "SO": ("SO", "SOSTOCK"),
+    "DELL": ("DELL", "DELLSTOCK")}
 
 
 TIMEFRAME               = "5m"
