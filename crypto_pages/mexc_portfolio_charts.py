@@ -60,12 +60,21 @@ DB_URL  = os.getenv("DB_URL") or os.getenv("DATABASE_URL") or f"postgresql://{PG
 MEXC_API_KEY    = os.getenv("MEXC_API_KEY", "").strip()
 MEXC_SECRET_KEY = os.getenv("MEXC_API_SECRET", "").strip()
 
-TZ_BUDAPEST         = ZoneInfo("Europe/Budapest")
-BALANCE_CACHE_TTL   = 60        # Spot egyenleg és fallback ticker cache (mp)
-REFRESH_INTERVAL_MS = 300_000   # Automatikus frissítés (5 perc)
-STALE_CANDLE_MIN    = 30        # Ennél régebbi utolsó gyertya -> Spot fallback
-STABLE_ASSETS       = {"USDT", "USDC"}
+TZ_BUDAPEST              = ZoneInfo("Europe/Budapest")
+BALANCE_CACHE_TTL        = 60        # Spot egyenleg és fallback ticker cache (mp)
+REFRESH_INTERVAL_MS      = 300_000   # Automatikus frissítés (5 perc)
+STALE_CANDLE_MIN         = 30        # Ennél régebbi utolsó gyertya -> Spot fallback
+FIXED_CHART_HOURS        = 24        # Fix 24h chart időablak
+MIN_HOLDING_USDT         = 1.0       # $1 alatti dust kiszűrése
+STABLE_ASSETS            = {"USDT", "USDC"}
 MEXC_SPOT_TICKER_24H_URL = "https://api.mexc.com/api/v3/ticker/24hr"
+
+# Kizárt delisted / inaktív / elhanyagolható Spot coinok
+IGNORED_SPOT_ASSETS = {
+    "VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1",
+    "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH",
+    "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE",
+}
 
 PANEL_STYLE = {
     "backgroundColor": "#111317",
@@ -74,13 +83,8 @@ PANEL_STYLE = {
     "border": "1px solid #23272f",
 }
 
-RANGE_OPTIONS = [
-    {"label": "6h", "value": 6},
-    {"label": "12h", "value": 12},
-    {"label": "24h", "value": 24},
-    {"label": "48h", "value": 48},
-    {"label": "60h", "value": 60},
-]
+SPLIT_PANEL_HEIGHT = "420px"
+CHART_HEIGHT_PX    = 390
 
 
 # =========================================================
@@ -89,7 +93,7 @@ RANGE_OPTIONS = [
 _SPOT_LOCK = threading.Lock()
 _SPOT_CLIENT: ccxt.mexc | None = None
 _BALANCE_CACHE: dict = {"ts": 0.0, "holdings": {}, "error": None}
-_TICKER_CACHE: dict[str, tuple[float, float | None, float | None]] = {}  # asset -> (ts, last_px, open_px)
+_TICKER_CACHE: dict[str, tuple[float, float | None, float | None]] = {}
 
 
 def _get_spot_client() -> ccxt.mexc:
@@ -121,12 +125,15 @@ def _fetch_spot_holdings(force: bool = False) -> tuple[dict[str, float], str | N
             totals = bal.get("total") or {}
             holdings: dict[str, float] = {}
             for asset, raw_amt in totals.items():
+                sym_upper = str(asset).upper()
+                if sym_upper in IGNORED_SPOT_ASSETS:
+                    continue
                 try:
                     amt = float(raw_amt or 0.0)
                 except (TypeError, ValueError):
                     amt = 0.0
                 if amt > 0:
-                    holdings[str(asset).upper()] = amt
+                    holdings[sym_upper] = amt
 
             _BALANCE_CACHE["ts"] = time.monotonic()
             _BALANCE_CACHE["holdings"] = holdings
@@ -141,7 +148,7 @@ def _fetch_spot_holdings(force: bool = False) -> tuple[dict[str, float], str | N
 
 
 def _fetch_spot_fallback_tickers(assets: list[str], force: bool = False) -> dict[str, tuple[float | None, float | None]]:
-    """Csak a bronze.mexc_candles táblából hiányzó coinokra kér le Spot 24h tickert (1 weight/coin, 60s cache)."""
+    """Csak a bronze.mexc_candles táblából hiányzó aktív coinokra kér le Spot 24h tickert (1 weight/coin, 60s cache)."""
     result: dict[str, tuple[float | None, float | None]] = {}
     if not assets:
         return result
@@ -151,6 +158,8 @@ def _fetch_spot_fallback_tickers(assets: list[str], force: bool = False) -> dict
 
     with _SPOT_LOCK:
         for asset in assets:
+            if asset in IGNORED_SPOT_ASSETS:
+                continue
             cached = _TICKER_CACHE.get(asset)
             if not force and cached and (now - cached[0]) < BALANCE_CACHE_TTL:
                 result[asset] = (cached[1], cached[2])
@@ -191,7 +200,7 @@ def _pg_connect():
         return psycopg.connect(DB_URL)
 
 
-def _load_candles_df(symbols: list[str], lookback_hours: int) -> pd.DataFrame:
+def _load_candles_df(symbols: list[str], lookback_hours: int = FIXED_CHART_HOURS) -> pd.DataFrame:
     if not symbols:
         return pd.DataFrame(columns=["symbol", "timestamp", "close"])
 
@@ -248,8 +257,8 @@ def _build_empty_figure(message: str) -> go.Figure:
         template="plotly_dark",
         paper_bgcolor="#111317",
         plot_bgcolor="#161920",
-        height=330,
-        margin=dict(l=50, r=20, t=34, b=32),
+        height=CHART_HEIGHT_PX,
+        margin=dict(l=50, r=16, t=36, b=30),
         annotations=[
             dict(
                 text=message,
@@ -282,7 +291,7 @@ def _build_portfolio_line_chart(
     else:
         sub = pivot_5m.loc[pivot_5m.index >= chart_start, list(valid_symbols)].copy()
         if sub.empty:
-            return _build_empty_figure("No candle data available in the selected time range.")
+            return _build_empty_figure("No candle data available in the 24h window.")
 
         sub = sub.ffill().bfill().fillna(0.0)
         total_series = pd.Series(flat_baseline_usdt, index=sub.index)
@@ -317,7 +326,7 @@ def _build_portfolio_line_chart(
         y=start_val,
         line_dash="dot",
         line_color="#6c757d",
-        annotation_text=f"Period Start: {start_val:,.2f} $",
+        annotation_text=f"24h Start: {start_val:,.2f} $",
         annotation_position="top left",
         annotation_font=dict(color="#adb5bd", size=11, family="monospace"),
     )
@@ -330,10 +339,10 @@ def _build_portfolio_line_chart(
         template="plotly_dark",
         paper_bgcolor="#111317",
         plot_bgcolor="#161920",
-        height=330,
-        margin=dict(l=55, r=20, t=38, b=32),
+        height=CHART_HEIGHT_PX,
+        margin=dict(l=55, r=16, t=38, b=30),
         title=dict(
-            text=f"Total Portfolio Curve ({diff_usd:+,.2f} $ / {diff_pct:+.2f}%)",
+            text=f"24h Portfolio Curve ({diff_usd:+,.2f} $ / {diff_pct:+.2f}%)",
             font=dict(size=13, color="#f8f9fa", family="monospace"),
             x=0.01,
         ),
@@ -352,7 +361,7 @@ def _build_portfolio_line_chart(
     return fig
 
 
-def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Figure, dict, list[dict], str | None]:
+def _compute_portfolio_view(force_api: bool = False) -> tuple[go.Figure, dict, list[dict], str | None]:
     holdings, api_err = _fetch_spot_holdings(force=force_api)
     now_utc = pd.Timestamp.now(tz="UTC")
 
@@ -360,9 +369,6 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         "total": 0.0,
         "coins": 0.0,
         "usdt": 0.0,
-        "pnl_15m": 0.0,
-        "pnl_60m": 0.0,
-        "pnl_180m": 0.0,
         "pnl_24h": 0.0,
         "coin_count": 0,
         "spot_fb_cnt": 0,
@@ -372,11 +378,11 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
     if not holdings:
         return _build_empty_figure(api_err or "No active MEXC Spot balances found."), empty_kpis, [], api_err
 
-    crypto_assets = sorted(a for a in holdings if a not in STABLE_ASSETS)
+    crypto_assets = sorted(a for a in holdings if a not in STABLE_ASSETS and a not in IGNORED_SPOT_ASSETS)
     symbols = [f"{a}/USDT" for a in crypto_assets]
 
     try:
-        df = _load_candles_df(symbols, lookback_hours=hours)
+        df = _load_candles_df(symbols, lookback_hours=FIXED_CHART_HOURS)
     except Exception as db_err:
         err_msg = f"PostgreSQL error: {type(db_err).__name__}: {db_err}"
         log.error(err_msg)
@@ -391,7 +397,6 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         full_idx = pd.date_range(start=piv.index.min(), end=now_utc.floor("5min"), freq="5min", tz="UTC")
         pivot_5m = piv.reindex(full_idx).ffill(limit=6)
 
-    # Előszűrés: melyik coinhoz nincs friss gyertya a bronze.mexc_candles táblában
     db_series_map: dict[str, pd.Series] = {}
     db_px_now_map: dict[str, float] = {}
     missing_assets: list[str] = []
@@ -406,21 +411,21 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         else:
             missing_assets.append(asset)
 
-    # Spot API fallback csak a hiányzó coinokra (1 weight / coin, 60s cache)
     spot_fallbacks = _fetch_spot_fallback_tickers(missing_assets, force=force_api)
 
     rows_data: list[dict] = []
+    valid_chart_symbols: set[str] = set()
     total_coins_usdt = 0.0
     total_stable_usdt = 0.0
     spot_fallback_usdt = 0.0
-    sum_pnl_15m = 0.0
-    sum_pnl_60m = 0.0
-    sum_pnl_180m = 0.0
     sum_pnl_24h = 0.0
     spot_fb_count = 0
     no_data_count = 0
 
     for asset, amt in holdings.items():
+        if asset in IGNORED_SPOT_ASSETS:
+            continue
+
         if asset in STABLE_ASSETS:
             total_stable_usdt += amt
             rows_data.append({
@@ -429,9 +434,6 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
                 "amount": amt,
                 "price": 1.0,
                 "value": amt,
-                "pct_15m": 0.0,
-                "pct_60m": 0.0,
-                "pct_180m": 0.0,
                 "pct_24h": 0.0,
                 "pnl_24h": 0.0,
                 "has_price": True,
@@ -441,27 +443,21 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         sym = f"{asset}/USDT"
         if sym in db_px_now_map:
             px_now = db_px_now_map[sym]
-            s = db_series_map[sym]
             val_now = amt * px_now
+            if val_now < MIN_HOLDING_USDT:
+                continue
+
+            s = db_series_map[sym]
+            valid_chart_symbols.add(sym)
             total_coins_usdt += val_now
 
-            def _calc_horizon(mins: int) -> tuple[float | None, float | None]:
-                px_prev = _price_at_or_before(s, now_utc - pd.Timedelta(minutes=mins), max_gap_min=30)
-                if px_prev is None or px_prev <= 0:
-                    return None, None
-                pct = ((px_now - px_prev) / px_prev) * 100.0
-                pnl = amt * (px_now - px_prev)
-                return pct, pnl
-
-            pct_15m, pnl_15m = _calc_horizon(15)
-            pct_60m, pnl_60m = _calc_horizon(60)
-            pct_180m, pnl_180m = _calc_horizon(180)
-            pct_24h, pnl_24h = _calc_horizon(1440)
-
-            sum_pnl_15m += pnl_15m or 0.0
-            sum_pnl_60m += pnl_60m or 0.0
-            sum_pnl_180m += pnl_180m or 0.0
-            sum_pnl_24h += pnl_24h or 0.0
+            px_24h = _price_at_or_before(s, now_utc - pd.Timedelta(hours=24), max_gap_min=30)
+            pct_24h: float | None = None
+            pnl_24h: float | None = None
+            if px_24h is not None and px_24h > 0:
+                pct_24h = ((px_now - px_24h) / px_24h) * 100.0
+                pnl_24h = amt * (px_now - px_24h)
+                sum_pnl_24h += pnl_24h
 
             rows_data.append({
                 "symbol": sym,
@@ -469,25 +465,24 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
                 "amount": amt,
                 "price": px_now,
                 "value": val_now,
-                "pct_15m": pct_15m,
-                "pct_60m": pct_60m,
-                "pct_180m": pct_180m,
                 "pct_24h": pct_24h,
                 "pnl_24h": pnl_24h,
                 "has_price": True,
             })
             continue
 
-        # Spot API fallback ág
         fb_last, fb_open = spot_fallbacks.get(asset, (None, None))
         if fb_last is not None and fb_last > 0:
-            spot_fb_count += 1
             val_now = amt * fb_last
+            if val_now < MIN_HOLDING_USDT:
+                continue
+
+            spot_fb_count += 1
             total_coins_usdt += val_now
             spot_fallback_usdt += val_now
 
-            pct_24h: float | None = None
-            pnl_24h: float | None = None
+            pct_24h = None
+            pnl_24h = None
             if fb_open is not None and fb_open > 0:
                 pct_24h = ((fb_last - fb_open) / fb_open) * 100.0
                 pnl_24h = amt * (fb_last - fb_open)
@@ -499,16 +494,12 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
                 "amount": amt,
                 "price": fb_last,
                 "value": val_now,
-                "pct_15m": None,
-                "pct_60m": None,
-                "pct_180m": None,
                 "pct_24h": pct_24h,
                 "pnl_24h": pnl_24h,
                 "has_price": True,
             })
             continue
 
-        # Sem DB, sem Spot ár -> "no data" és 0 $ az összegben
         no_data_count += 1
         rows_data.append({
             "symbol": sym,
@@ -516,9 +507,6 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
             "amount": amt,
             "price": None,
             "value": 0.0,
-            "pct_15m": None,
-            "pct_60m": None,
-            "pct_180m": None,
             "pct_24h": None,
             "pnl_24h": None,
             "has_price": False,
@@ -526,11 +514,11 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
 
     rows_data.sort(key=lambda r: (1 if r["has_price"] else 0, r["value"], r["symbol"]), reverse=True)
 
-    chart_start = (now_utc - pd.Timedelta(hours=hours)).floor("5min")
+    chart_start = (now_utc - pd.Timedelta(hours=FIXED_CHART_HOURS)).floor("5min")
     fig = _build_portfolio_line_chart(
         pivot_5m=pivot_5m,
         holdings=holdings,
-        valid_symbols=set(db_series_map.keys()),
+        valid_symbols=valid_chart_symbols,
         flat_baseline_usdt=total_stable_usdt + spot_fallback_usdt,
         chart_start=chart_start,
         chart_end=now_utc.floor("5min"),
@@ -540,11 +528,8 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         "total": total_coins_usdt + total_stable_usdt,
         "coins": total_coins_usdt,
         "usdt": total_stable_usdt,
-        "pnl_15m": sum_pnl_15m,
-        "pnl_60m": sum_pnl_60m,
-        "pnl_180m": sum_pnl_180m,
         "pnl_24h": sum_pnl_24h,
-        "coin_count": len(crypto_assets),
+        "coin_count": sum(1 for r in rows_data if r["source"] != "STABLE"),
         "spot_fb_cnt": spot_fb_count,
         "no_data_cnt": no_data_count,
     }
@@ -554,99 +539,101 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/mexc-portfolio", name="Mexc Asset", order=5, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/mexc-portfolio", name="Mexc Portfolio", order=4, assets_folder="crypto_assets")
 
 layout = dbc.Container(
     [
         html.Div(id="mp-page-load-trigger", style={"display": "none"}),
         dcc.Interval(id="mp-refresh-timer", interval=REFRESH_INTERVAL_MS, n_intervals=0),
 
-        # Header + Badges
+        # Header + Badges + Refresh
         html.Div(
             [
-                html.H3("MEXC Spot Portfolio", className="text-light fw-bold mb-0 me-3"),
-                html.Div(id="mp-summary-badges", className="d-flex gap-2 flex-wrap"),
-            ],
-            className="d-flex align-items-center flex-wrap gap-2 mb-3",
-        ),
-
-        # Controls Row (Range selector + Refresh)
-        dbc.Row(
-            [
-                dbc.Col(
-                    html.Div(
-                        [
-                            html.Span("Chart Window:", className="text-secondary me-2", style={"fontSize": "0.82rem", "fontFamily": "monospace"}),
-                            dbc.RadioItems(
-                                id="mp-range-selector",
-                                options=RANGE_OPTIONS,
-                                value=24,
-                                inline=True,
-                                className="text-light",
-                                style={"fontSize": "0.82rem", "fontFamily": "monospace"},
-                                input_checked_style={"backgroundColor": "#198754", "borderColor": "#198754"},
-                            ),
-                        ],
-                        className="d-flex align-items-center flex-wrap",
-                    ),
-                    xs=12,
-                    md=8,
+                html.Div(
+                    [
+                        html.H3("MEXC Spot Portfolio", className="text-light fw-bold mb-0 me-3"),
+                        html.Div(id="mp-summary-badges", className="d-flex gap-2 flex-wrap"),
+                    ],
+                    className="d-flex align-items-center flex-wrap gap-2",
                 ),
-                dbc.Col(
-                    html.Div(
-                        [
-                            html.Span(id="mp-last-updated", className="text-secondary me-2", style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
-                            dbc.Button(
-                                "Refresh",
-                                id="mp-refresh-btn",
-                                color="secondary",
-                                outline=True,
-                                size="sm",
-                                n_clicks=0,
-                                style={"fontSize": "0.75rem", "padding": "2px 10px"},
-                            ),
-                        ],
-                        className="d-flex justify-content-md-end align-items-center gap-2",
-                    ),
-                    xs=12,
-                    md=4,
+                html.Div(
+                    [
+                        html.Span(id="mp-last-updated", className="text-secondary me-2", style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
+                        dbc.Button(
+                            "Refresh",
+                            id="mp-refresh-btn",
+                            color="secondary",
+                            outline=True,
+                            size="sm",
+                            n_clicks=0,
+                            style={"fontSize": "0.75rem", "padding": "2px 10px"},
+                        ),
+                    ],
+                    className="d-flex align-items-center gap-2",
                 ),
             ],
-            className="align-items-center justify-content-between g-2",
+            className="d-flex justify-content-between align-items-center flex-wrap gap-2",
             style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
         ),
 
         # KPI Cards Row
         html.Div(id="mp-kpi-panel", className="mb-3"),
 
-        # Portfolio Line Chart
-        html.Div(
-            dcc.Loading(
-                dcc.Graph(id="mp-portfolio-chart", config={"displayModeBar": False}),
-                type="dot",
-                color="#198754",
-            ),
-            style=PANEL_STYLE,
-            className="mb-3",
-        ),
-
-        # Holdings Table Panel
-        html.Div(
+        # 50% - 50% Split: 24h Portfolio Chart (Left) + Scrollable Holdings Table (Right)
+        dbc.Row(
             [
-                html.Div(
-                    [
-                        html.Span("MEXC Spot Holdings & Multi-Horizon Change", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
-                        html.Span(
-                            f"Source: MEXC Spot API + bronze.mexc_candles ({REFRESH_INTERVAL_MS // 60000}m refresh)",
-                            className="text-secondary",
-                            style={"fontSize": "0.75rem", "fontFamily": "monospace"},
+                dbc.Col(
+                    html.Div(
+                        dcc.Loading(
+                            dcc.Graph(
+                                id="mp-portfolio-chart",
+                                config={"displayModeBar": False},
+                                style={"height": "100%", "width": "100%"},
+                            ),
+                            type="dot",
+                            color="#198754",
                         ),
-                    ],
-                    className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2",
+                        style={**PANEL_STYLE, "height": SPLIT_PANEL_HEIGHT},
+                        className="w-100 d-flex flex-column justify-content-center",
+                    ),
+                    xs=12,
+                    lg=6,
+                    className="d-flex",
                 ),
-                html.Div(id="mp-holdings-table-panel"),
+                dbc.Col(
+                    html.Div(
+                        [
+                            html.Div(
+                                [
+                                    html.Span("MEXC Spot Holdings", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                    html.Span(
+                                        f"Spot API + bronze.mexc_candles ({REFRESH_INTERVAL_MS // 60000}m)",
+                                        className="text-secondary",
+                                        style={"fontSize": "0.72rem", "fontFamily": "monospace"},
+                                    ),
+                                ],
+                                className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2",
+                                style={"flexShrink": 0},
+                            ),
+                            html.Div(
+                                id="mp-holdings-table-panel",
+                                style={
+                                    "flex": "1 1 auto",
+                                    "overflowY": "auto",
+                                    "overflowX": "auto",
+                                    "minHeight": "0",
+                                },
+                            ),
+                        ],
+                        style={**PANEL_STYLE, "height": SPLIT_PANEL_HEIGHT},
+                        className="w-100 d-flex flex-column",
+                    ),
+                    xs=12,
+                    lg=6,
+                    className="d-flex",
+                ),
             ],
-            style=PANEL_STYLE,
+            className="g-3",
         ),
     ],
     fluid=True,
@@ -679,23 +666,18 @@ def _format_kpi_change(pnl_val: float, current_total: float) -> tuple[str, str]:
     Output("mp-last-updated", "children"),
     Input("mp-page-load-trigger", "children"),
     Input("mp-refresh-timer", "n_intervals"),
-    Input("mp-range-selector", "value"),
     Input("mp-refresh-btn", "n_clicks"),
     prevent_initial_call=False,
 )
-def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
+def refresh_mexc_portfolio_page(_, __, n_clicks):
     force = ctx.triggered_id == "mp-refresh-btn" and bool(n_clicks)
-    hours = int(range_hours or 24)
-    fig, kpis, rows_data, err_msg = _compute_portfolio_view(hours=hours, force_api=force)
+    fig, kpis, rows_data, err_msg = _compute_portfolio_view(force_api=force)
 
     total_val = kpis["total"]
     kpi_items = [
         ("Total Portfolio", fmt_usdt(total_val), "text-light"),
         ("Coins Value", fmt_usdt(kpis["coins"]), "text-info"),
         ("Stable / USDT", fmt_usdt(kpis["usdt"]), "text-secondary"),
-        ("15m Change", *_format_kpi_change(kpis["pnl_15m"], total_val)),
-        ("60m Change", *_format_kpi_change(kpis["pnl_60m"], total_val)),
-        ("180m Change", *_format_kpi_change(kpis["pnl_180m"], total_val)),
         ("24h Change", *_format_kpi_change(kpis["pnl_24h"], total_val)),
     ]
 
@@ -705,13 +687,12 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
                 html.Div(
                     [
                         html.Div(title, className="text-secondary mb-1", style={"fontSize": "0.75rem"}),
-                        html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.92rem"}),
+                        html.Div(val_str, className=f"fw-bold {val_cls}", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
                     ],
                     style=PANEL_STYLE,
                 ),
                 xs=6,
-                sm=4,
-                lg=True,
+                sm=3,
             )
             for title, val_str, val_cls in kpi_items
         ],
@@ -774,9 +755,6 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
                         html.Td("no data", className="text-end text-secondary fst-italic"),
                         html.Td("no data", className="text-end text-secondary fst-italic"),
                         html.Td("no data", className="text-end text-secondary fst-italic"),
-                        html.Td("no data", className="text-end text-secondary fst-italic"),
-                        html.Td("no data", className="text-end text-secondary fst-italic"),
-                        html.Td("no data", className="text-end text-secondary fst-italic"),
                     ],
                     className="align-middle",
                 )
@@ -795,11 +773,7 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
             else html.Td(r["symbol"], className="text-light fw-bold")
         )
 
-        p15_txt, p15_cls = _fmt_pct_cell(r["pct_15m"])
-        p60_txt, p60_cls = _fmt_pct_cell(r["pct_60m"])
-        p180_txt, p180_cls = _fmt_pct_cell(r["pct_180m"])
         p24_txt, p24_cls = _fmt_pct_cell(r["pct_24h"])
-
         pnl24 = r["pnl_24h"]
         if pnl24 is None:
             pnl24_txt, pnl24_cls = "no data", "text-secondary fst-italic"
@@ -814,9 +788,6 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
                     html.Td(amt_txt, className="text-end text-light"),
                     html.Td(fmt_price(r["price"]), className="text-end text-light"),
                     html.Td(fmt_usdt(r["value"]), className="text-end text-info fw-semibold"),
-                    html.Td(p15_txt, className=f"text-end {p15_cls}"),
-                    html.Td(p60_txt, className=f"text-end {p60_cls}"),
-                    html.Td(p180_txt, className=f"text-end {p180_cls}"),
                     html.Td(p24_txt, className=f"text-end {p24_cls}"),
                     html.Td(pnl24_txt, className=f"text-end {pnl24_cls}"),
                 ],
@@ -832,22 +803,19 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
                     html.Th("Amount", className="text-end"),
                     html.Th("Price ($)", className="text-end"),
                     html.Th("Value ($)", className="text-end"),
-                    html.Th("15m %", className="text-end"),
-                    html.Th("60m %", className="text-end"),
-                    html.Th("180m %", className="text-end"),
                     html.Th("24h %", className="text-end"),
                     html.Th("24h PnL ($)", className="text-end"),
                 ]),
                 className="text-secondary",
+                style={"position": "sticky", "top": 0, "backgroundColor": "#111317", "zIndex": 2},
             ),
             html.Tbody(table_rows),
         ],
         color="dark",
         hover=True,
-        responsive=True,
         size="sm",
         className="mb-0",
-        style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        style={"fontFamily": "monospace", "fontSize": "0.78rem"},
     )
 
     if err_msg:
