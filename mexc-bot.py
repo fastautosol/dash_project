@@ -35,8 +35,8 @@ ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api
 CRYPTO_SYMBOLS: list[str] = [
     "BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "DOGE/USDT", "SUI/USDT",
     "PEPE/USDT", "ADA/USDT", "AVAX/USDT", "LINK/USDT", "BNB/USDT", "HYPE/USDT",
-    "TRUMP/USDT", "WIF/USDT", "LTC/USDT", "BCH/USDT", "NEAR/USDT", "APT/USDT",
-    "DOT/USDT", "UNI/USDT", "TON/USDT", "ARB/USDT", "OP/USDT", "TRX/USDT",
+    "AAVE/USDT", "WIF/USDT", "LTC/USDT", "BCH/USDT", "NEAR/USDT", "APT/USDT",
+    "DOT/USDT", "UNI/USDT", "ONDO/USDT", "ARB/USDT", "OP/USDT", "TRX/USDT",
 ]
 
 STOCK_SYMBOLS: list[str] = [
@@ -46,13 +46,14 @@ STOCK_SYMBOLS: list[str] = [
     "ARM/USDT", "SMCI/USDT", "QCOM/USDT", "CRM/USDT", "UBER/USDT", "SHOP/USDT",
 ]
 
-# MEXC névváltozatok feloldásához (ha egy ticker eltérő néven fut a swap piacon)
 SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
     "PEPE": ("PEPE", "1000PEPE"),
+    "TON": ("TON", "TONCOIN"),
     "NVDA": ("NVDA", "NVIDIA", "NVDASTOCK"),
+    "TSLA": ("TSLA", "TESLA", "TSLASTOCK"),
     "COIN": ("COIN", "COINBASE", "COINSTOCK"),
-    "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK"),
-}
+    "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK")}
+
 
 TIMEFRAME               = "5m"
 TF_SECONDS              = 300
