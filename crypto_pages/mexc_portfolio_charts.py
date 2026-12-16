@@ -449,7 +449,7 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/mexc-portfolio", name="Mexc Portfolio", order=4, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/mexc-portfolio", name="Mexc Spot", order=4, assets_folder="crypto_assets")
 
 layout = dbc.Container(
     [
