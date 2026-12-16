@@ -1,7 +1,10 @@
-# 2026.12.16 12.00 — MEXC Spot Portfolio Dash Subpage (Spot API + bronze.mexc_candles)
+# 2026.12.16 12.00  — MEXC Spot Portfolio Dash Subpage (Spot API + bronze.mexc_candles + Spot Ticker Fallback)
 import os
+import json
 import time
 import threading
+import urllib.request
+import urllib.parse
 import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -10,7 +13,7 @@ import ccxt
 import pandas as pd
 import plotly.graph_objects as go
 import dash
-from dash import html, dcc, Input, Output, State, callback, ctx
+from dash import html, dcc, Input, Output, callback, ctx
 import dash_bootstrap_components as dbc
 
 try:
@@ -54,14 +57,15 @@ PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = os.getenv("DB_URL") or os.getenv("DATABASE_URL") or f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
-MEXC_API_KEY    = os.getenv("MEXC_API_KEY", "")
-MEXC_SECRET_KEY = os.getenv("MEXC_API_SECRET", "")
+MEXC_API_KEY    = os.getenv("MEXC_API_KEY", "").strip()
+MEXC_SECRET_KEY = os.getenv("MEXC_API_SECRET", "").strip()
 
 TZ_BUDAPEST         = ZoneInfo("Europe/Budapest")
-BALANCE_CACHE_TTL   = 60        # Spot egyenleg cache (mp)
+BALANCE_CACHE_TTL   = 60        # Spot egyenleg és fallback ticker cache (mp)
 REFRESH_INTERVAL_MS = 300_000   # Automatikus frissítés (5 perc)
-STALE_CANDLE_MIN    = 30        # Ennél régebbi utolsó gyertya -> "no data"
+STALE_CANDLE_MIN    = 30        # Ennél régebbi utolsó gyertya -> Spot fallback
 STABLE_ASSETS       = {"USDT", "USDC"}
+MEXC_SPOT_TICKER_24H_URL = "https://api.mexc.com/api/v3/ticker/24hr"
 
 PANEL_STYLE = {
     "backgroundColor": "#111317",
@@ -80,10 +84,25 @@ RANGE_OPTIONS = [
 
 
 # =========================================================
-# 2. SERVER-SIDE SPOT BALANCE CACHE & POSTGRESQL QUERY
+# 2. SERVER-SIDE SPOT CACHE & POSTGRESQL QUERY
 # =========================================================
-_BALANCE_LOCK = threading.Lock()
+_SPOT_LOCK = threading.Lock()
+_SPOT_CLIENT: ccxt.mexc | None = None
 _BALANCE_CACHE: dict = {"ts": 0.0, "holdings": {}, "error": None}
+_TICKER_CACHE: dict[str, tuple[float, float | None, float | None]] = {}  # asset -> (ts, last_px, open_px)
+
+
+def _get_spot_client() -> ccxt.mexc:
+    global _SPOT_CLIENT
+    if _SPOT_CLIENT is None:
+        _SPOT_CLIENT = ccxt.mexc({
+            "apiKey": MEXC_API_KEY,
+            "secret": MEXC_SECRET_KEY,
+            "enableRateLimit": True,
+            "timeout": 20_000,
+            "options": {"defaultType": "spot"},
+        })
+    return _SPOT_CLIENT
 
 
 def _fetch_spot_holdings(force: bool = False) -> tuple[dict[str, float], str | None]:
@@ -92,41 +111,75 @@ def _fetch_spot_holdings(force: bool = False) -> tuple[dict[str, float], str | N
         return {}, "Hiányzó MEXC_API_KEY vagy MEXC_SECRET_KEY környezeti változó."
 
     now = time.monotonic()
-    with _BALANCE_LOCK:
+    with _SPOT_LOCK:
         if not force and (now - _BALANCE_CACHE["ts"]) < BALANCE_CACHE_TTL and _BALANCE_CACHE["holdings"]:
             return dict(_BALANCE_CACHE["holdings"]), _BALANCE_CACHE["error"]
 
-    try:
-        ex = ccxt.mexc({
-            "apiKey": MEXC_API_KEY,
-            "secret": MEXC_SECRET_KEY,
-            "enableRateLimit": True,
-            "timeout": 20_000,
-            "options": {"defaultType": "spot"},
-        })
-        bal = ex.fetch_balance({"type": "spot"})
-        totals = bal.get("total") or {}
-        holdings: dict[str, float] = {}
-        for asset, raw_amt in totals.items():
-            try:
-                amt = float(raw_amt or 0.0)
-            except (TypeError, ValueError):
-                amt = 0.0
-            if amt > 0:
-                holdings[str(asset).upper()] = amt
+        try:
+            ex = _get_spot_client()
+            bal = ex.fetch_balance({"type": "spot"})
+            totals = bal.get("total") or {}
+            holdings: dict[str, float] = {}
+            for asset, raw_amt in totals.items():
+                try:
+                    amt = float(raw_amt or 0.0)
+                except (TypeError, ValueError):
+                    amt = 0.0
+                if amt > 0:
+                    holdings[str(asset).upper()] = amt
 
-        with _BALANCE_LOCK:
             _BALANCE_CACHE["ts"] = time.monotonic()
             _BALANCE_CACHE["holdings"] = holdings
             _BALANCE_CACHE["error"] = None
-        return dict(holdings), None
-    except Exception as e:
-        err = f"MEXC Spot API hiba: {type(e).__name__}: {e}"
-        log.warning(err)
-        with _BALANCE_LOCK:
+            return dict(holdings), None
+        except Exception as e:
+            err = f"MEXC Spot API hiba: {type(e).__name__}: {e}"
+            log.warning(err)
             if _BALANCE_CACHE["holdings"]:
                 return dict(_BALANCE_CACHE["holdings"]), err
-        return {}, err
+            return {}, err
+
+
+def _fetch_spot_fallback_tickers(assets: list[str], force: bool = False) -> dict[str, tuple[float | None, float | None]]:
+    """Csak a bronze.mexc_candles táblából hiányzó coinokra kér le Spot 24h tickert (1 weight/coin, 60s cache)."""
+    result: dict[str, tuple[float | None, float | None]] = {}
+    if not assets:
+        return result
+
+    now = time.monotonic()
+    to_fetch: list[str] = []
+
+    with _SPOT_LOCK:
+        for asset in assets:
+            cached = _TICKER_CACHE.get(asset)
+            if not force and cached and (now - cached[0]) < BALANCE_CACHE_TTL:
+                result[asset] = (cached[1], cached[2])
+            else:
+                to_fetch.append(asset)
+
+    for asset in to_fetch:
+        pair = urllib.parse.quote(f"{asset}USDT")
+        url = f"{MEXC_SPOT_TICKER_24H_URL}?symbol={pair}"
+        last_px: float | None = None
+        open_px: float | None = None
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "fas-crypto-dashboard/1.0"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+                lp = float(payload.get("lastPrice") or 0.0)
+                op = float(payload.get("openPrice") or 0.0)
+                if lp > 0:
+                    last_px = lp
+                if op > 0:
+                    open_px = op
+        except Exception as e:
+            log.debug(f"[SPOT FALLBACK] {asset}USDT ticker unavailable: {type(e).__name__}: {e}")
+
+        with _SPOT_LOCK:
+            _TICKER_CACHE[asset] = (time.monotonic(), last_px, open_px)
+        result[asset] = (last_px, open_px)
+
+    return result
 
 
 def _pg_connect():
@@ -216,23 +269,23 @@ def _build_portfolio_line_chart(
     pivot_5m: pd.DataFrame,
     holdings: dict[str, float],
     valid_symbols: set[str],
-    stable_usdt: float,
+    flat_baseline_usdt: float,
     chart_start: pd.Timestamp,
     chart_end: pd.Timestamp,
 ) -> go.Figure:
     if pivot_5m.empty or not valid_symbols:
-        if stable_usdt > 0:
+        if flat_baseline_usdt > 0:
             idx = pd.date_range(start=chart_start, end=chart_end, freq="5min", tz="UTC")
-            total_series = pd.Series(stable_usdt, index=idx)
+            total_series = pd.Series(flat_baseline_usdt, index=idx)
         else:
-            return _build_empty_figure("Waiting for MEXC Spot candle data in bronze.mexc_candles...")
+            return _build_empty_figure("Waiting for MEXC Spot price data...")
     else:
         sub = pivot_5m.loc[pivot_5m.index >= chart_start, list(valid_symbols)].copy()
         if sub.empty:
             return _build_empty_figure("No candle data available in the selected time range.")
 
         sub = sub.ffill().bfill().fillna(0.0)
-        total_series = pd.Series(stable_usdt, index=sub.index)
+        total_series = pd.Series(flat_baseline_usdt, index=sub.index)
         for sym in valid_symbols:
             asset = sym.split("/", 1)[0]
             amt = holdings.get(asset, 0.0)
@@ -312,6 +365,7 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         "pnl_180m": 0.0,
         "pnl_24h": 0.0,
         "coin_count": 0,
+        "spot_fb_cnt": 0,
         "no_data_cnt": 0,
     }
 
@@ -337,15 +391,33 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         full_idx = pd.date_range(start=piv.index.min(), end=now_utc.floor("5min"), freq="5min", tz="UTC")
         pivot_5m = piv.reindex(full_idx).ffill(limit=6)
 
-    rows_data: list[dict] = []
-    valid_series_map: dict[str, pd.Series] = {}
+    # Előszűrés: melyik coinhoz nincs friss gyertya a bronze.mexc_candles táblában
+    db_series_map: dict[str, pd.Series] = {}
+    db_px_now_map: dict[str, float] = {}
+    missing_assets: list[str] = []
 
+    for asset in crypto_assets:
+        sym = f"{asset}/USDT"
+        s = pivot_5m[sym].dropna() if (not pivot_5m.empty and sym in pivot_5m.columns) else pd.Series(dtype=float)
+        px_now = _price_at_or_before(s, now_utc, max_gap_min=STALE_CANDLE_MIN)
+        if px_now is not None:
+            db_series_map[sym] = s
+            db_px_now_map[sym] = px_now
+        else:
+            missing_assets.append(asset)
+
+    # Spot API fallback csak a hiányzó coinokra (1 weight / coin, 60s cache)
+    spot_fallbacks = _fetch_spot_fallback_tickers(missing_assets, force=force_api)
+
+    rows_data: list[dict] = []
     total_coins_usdt = 0.0
     total_stable_usdt = 0.0
+    spot_fallback_usdt = 0.0
     sum_pnl_15m = 0.0
     sum_pnl_60m = 0.0
     sum_pnl_180m = 0.0
     sum_pnl_24h = 0.0
+    spot_fb_count = 0
     no_data_count = 0
 
     for asset, amt in holdings.items():
@@ -353,6 +425,7 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
             total_stable_usdt += amt
             rows_data.append({
                 "symbol": asset,
+                "source": "STABLE",
                 "amount": amt,
                 "price": 1.0,
                 "value": amt,
@@ -361,73 +434,104 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
                 "pct_180m": 0.0,
                 "pct_24h": 0.0,
                 "pnl_24h": 0.0,
-                "has_data": True,
+                "has_price": True,
             })
             continue
 
         sym = f"{asset}/USDT"
-        s = pivot_5m[sym].dropna() if (not pivot_5m.empty and sym in pivot_5m.columns) else pd.Series(dtype=float)
-        px_now = _price_at_or_before(s, now_utc, max_gap_min=STALE_CANDLE_MIN)
+        if sym in db_px_now_map:
+            px_now = db_px_now_map[sym]
+            s = db_series_map[sym]
+            val_now = amt * px_now
+            total_coins_usdt += val_now
 
-        if px_now is None:
-            no_data_count += 1
+            def _calc_horizon(mins: int) -> tuple[float | None, float | None]:
+                px_prev = _price_at_or_before(s, now_utc - pd.Timedelta(minutes=mins), max_gap_min=30)
+                if px_prev is None or px_prev <= 0:
+                    return None, None
+                pct = ((px_now - px_prev) / px_prev) * 100.0
+                pnl = amt * (px_now - px_prev)
+                return pct, pnl
+
+            pct_15m, pnl_15m = _calc_horizon(15)
+            pct_60m, pnl_60m = _calc_horizon(60)
+            pct_180m, pnl_180m = _calc_horizon(180)
+            pct_24h, pnl_24h = _calc_horizon(1440)
+
+            sum_pnl_15m += pnl_15m or 0.0
+            sum_pnl_60m += pnl_60m or 0.0
+            sum_pnl_180m += pnl_180m or 0.0
+            sum_pnl_24h += pnl_24h or 0.0
+
             rows_data.append({
                 "symbol": sym,
+                "source": "DB",
                 "amount": amt,
-                "price": None,
-                "value": 0.0,
-                "pct_15m": None,
-                "pct_60m": None,
-                "pct_180m": None,
-                "pct_24h": None,
-                "pnl_24h": None,
-                "has_data": False,
+                "price": px_now,
+                "value": val_now,
+                "pct_15m": pct_15m,
+                "pct_60m": pct_60m,
+                "pct_180m": pct_180m,
+                "pct_24h": pct_24h,
+                "pnl_24h": pnl_24h,
+                "has_price": True,
             })
             continue
 
-        val_now = amt * px_now
-        total_coins_usdt += val_now
-        valid_series_map[sym] = s
+        # Spot API fallback ág
+        fb_last, fb_open = spot_fallbacks.get(asset, (None, None))
+        if fb_last is not None and fb_last > 0:
+            spot_fb_count += 1
+            val_now = amt * fb_last
+            total_coins_usdt += val_now
+            spot_fallback_usdt += val_now
 
-        def _calc_horizon(mins: int) -> tuple[float | None, float | None]:
-            px_prev = _price_at_or_before(s, now_utc - pd.Timedelta(minutes=mins), max_gap_min=30)
-            if px_prev is None or px_prev <= 0:
-                return None, None
-            pct = ((px_now - px_prev) / px_prev) * 100.0
-            pnl = amt * (px_now - px_prev)
-            return pct, pnl
+            pct_24h: float | None = None
+            pnl_24h: float | None = None
+            if fb_open is not None and fb_open > 0:
+                pct_24h = ((fb_last - fb_open) / fb_open) * 100.0
+                pnl_24h = amt * (fb_last - fb_open)
+                sum_pnl_24h += pnl_24h
 
-        pct_15m, pnl_15m = _calc_horizon(15)
-        pct_60m, pnl_60m = _calc_horizon(60)
-        pct_180m, pnl_180m = _calc_horizon(180)
-        pct_24h, pnl_24h = _calc_horizon(1440)
+            rows_data.append({
+                "symbol": sym,
+                "source": "SPOT",
+                "amount": amt,
+                "price": fb_last,
+                "value": val_now,
+                "pct_15m": None,
+                "pct_60m": None,
+                "pct_180m": None,
+                "pct_24h": pct_24h,
+                "pnl_24h": pnl_24h,
+                "has_price": True,
+            })
+            continue
 
-        sum_pnl_15m += pnl_15m or 0.0
-        sum_pnl_60m += pnl_60m or 0.0
-        sum_pnl_180m += pnl_180m or 0.0
-        sum_pnl_24h += pnl_24h or 0.0
-
+        # Sem DB, sem Spot ár -> "no data" és 0 $ az összegben
+        no_data_count += 1
         rows_data.append({
             "symbol": sym,
+            "source": "NONE",
             "amount": amt,
-            "price": px_now,
-            "value": val_now,
-            "pct_15m": pct_15m,
-            "pct_60m": pct_60m,
-            "pct_180m": pct_180m,
-            "pct_24h": pct_24h,
-            "pnl_24h": pnl_24h,
-            "has_data": True,
+            "price": None,
+            "value": 0.0,
+            "pct_15m": None,
+            "pct_60m": None,
+            "pct_180m": None,
+            "pct_24h": None,
+            "pnl_24h": None,
+            "has_price": False,
         })
 
-    rows_data.sort(key=lambda r: (1 if r["has_data"] else 0, r["value"], r["symbol"]), reverse=True)
+    rows_data.sort(key=lambda r: (1 if r["has_price"] else 0, r["value"], r["symbol"]), reverse=True)
 
     chart_start = (now_utc - pd.Timedelta(hours=hours)).floor("5min")
     fig = _build_portfolio_line_chart(
         pivot_5m=pivot_5m,
         holdings=holdings,
-        valid_symbols=set(valid_series_map.keys()),
-        stable_usdt=total_stable_usdt,
+        valid_symbols=set(db_series_map.keys()),
+        flat_baseline_usdt=total_stable_usdt + spot_fallback_usdt,
         chart_start=chart_start,
         chart_end=now_utc.floor("5min"),
     )
@@ -441,6 +545,7 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
         "pnl_180m": sum_pnl_180m,
         "pnl_24h": sum_pnl_24h,
         "coin_count": len(crypto_assets),
+        "spot_fb_cnt": spot_fb_count,
         "no_data_cnt": no_data_count,
     }
     return fig, kpis, rows_data, api_err
@@ -449,7 +554,7 @@ def _compute_portfolio_view(hours: int, force_api: bool = False) -> tuple[go.Fig
 # =========================================================
 # 4. PAGE REGISTRATION & LAYOUT
 # =========================================================
-dash.register_page(__name__, path="/mexc-portfolio", name="Mexc Spot", order=4, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/mexc-portfolio", name="Mexc Asset", order=5, assets_folder="crypto_assets")
 
 layout = dbc.Container(
     [
@@ -617,6 +722,14 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
         dbc.Badge(f"Spot Coins: {kpis['coin_count']}", color="info", text_color="dark", className="px-2 py-1"),
         dbc.Badge(f"Total: {total_val:,.2f} $", color="dark", className="border border-secondary px-2 py-1"),
     ]
+    if kpis["spot_fb_cnt"] > 0:
+        badges.append(
+            dbc.Badge(
+                f"Spot Ticker: {kpis['spot_fb_cnt']}",
+                color="secondary",
+                className="px-2 py-1",
+            )
+        )
     if kpis["no_data_cnt"] > 0:
         badges.append(
             dbc.Badge(
@@ -648,10 +761,10 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
 
     table_rows = []
     for r in rows_data:
-        has_data = r["has_data"]
+        has_price = r["has_price"]
         amt_txt = f"{r['amount']:,.6g}"
 
-        if not has_data:
+        if not has_price:
             table_rows.append(
                 html.Tr(
                     [
@@ -670,6 +783,18 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
             )
             continue
 
+        src = r["source"]
+        sym_cell = (
+            html.Td(
+                [
+                    html.Span(r["symbol"], className="text-light fw-bold me-1"),
+                    dbc.Badge("SPOT", color="secondary", style={"fontSize": "0.60rem"}),
+                ]
+            )
+            if src == "SPOT"
+            else html.Td(r["symbol"], className="text-light fw-bold")
+        )
+
         p15_txt, p15_cls = _fmt_pct_cell(r["pct_15m"])
         p60_txt, p60_cls = _fmt_pct_cell(r["pct_60m"])
         p180_txt, p180_cls = _fmt_pct_cell(r["pct_180m"])
@@ -685,7 +810,7 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
         table_rows.append(
             html.Tr(
                 [
-                    html.Td(r["symbol"], className="text-light fw-bold"),
+                    sym_cell,
                     html.Td(amt_txt, className="text-end text-light"),
                     html.Td(fmt_price(r["price"]), className="text-end text-light"),
                     html.Td(fmt_usdt(r["value"]), className="text-end text-info fw-semibold"),
@@ -732,3 +857,5 @@ def refresh_mexc_portfolio_page(_, __, range_hours, n_clicks):
         ])
 
     return fig, kpi_cards, holdings_table, badges, updated_txt
+
+
