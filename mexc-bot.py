@@ -31,33 +31,33 @@ log = logging.getLogger("mexc_bot")
 DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
-TIMEFRAME             = "5m"
-TF_SECONDS            = 300
-POLL_INTERVAL         = 15        # DB upsert interval (sec)
-TICKER_INTERVAL       = 300       # Ticker cache refresh (1 bulk REST call / cycle)
-TICKER_RETRY_INTERVAL = 60
-UNIVERSE_INTERVAL     = 900       # Full market reload interval (15 min)
-CLEANUP_HOURS         = 60        # Retention window (hours)
+TIMEFRAME              = "5m"
+TF_SECONDS             = 300
+POLL_INTERVAL          = 15        # DB upsert interval (sec)
+TICKER_INTERVAL        = 300       # Ticker cache refresh (1 bulk REST call / cycle)
+TICKER_RETRY_INTERVAL  = 60
+UNIVERSE_INTERVAL      = 900       # Full market reload interval (15 min)
+CLEANUP_HOURS          = 60        # Retention window (hours)
 
-MIN_LEVERAGE             = 20
-MIN_TURNOVER_24H         = 300_000
-MIN_TRADFI_LEVERAGE      = 5
+MIN_LEVERAGE           = 20
+MIN_TURNOVER_24H       = 300_000
+MIN_TRADFI_LEVERAGE    = 5
 MIN_TRADFI_TURNOVER_24H  = 100_000
 MAX_CRYPTO_SYMBOLS    = 200
 MAX_TRADFI_SYMBOLS    = 100
 
-WS_SHARD_SIZE         = 20        # 30 helyett kisebb shard méret
+WS_SHARD_SIZE         = 25       
 WS_SHARD_MAX_AGE      = 7200
 WS_SHARD_MAX_STALE    = 10
 WS_SYMBOL_TIMEOUT     = 120       # Ennyi mp csend után REST backfill + ellenőrzés
-WS_SHARD_IDLE_TIMEOUT = 60        # Ha az egész shard ennyi ideig néma -> reset
+WS_SHARD_IDLE_TIMEOUT = 60       
 REST_TIMEOUT_MS       = 30_000
 REST_RETRIES          = 3
 REST_RETRY_BASE       = 1.5
 WS_RESET_AFTER_FAILS  = 3
 WS_MAX_BACKOFF        = 15
 WS_WARN_WINDOW        = 10
-KEEP_BARS             = 20        # 12 helyett 20 (100 perc), hogy az 1h hozam mindig számolható legyen
+KEEP_BARS             = 20        # 100 perc, hogy az 1h hozam mindig számolható legyen
 BACKFILL_CONCURRENCY  = 3
 
 TRADFI_BASES = {
