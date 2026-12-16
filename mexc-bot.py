@@ -40,7 +40,7 @@ UNIVERSE_INTERVAL      = 900       # Full market reload interval (15 min)
 CLEANUP_HOURS          = 60        # Retention window (hours)
 
 MIN_LEVERAGE           = 20
-MIN_TURNOVER_24H       = 300_000
+MIN_TURNOVER_24H       = 250_000
 MIN_TRADFI_LEVERAGE    = 5
 MIN_TRADFI_TURNOVER_24H  = 100_000
 MAX_CRYPTO_SYMBOLS    = 200
