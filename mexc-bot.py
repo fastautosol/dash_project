@@ -54,7 +54,30 @@ SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
     "NVDA": ("NVDA", "NVIDIA", "NVDASTOCK"),
     "TSLA": ("TSLA", "TESLA", "TSLASTOCK"),
     "COIN": ("COIN", "COINBASE", "COINSTOCK"),
-    "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK")}
+    "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK"),
+    "DeepSeek":  ["DEEPSEEKSTOCK_USDT", "DEEPSEEK_USDT"],
+    "Anthropic": ["ANT_USDT", "ANTHROPIC_USDT"],
+    "SK hynix":  ["SKHYNIXSTOCK_USDT", "SKHYNIX_USDT", "SKHY_USDT"],
+    "Micron":    ["MU_USDT", "MUSTOCK_USDT"],
+    "Gold":      ["XAUT_USDT", "PAXG_USDT"],
+    "Silver":    ["SILVER_USDT"],
+    "WTI":       ["USOIL_USDT"],
+    "Brent":     ["UKOIL_USDT"],
+    "COST":  ["COSTSTOCK_USDT", "COST_USDT"],
+    "SPOT":  ["SPOT_USDT", "SPOTSTOCK_USDT"],
+    "ASML":  ["ASML_USDT", "ASMLSTOCK_USDT"],
+    "LLY":   ["LLY_USDT", "LLYSTOCK_USDT"],
+    "CSCO":  ["CSCO_USDT", "CSCOSTOCK_USDT"],
+    "PEP":   ["PEPSTOCK_USDT", "PEP_USDT"],
+    "MA":    ["MASTOCK_USDT", "MA_USDT"],
+    "MRVL":  ["MRVL_USDT", "MRVLSTOCK_USDT"],
+    "ACN":   ["ACN_USDT", "ACNSTOCK_USDT"],
+    "GE":    ["GESTOCK_USDT", "GE_USDT"],
+    "MSI":   ["MSI_USDT", "MSISTOCK_USDT"],
+    "SO":    ["SO_USDT", "SOSTOCK_USDT"],
+}
+
+}
 
 
 TIMEFRAME               = "5m"
