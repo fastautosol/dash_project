@@ -260,6 +260,9 @@ class WsShardPool:
         self.clients: list[ccxtpro.mexc | None] = []
         self.counts: list[int] = []
         self.locks: list[asyncio.Lock] = []
+        self.sub_locks: list[asyncio.Lock] = []
+        self.next_sub_at: list[float] = []
+        self.last_msg_at: list[float] = []
         self.last_warn: list[float] = []
         self.created_at: list[float] = []
         self.stale_subs: list[int] = []
@@ -274,12 +277,16 @@ class WsShardPool:
                 if self.clients[idx] is None:
                     self.clients[idx] = self._new_client()
                     self.created_at[idx] = now
+                    self.last_msg_at[idx] = now
                     self.stale_subs[idx] = 0
                 self.counts[idx] += 1
                 return idx
         self.clients.append(self._new_client())
         self.counts.append(1)
         self.locks.append(asyncio.Lock())
+        self.sub_locks.append(asyncio.Lock())
+        self.next_sub_at.append(0.0)
+        self.last_msg_at.append(now)
         self.last_warn.append(0.0)
         self.created_at.append(now)
         self.stale_subs.append(0)
@@ -292,6 +299,26 @@ class WsShardPool:
 
     def get(self, idx: int) -> ccxtpro.mexc | None:
         return self.clients[idx]
+
+    def mark_alive(self, idx: int) -> None:
+        if 0 <= idx < len(self.last_msg_at):
+            self.last_msg_at[idx] = time.time()
+
+    def is_stale(self, idx: int) -> bool:
+        if 0 <= idx < len(self.counts) and self.counts[idx] > 0:
+            return (time.time() - self.last_msg_at[idx]) > WS_SHARD_IDLE_TIMEOUT
+        return False
+
+    async def throttle_subscribe(self, idx: int, spacing: float = 0.15) -> None:
+        """Megakadályozza a burst sub.kline floodot shard-reset után."""
+        if not (0 <= idx < len(self.sub_locks)):
+            return
+        async with self.sub_locks[idx]:
+            now = time.monotonic()
+            wait = self.next_sub_at[idx] - now
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self.next_sub_at[idx] = time.monotonic() + spacing
 
     def active_shard_count(self) -> int:
         return sum(1 for c in self.clients if c is not None)
@@ -310,12 +337,16 @@ class WsShardPool:
             log.warning(f"[WS SHARD {idx}] Resetting WebSocket client ({reason})...")
             if failed_client is not None:
                 try:
+                    failed_client.ohlcvs.clear()
                     await failed_client.close()
                 except Exception:
                     pass
+            now = time.time()
             if self.counts[idx] > 0:
                 self.clients[idx] = self._new_client()
-                self.created_at[idx] = time.time()
+                self.created_at[idx] = now
+                self.last_msg_at[idx] = now
+                self.next_sub_at[idx] = 0.0
                 self.stale_subs[idx] = 0
                 await asyncio.sleep(1.0)
             else:
@@ -323,7 +354,6 @@ class WsShardPool:
                 self.stale_subs[idx] = 0
 
     async def prune_and_recycle(self) -> int:
-        """Üres shardok lezárása + elöregedett / túl sok zombi feliratkozást gyűjtött shardok frissítése."""
         now = time.time()
         recycled = 0
         for idx, client in enumerate(self.clients):
@@ -331,6 +361,9 @@ class WsShardPool:
                 continue
             if self.counts[idx] == 0:
                 await self.reset(idx, client, reason="empty shard")
+                recycled += 1
+            elif self.is_stale(idx):
+                await self.reset(idx, client, reason=f"idle={int(now - self.last_msg_at[idx])}s")
                 recycled += 1
             elif (now - self.created_at[idx]) >= WS_SHARD_MAX_AGE or self.stale_subs[idx] >= WS_SHARD_MAX_STALE:
                 await self.reset(idx, client, reason=f"age={int(now - self.created_at[idx])}s, stale={self.stale_subs[idx]}")
@@ -348,31 +381,51 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
 
     ws_symbol = to_linear(symbol)
     fails = 0
-    needs_backfill = False
+    timeouts = 0
+    needs_backfill = len(state.ohlcv.get(symbol, {})) < 14
+    need_sub_throttle = True
 
     while True:
+        if needs_backfill:
+            needs_backfill = not await backfill_symbol(ex_rest, symbol)
+
         exchange = shard_pool.get(shard_idx)
         if exchange is None:
+            need_sub_throttle = True
             await asyncio.sleep(0.5)
             continue
 
         try:
-            ohlcv = await exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2)
+            if need_sub_throttle:
+                await shard_pool.throttle_subscribe(shard_idx)
+                need_sub_throttle = False
+
+            ohlcv = await asyncio.wait_for(
+                exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2),
+                timeout=WS_SYMBOL_TIMEOUT,
+            )
             if ohlcv:
                 _merge_bars(symbol, ohlcv[-2:])
+                shard_pool.mark_alive(shard_idx)
                 fails = 0
-                if needs_backfill:
-                    needs_backfill = not await backfill_symbol(ex_rest, symbol)
+                timeouts = 0
         except asyncio.CancelledError:
             break
+        except asyncio.TimeoutError:
+            timeouts += 1
+            needs_backfill = True
+            if shard_pool.is_stale(shard_idx) or timeouts >= 2:
+                await shard_pool.reset(shard_idx, exchange, reason=f"timeout #{timeouts} ({symbol})")
+                timeouts = 0
+                need_sub_throttle = True
+            await asyncio.sleep(random.uniform(0.2, 1.0))
         except NetworkError as e:
             fails += 1
             needs_backfill = True
+            need_sub_throttle = True
             err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
             if shard_pool.should_warn(shard_idx):
                 log.warning(f"[WS SHARD {shard_idx}] {symbol} network error #{fails} ({err_txt}) — retrying")
-            else:
-                log.debug(f"[WS] {symbol} network error #{fails} ({err_txt})")
 
             delay = min(2 ** fails, WS_MAX_BACKOFF) + random.uniform(0, 1)
             if fails >= WS_RESET_AFTER_FAILS:
@@ -381,6 +434,7 @@ async def watch_ohlcv_symbol(shard_pool: WsShardPool, shard_idx: int, symbol: st
             await asyncio.sleep(delay)
         except Exception as e:
             needs_backfill = True
+            need_sub_throttle = True
             err_txt = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
             log.warning(f"[WS] {symbol} error ({err_txt}) — reconnecting")
             await shard_pool.reset(shard_idx, exchange)
@@ -487,12 +541,7 @@ def _push_alert_evaluation() -> None:
         return
     _alert_eval_in_flight = True
     try:
-        req = urllib.request.Request(
-            ALERT_EVAL_URL,
-            data=json.dumps({}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        req = urllib.request.Request(ALERT_EVAL_URL, data=json.dumps({}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=10) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             if res.get("triggered", 0) > 0:
