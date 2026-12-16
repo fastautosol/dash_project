@@ -363,19 +363,18 @@ def _is_already_completed_error(exc: BaseException) -> bool:
     return "LoadPackageAlreadyCompleted" in str(exc)
 
 
-def _run_dlt_bootstrap(pipeline, data: list[dict], table_name: str, index_name: str) -> None:
+def _drop_pending(pipeline) -> None:
+    """Eldobja a korábbi, félbemaradt (hibás) dlt load package-eket, hogy ne ismétlődjön a hiba."""
     try:
-        pipeline.run(data, table_name=table_name, write_disposition="append")
-    except Exception as exc:
-        if _is_already_completed_error(exc):
-            if hasattr(pipeline, "abort_packages"):
-                pipeline.abort_packages()
-            elif hasattr(pipeline, "drop_pending_packages"):
-                pipeline.drop_pending_packages()
-            pipeline.run(data, table_name=table_name, write_disposition="append")
-        else:
-            raise
+        if hasattr(pipeline, "drop_pending_packages"):
+            pipeline.drop_pending_packages()
+        elif hasattr(pipeline, "abort_packages"):
+            pipeline.abort_packages()
+    except Exception as e:
+        log.warning(f"[DLT] drop pending packages failed: {type(e).__name__}: {e}")
 
+
+def _ensure_unique_index(pipeline, table_name: str, index_name: str) -> None:
     with pipeline.sql_client() as client:
         qualified = client.make_qualified_table_name(table_name)
         client.execute_sql(
@@ -385,6 +384,36 @@ def _run_dlt_bootstrap(pipeline, data: list[dict], table_name: str, index_name: 
         client.execute_sql(
             f"CREATE UNIQUE INDEX IF NOT EXISTS {index_name} ON {qualified} (symbol, timestamp)"
         )
+
+
+def _table_exists(pipeline, table_name: str) -> bool:
+    with pipeline.sql_client() as client:
+        qualified = client.make_qualified_table_name(table_name)
+        res = client.execute_sql("SELECT to_regclass(%s) IS NOT NULL", qualified)
+        return bool(res and res[0][0])
+
+
+def _run_dlt_bootstrap(pipeline, data: list[dict], table_name: str, index_name: str) -> bool:
+    """Csak akkor használ dlt-t, ha a tábla még nem létezik (séma létrehozás).
+    Ha már létezik (pl. újraindítás után), csak az egyedi indexet biztosítja.
+    Visszatérés: True, ha a bootstrap kész és mehet a gyors upsert.
+    """
+    _drop_pending(pipeline)
+
+    if _table_exists(pipeline, table_name):
+        _ensure_unique_index(pipeline, table_name, index_name)
+        return True
+
+    try:
+        pipeline.run(data, table_name=table_name, write_disposition="append")
+    except Exception as exc:
+        _drop_pending(pipeline)
+        if _is_already_completed_error(exc):
+            pipeline.run(data, table_name=table_name, write_disposition="append")
+        else:
+            raise
+    _ensure_unique_index(pipeline, table_name, index_name)
+    return True
 
 
 def _fast_sql_upsert(pipeline, table_name: str, rows: list[dict], cols: tuple[str, ...], update_cols: tuple[str, ...]) -> None:
@@ -515,8 +544,8 @@ async def candle_upsert_loop(
                 if not state.candles_schema_ready:
                     await asyncio.to_thread(_run_dlt_bootstrap, pipeline, rows, "mexc_candles", "idx_mexc_candles_sym_ts")
                     state.candles_schema_ready = True
-                else:
-                    await asyncio.to_thread(_fast_sql_upsert, pipeline, "mexc_candles", rows, CANDLE_COLS, CANDLE_UPDATE_COLS)
+                # Mindig upsert: ha a dlt már beszúrta a sorokat, az ON CONFLICT idempotensen frissíti őket
+                await asyncio.to_thread(_fast_sql_upsert, pipeline, "mexc_candles", rows, CANDLE_COLS, CANDLE_UPDATE_COLS)
 
             for sym, bars_sig in pending_flushed.items():
                 flushed = state.flushed_bars.setdefault(sym, {})
@@ -539,8 +568,7 @@ def _write_snapshots_and_cleanup(pipeline, snap_rows: list[dict], do_cleanup: bo
         if not state.snapshots_schema_ready:
             _run_dlt_bootstrap(pipeline, snap_rows, "mexc_snapshots", "idx_mexc_snapshots_sym_ts")
             state.snapshots_schema_ready = True
-        else:
-            _fast_sql_upsert(pipeline, "mexc_snapshots", snap_rows, SNAPSHOT_COLS, SNAPSHOT_UPDATE_COLS)
+        _fast_sql_upsert(pipeline, "mexc_snapshots", snap_rows, SNAPSHOT_COLS, SNAPSHOT_UPDATE_COLS)
 
     if do_cleanup and state.candles_schema_ready:
         with pipeline.sql_client() as client:
