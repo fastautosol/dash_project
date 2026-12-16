@@ -372,7 +372,7 @@ layout = dbc.Container(
                 dbc.Col(
                     dcc.Dropdown(
                         id="ms-card-limit-dropdown",
-                        options=[{"label": "Active Trades", "value": "active_trades"}]+ [{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 15, 21, 30]],
+                        options=[{"label": "Active Trades", "value": "active_trades"}]+ [{"label": f"{n} charts", "value": n} for n in [9, 12, 15, 21, 24]],
                         value=12, clearable=False, searchable=False,
                         style={"backgroundColor": "#161920", "color": "#111", "fontSize": "0.85rem"},
                     ), xs=6, sm=4, lg=2),
