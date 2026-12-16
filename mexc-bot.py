@@ -46,18 +46,19 @@ MIN_TRADFI_TURNOVER_24H  = 100_000
 
 MAX_CRYPTO_SYMBOLS    = 200
 MAX_TRADFI_SYMBOLS    = 100
-WS_SHARD_SIZE         = 30
-WS_SHARD_MAX_AGE      = 7200      # 2 óránként shard frissítés (ccxt.pro / aiohttp buffer ürítés)
-WS_SHARD_MAX_STALE    = 15        # ennyi kiesett szimbólum után shard reset (zombi WS stream-ek ellen)
 
-# --- Timeout / retry kezelés ---
+WS_SHARD_SIZE         = 20        # 30 helyett kisebb shard méret
+WS_SHARD_MAX_AGE      = 7200
+WS_SHARD_MAX_STALE    = 10
+WS_SYMBOL_TIMEOUT     = 120       # Ennyi mp csend után REST backfill + ellenőrzés
+WS_SHARD_IDLE_TIMEOUT = 60        # Ha az egész shard ennyi ideig néma -> reset
 REST_TIMEOUT_MS       = 30_000
 REST_RETRIES          = 3
 REST_RETRY_BASE       = 1.5
 WS_RESET_AFTER_FAILS  = 3
 WS_MAX_BACKOFF        = 15
 WS_WARN_WINDOW        = 10
-KEEP_BARS             = 12
+KEEP_BARS             = 20        # 12 helyett 20 (100 perc), hogy az 1h hozam mindig számolható legyen
 BACKFILL_CONCURRENCY  = 5
 
 TRADFI_BASES = {
