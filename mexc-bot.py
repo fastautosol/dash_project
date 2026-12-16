@@ -39,30 +39,10 @@ CRYPTO_SYMBOLS: list[str] = [
 
 STOCK_SYMBOLS: list[str] = [
     "XAU/USDT", "XAG/USDT", "USOIL/USDT", "UKOIL/USDT", "SKHYNIXSTOCK/USDT",
-    "SNDKSTOCK/USDT", "MUSTOCK/USDT", "TSM/USDT", "US30/USDT", "CRWVSTOCK/USDT",
+    "SNDKSTOCK/USDT", "MUSTOCK/USDT", "MSTRSTOCK/USDT", "US30/USDT", "CRWVSTOCK/USDT",
     "SAMSUNGSTOCK/USDT", "SPCXSTOCK/USDT", "NBISSTOCK/USDT", "DELLSTOCK/USDT",
-    "COSTSTOCK/USDT", "ASMLSTOCK/USDT", "LLYSTOCK/USDT", "SPX500 /USDT",
+    "COSTSTOCK/USDT", "ASMLSTOCK/USDT", "LLYSTOCK/USDT", "SPX500/USDT",
     "NAS100/USDT", "ANTHROPIC/USDT", "MRVLSTOCK/USDT", "TSMSTOCK/USDT", "GESTOCK/USDT", "QQQSTOCK/USDT"]
-
-SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
-    "XAU": ("XAU", "XAUT", "PAXG", "GOLD"),
-    "XAG": ("XAG", "SILVER", "XAGX"),
-    "USOIL": ("USOIL", "WTI", "CL"),
-    "UKOIL": ("UKOIL", "BRENT"),
-    "DEEPSEEK": ("DEEPSEEK", "DEEPSEEKSTOCK"),
-    "COST": ("COST", "COSTSTOCK"),
-    "SPOT": ("SPOT", "SPOTSTOCK"),
-    "ASML": ("ASML", "ASMLSTOCK"),
-    "LLY": ("LLY", "LLYSTOCK"),
-    "CSCO": ("CSCO", "CSCOSTOCK"),
-    "PEP": ("PEP", "PEPSTOCK"),
-    "MA": ("MA", "MASTOCK"),
-    "MRVL": ("MRVL", "MRVLSTOCK"),
-    "ACN": ("ACN", "ACNSTOCK"),
-    "GE": ("GE", "GESTOCK"),
-    "MSI": ("MSI", "MSISTOCK"),
-    "SO": ("SO", "SOSTOCK"),
-    "DELL": ("DELL", "DELLSTOCK")}
 
 
 TIMEFRAME               = "5m"
@@ -188,18 +168,6 @@ async def backfill_symbol(ex_rest: ccxtpro.mexc, symbol: str) -> bool:
 # =========================
 # STARTUP SYMBOL VALIDATION & TICKER CACHE
 # =========================
-def _resolve_symbol(desired: str, swap_markets: dict[str, dict]) -> str | None:
-    if desired in swap_markets:
-        return desired
-    base = desired.split("/", 1)[0].upper()
-    candidates = list(SYMBOL_ALIASES.get(base, ())) + [f"{base}STOCK"]
-    for cand_base in candidates:
-        cand_sym = f"{cand_base}/USDT"
-        if cand_sym in swap_markets:
-            return cand_sym
-    return None
-
-
 async def init_markets_and_symbols(ex_rest: ccxtpro.mexc) -> None:
     await with_retry(ex_rest.load_markets, reload=True)
     swap_markets: dict[str, dict] = {}
@@ -211,9 +179,9 @@ async def init_markets_and_symbols(ex_rest: ccxtpro.mexc) -> None:
         resolved: list[str] = []
         missing: list[str] = []
         for sym in raw_list:
-            actual = _resolve_symbol(sym, swap_markets)
-            if not actual:
-                missing.append(sym)
+            actual = sym.strip()
+            if actual not in swap_markets:
+                missing.append(actual)
                 continue
             if actual in resolved:
                 continue
@@ -234,6 +202,7 @@ async def init_markets_and_symbols(ex_rest: ccxtpro.mexc) -> None:
         f"[INIT] Validated active pairs — Crypto: {len(state.crypto_active)}/{len(CRYPTO_SYMBOLS)}, "
         f"Stocks: {len(state.stock_active)}/{len(STOCK_SYMBOLS)}"
     )
+
 
 
 async def refresh_tickers(ex_rest: ccxtpro.mexc) -> None:
