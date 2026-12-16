@@ -50,10 +50,6 @@ STOCK_SYMBOLS: list[str] = [
 SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
     "PEPE": ("PEPE", "1000PEPE"),
     "TON": ("TON", "TONCOIN"),
-    "NVDA": ("NVDA", "NVIDIA", "NVDASTOCK"),
-    "TSLA": ("TSLA", "TESLA", "TSLASTOCK"),
-    "COIN": ("COIN", "COINBASE", "COINSTOCK"),
-    "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK"),
     "XAU": ("XAU", "XAUT", "PAXG", "GOLD"),
     "XAG": ("XAG", "SILVER", "XAGX"),
     "USOIL": ("USOIL", "WTI", "CL"),
