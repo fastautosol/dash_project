@@ -1,4 +1,4 @@
-# 2026.12.16 15.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
+# 2026.12.16 18.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -340,7 +340,7 @@ async def watch_symbol_loop(ws_mgr: DedicatedWsClient, symbol: str, ex_rest: ccx
 # =========================
 CANDLE_COLS = (
     "symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume",
-    "bid", "ask", "bid1_size", "ask1_size", "vwap", "turnover24h", "price24hpcnt",
+    "bid", "ask", "vwap", "turnover24h", "price24hpcnt",
     "funding", "max_leverage", "contract_size", "_dlt_load_id", "_dlt_id",
 )
 CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
