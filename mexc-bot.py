@@ -1,4 +1,4 @@
-# 2026.12.16 10.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (memory)
+# 2026.12.16 11.00 — MEXC Linear (USDT-M Swap) WebSocket Candles Bot (memory)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -58,7 +58,7 @@ WS_RESET_AFTER_FAILS  = 3
 WS_MAX_BACKOFF        = 15
 WS_WARN_WINDOW        = 10
 KEEP_BARS             = 20        # 12 helyett 20 (100 perc), hogy az 1h hozam mindig számolható legyen
-BACKFILL_CONCURRENCY  = 5
+BACKFILL_CONCURRENCY  = 3
 
 TRADFI_BASES = {
     "NVIDIA", "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "GOOG", "META",
@@ -152,7 +152,7 @@ backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
 
 def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
     client = ccxtpro.mexc({
-        "enableRateLimit": True,
+        "enableRateLimit": True,  "rateLimit": 150,
         "timeout": REST_TIMEOUT_MS,
         "streaming": {"keepAlive": 15000, "maxPingPongMisses": 3.0},
         "options": {"defaultType": "swap", "newUpdates": True, "OHLCVLimit": 10},
