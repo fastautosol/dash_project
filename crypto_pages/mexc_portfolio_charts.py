@@ -54,8 +54,8 @@ PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = os.getenv("DB_URL") or os.getenv("DATABASE_URL") or f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
-MEXC_API_KEY    = os.getenv("MEXC_API_KEY", "").strip()
-MEXC_SECRET_KEY = os.getenv("MEXC_SECRET_KEY", "").strip()
+MEXC_API_KEY    = os.getenv("MEXC_API_KEY", "")
+MEXC_SECRET_KEY = os.getenv("MEXC_SECRET_KEY", "")
 
 TZ_BUDAPEST         = ZoneInfo("Europe/Budapest")
 BALANCE_CACHE_TTL   = 60        # Spot egyenleg cache (mp)
