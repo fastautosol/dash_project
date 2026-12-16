@@ -40,12 +40,9 @@ CRYPTO_SYMBOLS: list[str] = [
 ]
 
 STOCK_SYMBOLS: list[str] = [
-    # Árupiac (Arany, Ezüst, WTI & Brent olaj) — 4 db:
     "XAU/USDT", "XAG/USDT", "USOIL/USDT", "UKOIL/USDT",
-    # Megtartott (Bybiten nem szereplő) részvények — 9 db:
     "NFLX/USDT", "MU/USDT", "TSM/USDT", "ARM/USDT", "SMCI/USDT",
     "QCOM/USDT", "CRM/USDT", "UBER/USDT", "SHOP/USDT",
-    # Egyedi MEXC részvények — 11 db (összesen 24 db):
     "DELL/USDT", "COST/USDT", "ASML/USDT", "LLY/USDT", "CSCO/USDT",
     "PEP/USDT", "MA/USDT", "MRVL/USDT", "ACN/USDT", "GE/USDT", "SPOT/USDT",
 ]
@@ -57,12 +54,10 @@ SYMBOL_ALIASES: dict[str, tuple[str, ...]] = {
     "TSLA": ("TSLA", "TESLA", "TSLASTOCK"),
     "COIN": ("COIN", "COINBASE", "COINSTOCK"),
     "HOOD": ("HOOD", "ROBINHOOD", "HOODSTOCK"),
-    # Árupiaci aliasok:
     "XAU": ("XAU", "XAUT", "PAXG", "GOLD"),
     "XAG": ("XAG", "SILVER", "XAGX"),
     "USOIL": ("USOIL", "WTI", "CL"),
     "UKOIL": ("UKOIL", "BRENT"),
-    # Egyéb TradFi / Stock aliasok:
     "DEEPSEEK": ("DEEPSEEK", "DEEPSEEKSTOCK"),
     "ANT": ("ANT", "ANTHROPIC"),
     "SKHYNIX": ("SKHYNIX", "SKHYNIXSTOCK", "SKHY"),
