@@ -55,14 +55,14 @@ KEEP_BARS               = 20        # Memóriában tartott M5 gyertyák száma (
 
 CRYPTO_IDLE_TIMEOUT     = 75        # Crypto WS csend-timeout (mp) — 24/7 piac
 STOCK_IDLE_TIMEOUT      = None      # Stock WS-nél nincs csend-timeout (piaczárás/hétvége miatt)
-SUB_SPACING_SEC         = 0.18      # Feliratkozások közti szünet (anti-flood)
+SUB_SPACING_SEC         = 0.25      # Feliratkozások közti szünet (anti-flood)
 REST_TIMEOUT_MS         = 30_000
 REST_RETRIES            = 3
 REST_RETRY_BASE         = 1.5
 WS_SYMBOL_TIMEOUT       = 120       # Ennyi mp WS-csend után REST backfill (a ritkán kereskedett stockoknál ez tölti az adatot)
 WS_RESET_AFTER_FAILS    = 3
 WS_MAX_BACKOFF          = 15
-BACKFILL_CONCURRENCY    = 4
+BACKFILL_CONCURRENCY    = 3
 UPSERT_CHUNK_SIZE       = 500
 
 
