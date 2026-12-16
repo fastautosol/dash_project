@@ -79,8 +79,8 @@ PANEL_STYLE = {
     "border": "1px solid #23272f",
 }
 
-SPLIT_PANEL_HEIGHT = "430px"
-CHART_HEIGHT_PX    = 400
+SPLIT_PANEL_HEIGHT = "500px"
+CHART_HEIGHT_PX    = 470
 
 
 # =========================================================
