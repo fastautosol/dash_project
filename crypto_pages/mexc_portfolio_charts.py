@@ -4,6 +4,7 @@ import time
 import threading
 import logging
 from datetime import datetime, UTC, timedelta
+import dash
 
 import ccxt
 import pandas as pd
