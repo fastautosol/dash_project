@@ -70,11 +70,7 @@ STABLE_ASSETS            = {"USDT", "USDC"}
 MEXC_SPOT_TICKER_24H_URL = "https://api.mexc.com/api/v3/ticker/24hr"
 
 # Kizárt delisted / inaktív / elhanyagolható Spot coinok
-IGNORED_SPOT_ASSETS = {
-    "VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1",
-    "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH",
-    "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE",
-}
+IGNORED_SPOT_ASSETS = {"VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1", "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH", "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE"}
 
 PANEL_STYLE = {
     "backgroundColor": "#111317",
@@ -83,8 +79,8 @@ PANEL_STYLE = {
     "border": "1px solid #23272f",
 }
 
-SPLIT_PANEL_HEIGHT = "420px"
-CHART_HEIGHT_PX    = 390
+SPLIT_PANEL_HEIGHT = "430px"
+CHART_HEIGHT_PX    = 400
 
 
 # =========================================================
