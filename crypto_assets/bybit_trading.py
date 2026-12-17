@@ -1,9 +1,10 @@
 # 2026.12.11 19.00 — Bybit V5 Linear Trading & Account Engine
 import logging
+import math
 import os
+import threading
 import time
 import ccxt
-import threading
 
 log = logging.getLogger("bybit_trading")
 
@@ -11,9 +12,10 @@ API_KEY        = os.getenv("BYBIT_API_KEY", "")
 API_SECRET     = os.getenv("BYBIT_API_SECRET", "")
 TAKER_FEE_RATE = float(os.getenv("BYBIT_TAKER_FEE", "0.00055"))  # Bybit VIP0 linear taker (0.055%)
 
-STATE_TTL_SEC = 4.0
+STATE_TTL_SEC  = float(os.getenv("BYBIT_STATE_TTL", "4.0"))      # < 5s (bybit_crypto); 15s refreshnél állítható 10.0-ra
 _STATE_CACHE: dict = {"ts": 0.0, "val": None}
 _STATE_LOCK = threading.Lock()
+_EX_LOCK = threading.Lock()
 
 _exchange: ccxt.bybit | None = None
 _markets_loaded: bool = False
@@ -21,25 +23,36 @@ _markets_loaded: bool = False
 
 def get_bybit_linear(reload_markets: bool = False) -> ccxt.bybit:
     global _exchange, _markets_loaded
-    if _exchange is None:
-        if not API_KEY or not API_SECRET:
-            raise RuntimeError("Hiányzó BYBIT_API_KEY vagy BYBIT_API_SECRET környezeti változó!")
-        _exchange = ccxt.bybit({
-            "apiKey": API_KEY,
-            "secret": API_SECRET,
-            "enableRateLimit": True,
-            "options": {"defaultType": "linear"},
-        })
+    with _EX_LOCK:
+        if _exchange is None:
+            if not API_KEY or not API_SECRET:
+                raise RuntimeError("Hiányzó BYBIT_API_KEY vagy BYBIT_API_SECRET környezeti változó!")
+            _exchange = ccxt.bybit({
+                "apiKey": API_KEY,
+                "secret": API_SECRET,
+                "enableRateLimit": True,
+                "options": {"defaultType": "linear"},
+            })
 
-    if not _markets_loaded or reload_markets:
-        _exchange.load_markets(reload=reload_markets)
-        _markets_loaded = True
+        if not _markets_loaded or reload_markets:
+            _exchange.load_markets(reload=reload_markets)
+            _markets_loaded = True
 
-    return _exchange
+        return _exchange
 
 
 def to_linear_symbol(symbol: str) -> str:
     return symbol if ":USDT" in symbol else f"{symbol}:USDT"
+
+
+def _opt_pos_float(val) -> float | None:
+    if val in (None, "", "0", 0):
+        return None
+    try:
+        x = float(val)
+        return x if math.isfinite(x) and x > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _extract_order_fee(obj: dict) -> float:
@@ -154,6 +167,23 @@ def _resolve_order_fill(
 
 
 # ==============================================================================
+def invalidate_trading_state() -> None:
+    """Azonnali cache-ürítés pozíciónyitás, zárás vagy TP/SL módosítás után."""
+    with _STATE_LOCK:
+        _STATE_CACHE["ts"] = 0.0
+
+
+def get_trading_state(force: bool = False) -> dict:
+    """Szerveroldalon cache-elt Bybit számla- és pozícióállapot."""
+    with _STATE_LOCK:
+        now = time.monotonic()
+        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
+            _STATE_CACHE["val"] = fetch_live_trading_state()
+            _STATE_CACHE["ts"] = now
+        return _STATE_CACHE["val"]
+
+
+# ==============================================================================
 def send_ioc_limit_order(
     symbol: str,
     side: str,
@@ -234,6 +264,7 @@ def send_ioc_limit_order(
                 "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt).",
             }
 
+        invalidate_trading_state()
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if is_buy else "SHORT"
         tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
@@ -263,7 +294,15 @@ def send_ioc_limit_order(
 
 
 # ==============================================================================
-def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl_pct: float = 0.01, tp_pct: float = 0.01, margin_mode: str = "cross") -> dict:
+def send_market_order(
+    symbol: str,
+    side: str,
+    qty: float,
+    leverage: int = 20,
+    sl_pct: float = 0.01,
+    tp_pct: float = 0.01,
+    margin_mode: str = "cross",
+) -> dict:
     """Piaci (Market) linear megbízás TP/SL paraméterekkel."""
     side_clean = side.lower().strip()
     if side_clean not in {"buy", "sell"}:
@@ -315,6 +354,7 @@ def send_market_order(symbol: str, side: str, qty: float, leverage: int = 20, sl
         init_fee = _extract_order_fee(order)
         filled, avg_px, fee_cost = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px, init_fee)
 
+        invalidate_trading_state()
         filled_qty = filled if filled > 0 else norm_qty
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if is_buy else "SHORT"
@@ -411,6 +451,7 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
         if not closed_legs:
             return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol}: Nincs nyitott pozíció a lezáráshoz."}
 
+        invalidate_trading_state()
         verb = "50% lezárva" if abs(frac - 0.5) < 1e-6 else ("részlegesen lezárva" if is_partial else "pozíció lezárva")
         msg = f"{symbol} {verb} ({', '.join(closed_legs)}){_fmt_exec_fee(total_close_fee)}"
         log.info("[CLOSE OK] %s", msg)
@@ -431,7 +472,7 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
 
 # ==============================================================================
 def fetch_live_trading_state() -> dict:
-    """Lekéri a Bybit USDT egyenleget és az aktív linear pozíciókat (nyitási + becsült zárási díjakkal)."""
+    """Lekéri a Bybit USDT egyenleget és az aktív linear pozíciókat (tiszta becsült díj + ciklus realizált PnL)."""
     try:
         ex = get_bybit_linear()
         bal = ex.fetch_balance()
@@ -468,16 +509,21 @@ def fetch_live_trading_state() -> dict:
             entry_px = float(p.get("entryPrice") or info.get("avgPrice") or 0.0)
             mark_px = float(p.get("markPrice") or info.get("markPrice") or 0.0)
             lev = p.get("leverage") or info.get("leverage") or ""
-            tp_raw = p.get("takeProfitPrice") or info.get("takeProfit") or ""
-            sl_raw = p.get("stopLossPrice") or info.get("stopLoss") or ""
+            tp_px = _opt_pos_float(p.get("takeProfitPrice") or info.get("takeProfit"))
+            sl_px = _opt_pos_float(p.get("stopLossPrice") or info.get("stopLoss"))
             upnl = float(p.get("unrealizedPnl") or info.get("unrealisedPnl") or 0.0)
             notional = abs(float(p.get("notional") or info.get("positionValue") or (contracts * mark_px)))
+            entry_notional = contracts * entry_px if entry_px > 0 else notional
             upnl_pct = (upnl / notional * 100.0) if notional > 0 else None
             init_margin = float(p.get("initialMargin") or info.get("positionIM") or 0.0)
 
-            cur_realised_raw = info.get("curRealisedPnl")
-            cur_realised_pnl = float(cur_realised_raw) if cur_realised_raw not in (None, "") else -(notional * TAKER_FEE_RATE)
+            est_open_fee = entry_notional * TAKER_FEE_RATE
             est_close_fee = notional * TAKER_FEE_RATE
+            est_fee_pnl = -(est_open_fee + est_close_fee)  # Tiszta becsült nyitó + záró taker díj
+
+            cur_realised_raw = info.get("curRealisedPnl")
+            cur_realised_pnl = float(cur_realised_raw) if cur_realised_raw not in (None, "") else -est_open_fee
+            # Teljes ciklus kumulált realizált eredménye (részleges zárások PnL + funding + díjak - becsült záró díj)
             total_fee_pnl = cur_realised_pnl - est_close_fee
 
             total_notional += notional
@@ -491,14 +537,16 @@ def fetch_live_trading_state() -> dict:
                 "leverage": int(float(lev)) if lev not in (None, "") else None,
                 "entry_price": entry_px,
                 "mark_price": mark_px,
-                "tp_price": float(tp_raw) if tp_raw not in (None, "", "0", 0) and float(tp_raw) > 0 else None,
-                "sl_price": float(sl_raw) if sl_raw not in (None, "", "0", 0) and float(sl_raw) > 0 else None,
+                "tp_price": tp_px,
+                "sl_price": sl_px,
                 "notional": notional,
                 "initial_margin": init_margin if init_margin > 0 else None,
                 "upnl": upnl,
                 "upnl_pct": upnl_pct,
-                "cur_realised_pnl": cur_realised_pnl,
+                "est_open_fee": est_open_fee,
                 "est_close_fee": est_close_fee,
+                "est_fee_pnl": est_fee_pnl,
+                "cur_realised_pnl": cur_realised_pnl,
                 "total_fee_pnl": total_fee_pnl,
             })
 
@@ -520,30 +568,26 @@ def fetch_live_trading_state() -> dict:
         return {
             "ok": False,
             "error": str(e),
-            "summary": {"free_usdt": 0.0, "total_usdt": 0.0, "used_usdt": 0.0, "total_notional": 0.0, "total_upnl": 0.0, "open_count": 0},
+            "summary": {
+                "free_usdt": 0.0,
+                "total_usdt": 0.0,
+                "used_usdt": 0.0,
+                "total_notional": 0.0,
+                "total_upnl": 0.0,
+                "open_count": 0,
+            },
             "positions": [],
         }
 
 
 # ==============================================================================
-def invalidate_trading_state() -> None:
-    """Azonnali cache-ürítés pozíciónyitás, zárás vagy TP/SL módosítás után."""
-    with _STATE_LOCK:
-        _STATE_CACHE["ts"] = 0.0
-
-
-def get_trading_state(force: bool = False) -> dict:
-    """Szerveroldalon cache-elt (4s TTL) Bybit számla- és pozícióállapot."""
-    with _STATE_LOCK:
-        now = time.monotonic()
-        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
-            _STATE_CACHE["val"] = fetch_live_trading_state()
-            _STATE_CACHE["ts"] = now
-        return _STATE_CACHE["val"]
-
-
-# ==============================================================================
-def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float | None = None, fallback_sl: float | None = None, fallback_tp: float | None = None) -> dict:
+def update_linear_tpsl(
+    symbol: str,
+    sl_pct: float | None = None,
+    tp_pct: float | None = None,
+    fallback_sl: float | None = None,
+    fallback_tp: float | None = None,
+) -> dict:
     """Módosítja egy meglévő Bybit V5 linear pozíció Stop Loss és/vagy Take Profit szintjét."""
     state = fetch_live_trading_state()
     if not state.get("ok"):
@@ -564,6 +608,8 @@ def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float |
     ccxt_sym = to_linear_symbol(clean_sym)
     if ccxt_sym not in ex.markets:
         ex = get_bybit_linear(reload_markets=True)
+        if ccxt_sym not in ex.markets:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Unsupported linear pair ({ccxt_sym})."}
     market = ex.market(ccxt_sym)
 
     params: dict = {"category": "linear", "symbol": market["id"], "tpslMode": "Full", "positionIdx": 0}
@@ -607,6 +653,7 @@ def update_linear_tpsl(symbol: str, sl_pct: float | None = None, tp_pct: float |
             else:
                 raise
 
+        invalidate_trading_state()
         return {
             "ok": True,
             "status": "filled",
