@@ -1,4 +1,4 @@
-// 2026.12.11  17.00
+// 2026.12.17  14.00
 (() => {
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
@@ -78,8 +78,23 @@
                 out.push({ time: r.time, value: Number(v) });
             }
         }
-        return out;
-    }
+        return out;}
+
+    
+    function extractBandPoints(rows, key) {
+        const out = [];
+        let hasVal = false;
+        for (const r of rows) {
+            const v = r[key];
+            if (v !== null && v !== undefined && !Number.isNaN(Number(v))) {
+                out.push({ time: r.time, value: Number(v) });
+                hasVal = true;
+            } else {
+                out.push({ time: r.time });
+            }
+        }
+        return hasVal ? out : [];}
+
 
     function applyPositionLines(state, levelObj) {
         if (!state || !state.candleSeries) return;
