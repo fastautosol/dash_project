@@ -291,7 +291,7 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
 
     return _pg_pl(f"""
         WITH base AS (
-            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, bid1_size, ask1_size, turnover24h, price_24h_pcnt, max_leverage,
+            SELECT symbol, asset_type, timestamp, close, volume, bid, ask, turnover24h, price_24h_pcnt, max_leverage,
                 COALESCE(oi_value, oi * COALESCE(mark_price, close)) AS oi_usdt
             FROM bronze.bybit_candles
             WHERE timestamp >= NOW() - INTERVAL '90 minutes'
