@@ -143,26 +143,73 @@ def calc_active_tpsl_pct(pos: dict | None) -> tuple[float | None, int | None]:
 # =========================================================
 # 3. TECHNICAL INDICATORS & POLARS PIPELINE
 # =========================================================
-def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN) -> pl.DataFrame:
-    """Smoothed Heikin Ashi: EMA(OHLC) -> Heikin Ashi."""
+def add_smoothed_ha(
+    df: pl.DataFrame,
+    length: int = SHA_LEN,
+    atr_len: int = SHA_ATR_LEN,
+    atr_mult: float = SHA_ATR_MULT,
+) -> pl.DataFrame:
+    """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
     sm = df.select(*[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")])
     o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
+    raw_c = df["close"].to_list()
+
+    prev_close = pl.col("close").shift(1)
+    atr_list = (
+        df.select(
+            pl.max_horizontal(
+                pl.col("high") - pl.col("low"),
+                (pl.col("high") - prev_close).abs(),
+                (pl.col("low") - prev_close).abs(),
+            )
+            .ewm_mean(alpha=1.0 / atr_len, adjust=False)
+            .alias("atr")
+        )["atr"]
+        .to_list()
+    )
 
     ha_o, ha_h, ha_l, ha_c = [], [], [], []
+    band_bull, band_bear = [], []
+    trend = 0  # 1 = bull (alsó zöld vonal), -1 = bear (felső piros vonal)
+
     for i in range(len(c)):
         hc = (o[i] + h[i] + l[i] + c[i]) / 4.0
         ho = (o[i] + c[i]) / 2.0 if i == 0 else (ha_o[-1] + ha_c[-1]) / 2.0
+        hh = max(h[i], ho, hc)
+        hl = min(l[i], ho, hc)
         ha_o.append(ho)
+        ha_h.append(hh)
+        ha_l.append(hl)
         ha_c.append(hc)
-        ha_h.append(max(h[i], ho, hc))
-        ha_l.append(min(l[i], ho, hc))
+
+        atr_i = atr_list[i]
+        px = raw_c[i]
+        if atr_i is None or px is None or math.isnan(atr_i) or math.isnan(px):
+            band_bull.append(None)
+            band_bear.append(None)
+            continue
+
+        upper = hh + atr_mult * atr_i
+        lower = hl - atr_mult * atr_i
+
+        if trend == 0:
+            trend = 1 if px >= hc else -1
+        elif trend == -1 and px > upper:
+            trend = 1
+        elif trend == 1 and px < lower:
+            trend = -1
+
+        band_bull.append(lower if trend == 1 else None)
+        band_bear.append(upper if trend == -1 else None)
 
     return df.with_columns(
         pl.Series("sha_open", ha_o, dtype=pl.Float64),
         pl.Series("sha_high", ha_h, dtype=pl.Float64),
         pl.Series("sha_low", ha_l, dtype=pl.Float64),
-        pl.Series("sha_close", ha_c, dtype=pl.Float64))
-
+        pl.Series("sha_close", ha_c, dtype=pl.Float64),
+        pl.Series("sha_band_bull", band_bull, dtype=pl.Float64),
+        pl.Series("sha_band_bear", band_bear, dtype=pl.Float64),
+    )
 
 _add_smoothed_ha = add_smoothed_ha
 
