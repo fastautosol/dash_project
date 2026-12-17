@@ -1,13 +1,20 @@
-# 2026.12.08  12.00 — MEXC USDT-M Swap Trading & Account Engine
+# 2026.12.17 19.00 — MEXC USDT-M Swap Trading & Account Engine
 import logging
+import math
 import os
+import threading
 import time
 import ccxt
 
 log = logging.getLogger("mexc_trading")
 
-API_KEY    = os.getenv("MEXC_API_KEY", "")
-API_SECRET = os.getenv("MEXC_API_SECRET", "")
+API_KEY       = os.getenv("MEXC_API_KEY", "")
+API_SECRET    = os.getenv("MEXC_API_SECRET", "")
+
+STATE_TTL_SEC = float(os.getenv("MEXC_STATE_TTL", "10.0"))  # < POS_REFRESH_MS (15s), közös cache mexc_crypto + mexc_stocks
+_STATE_CACHE: dict = {"ts": 0.0, "val": None}
+_STATE_LOCK = threading.Lock()
+_EX_LOCK = threading.Lock()
 
 _exchange: ccxt.mexc | None = None
 _markets_loaded: bool = False
@@ -15,25 +22,36 @@ _markets_loaded: bool = False
 
 def get_mexc_swap(reload_markets: bool = False) -> ccxt.mexc:
     global _exchange, _markets_loaded
-    if _exchange is None:
-        if not API_KEY or not API_SECRET:
-            raise RuntimeError("Missing MEXC_API_KEY or MEXC_API_SECRET environment variables!")
-        _exchange = ccxt.mexc({
-            "apiKey": API_KEY,
-            "secret": API_SECRET,
-            "enableRateLimit": True,
-            "options": {"defaultType": "swap"},
-        })
+    with _EX_LOCK:
+        if _exchange is None:
+            if not API_KEY or not API_SECRET:
+                raise RuntimeError("Missing MEXC_API_KEY or MEXC_API_SECRET environment variables!")
+            _exchange = ccxt.mexc({
+                "apiKey": API_KEY,
+                "secret": API_SECRET,
+                "enableRateLimit": True,
+                "options": {"defaultType": "swap"},
+            })
 
-    if not _markets_loaded or reload_markets:
-        _exchange.load_markets(reload=reload_markets)
-        _markets_loaded = True
+        if not _markets_loaded or reload_markets:
+            _exchange.load_markets(reload=reload_markets)
+            _markets_loaded = True
 
-    return _exchange
+        return _exchange
 
 
 def to_linear_symbol(symbol: str) -> str:
     return symbol if ":USDT" in symbol else f"{symbol}:USDT"
+
+
+def _opt_pos_float(val) -> float | None:
+    if val in (None, "", "0", 0):
+        return None
+    try:
+        x = float(val)
+        return x if math.isfinite(x) and x > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _coin_to_contracts(ex: ccxt.mexc, ccxt_sym: str, coin_qty: float) -> tuple[float, float]:
@@ -102,6 +120,22 @@ def _resolve_order_fill(
             log.warning("[FETCH TRADES WARN] %s (%s): %s", symbol, order_id, trade_err)
 
     return filled, avg_px
+
+
+def invalidate_trading_state() -> None:
+    """Clear shared state cache immediately after order/close/TP-SL actions."""
+    with _STATE_LOCK:
+        _STATE_CACHE["ts"] = 0.0
+
+
+def get_trading_state(force: bool = False) -> dict:
+    """Shared server-side cached MEXC account and positions state."""
+    with _STATE_LOCK:
+        now = time.monotonic()
+        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
+            _STATE_CACHE["val"] = fetch_live_trading_state()
+            _STATE_CACHE["ts"] = now
+        return _STATE_CACHE["val"]
 
 
 def send_ioc_limit_order(
@@ -189,6 +223,7 @@ def send_ioc_limit_order(
                 "message": f"{symbol}: Unfilled (price exceeded {max_slippage * 100:.2f}% slippage limit).",
             }
 
+        invalidate_trading_state()
         filled_coins = filled * contract_size
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if is_buy else "SHORT"
@@ -290,6 +325,7 @@ def send_market_order(
         avg_px = float(order.get("average") or 0.0)
         filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
 
+        invalidate_trading_state()
         filled_contracts = filled if filled > 0 else norm_contracts
         filled_coins = filled_contracts * contract_size
         entry_px = avg_px if avg_px > 0 else ref_price
@@ -339,10 +375,8 @@ def _fetch_position_stop_order(
                 continue
 
             so_id = str(item["id"]) if item.get("id") not in (None, "") else None
-            raw_tp = item.get("takeProfitPrice")
-            raw_sl = item.get("stopLossPrice")
-            tp_px = float(raw_tp) if raw_tp not in (None, "", "0", 0) and float(raw_tp) > 0 else None
-            sl_px = float(raw_sl) if raw_sl not in (None, "", "0", 0) and float(raw_sl) > 0 else None
+            tp_px = _opt_pos_float(item.get("takeProfitPrice"))
+            sl_px = _opt_pos_float(item.get("stopLossPrice"))
             return so_id, tp_px, sl_px
     except Exception as e:
         log.debug("[STOPORDER LIST WARN] %s: %s", market_id, e)
@@ -368,6 +402,7 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
         market = ex.market(ccxt_sym)
         raw_positions = ex.fetch_positions(symbols=[ccxt_sym])
         closed_legs = []
+        closed_pos_ids: list[str | int | None] = []
         any_remaining = False
 
         for p in raw_positions:
@@ -400,12 +435,20 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
                 amount=norm_contracts,
                 params={"reduceOnly": True},
             )
+            order_id = str(order.get("id") or "")
+            filled = float(order.get("filled") or 0.0)
+            avg_px = float(order.get("average") or 0.0)
+            _, resolved_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
+
+            pid = info.get("positionId")
+            if pid not in closed_pos_ids:
+                closed_pos_ids.append(pid)
 
             if (contracts - norm_contracts) > 1e-9:
                 any_remaining = True
 
-            avg_px = order.get("average") or order.get("price") or p.get("markPrice") or info.get("fairPrice")
-            px_txt = f" @ {avg_px}" if avg_px else ""
+            final_px = resolved_px if resolved_px > 0 else (order.get("price") or p.get("markPrice") or info.get("fairPrice"))
+            px_txt = f" @ {final_px}" if final_px else ""
             coins_closed = norm_contracts * c_size
             closed_legs.append(f"{pos_lbl} {coins_closed:g} ({norm_contracts:g} ct){px_txt}")
 
@@ -413,13 +456,17 @@ def close_linear_position(symbol: str, fraction: float = 1.0) -> dict:
             return {"ok": False, "status": "error", "symbol": symbol, "side": action_lbl, "message": f"{symbol}: No open position to close."}
 
         if not any_remaining:
-            try:
-                so_id, _, _ = _fetch_position_stop_order(ex, market["id"])
-                if so_id:
-                    ex.contractPrivatePostStoporderCancel([{"stopPlanOrderId": int(so_id)}])
-            except Exception as cleanup_err:
-                log.debug("[CLOSE STOP CLEANUP WARN] %s: %s", ccxt_sym, cleanup_err)
+            canceled_ids: set[str] = set()
+            for pid in (closed_pos_ids or [None]):
+                try:
+                    so_id, _, _ = _fetch_position_stop_order(ex, market["id"], pid)
+                    if so_id and so_id not in canceled_ids:
+                        ex.contractPrivatePostStoporderCancel([{"stopPlanOrderId": int(so_id)}])
+                        canceled_ids.add(so_id)
+                except Exception as cleanup_err:
+                    log.debug("[CLOSE STOP CLEANUP WARN] %s (posId=%s): %s", ccxt_sym, pid, cleanup_err)
 
+        invalidate_trading_state()
         verb = "50% closed" if abs(frac - 0.5) < 1e-6 else ("partially closed" if is_partial else "position closed")
         msg = f"{symbol} {verb} ({', '.join(closed_legs)})"
         log.info("[CLOSE OK] %s", msg)
@@ -511,10 +558,8 @@ def fetch_live_trading_state() -> dict:
             upnl_pct = (upnl / notional * 100.0) if notional > 0 else None
 
             so_id, ord_tp, ord_sl = _fetch_position_stop_order(ex, market_id, pos_id)
-            tp_raw = p.get("takeProfitPrice") or info.get("takeProfitPrice")
-            sl_raw = p.get("stopLossPrice") or info.get("stopLossPrice")
-            tp_px = float(tp_raw) if tp_raw not in (None, "", "0", 0) and float(tp_raw) > 0 else ord_tp
-            sl_px = float(sl_raw) if sl_raw not in (None, "", "0", 0) and float(sl_raw) > 0 else ord_sl
+            tp_px = _opt_pos_float(p.get("takeProfitPrice") or info.get("takeProfitPrice")) or ord_tp
+            sl_px = _opt_pos_float(p.get("stopLossPrice") or info.get("stopLossPrice")) or ord_sl
 
             total_notional += notional
             total_upnl += upnl
@@ -593,6 +638,10 @@ def update_linear_tpsl(
     is_long = side == "LONG"
     ex = get_mexc_swap()
     ccxt_sym = to_linear_symbol(clean_sym)
+    if ccxt_sym not in ex.markets:
+        ex = get_mexc_swap(reload_markets=True)
+        if ccxt_sym not in ex.markets:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Unsupported swap pair ({ccxt_sym})."}
     market = ex.market(ccxt_sym)
     norm_contracts = float(ex.amount_to_precision(ccxt_sym, contracts))
 
@@ -672,6 +721,7 @@ def update_linear_tpsl(
                 place_payload["takeProfitPrice"] = new_tp
             ex.contractPrivatePostStoporderPlace(place_payload)
 
+        invalidate_trading_state()
         return {
             "ok": True,
             "status": "filled",
@@ -688,3 +738,4 @@ def update_linear_tpsl(
             "status": "error",
             "message": f"{clean_sym} TP/SL update failed: {exc}",
         }
+
