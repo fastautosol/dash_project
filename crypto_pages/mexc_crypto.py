@@ -164,7 +164,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                 style={**TRADE_INPUT_STYLE, "minWidth": "45px", "flex": "1"},
             ),
             dbc.Input(id={"type": "mexc-sl-pct-input", "symbol": sym}, type="number",
-                value=sl_val, min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
+                value=sl_val, min=-10.0, max=5.0, step=0.5, debounce=True, placeholder="SL%", size="sm",
                 style={**TRADE_INPUT_STYLE, "width": "55px", "flexShrink": "0", "borderColor": "#5c2b2e"},
             ),
             dbc.Input(id={"type": "mexc-tp-pct-input", "symbol": sym}, type="number",
@@ -490,13 +490,17 @@ def load_mexc_chart_data(_, symbols):
     return {"charts": fetch_candles(symbols)}
 
 
-def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
+def _parse_pct_input(raw_val, default_pct: float = 0.01, allow_negative: bool = False) -> float:
     if raw_val in (None, ""):
         return 0.0
     try:
-        return max(0.0, float(raw_val)) / 100.0
+        val = float(raw_val)
     except (TypeError, ValueError):
         return default_pct
+    if not math.isfinite(val):
+        return default_pct
+    return (val if allow_negative else max(0.0, val)) / 100.0
+
 
 
 @callback(
@@ -559,8 +563,9 @@ def handle_mexc_trade_button_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, 
         updated_log = [log_entry] + list(trade_log or [])[: MAX_LOG_ENTRIES - 1]
         return _build_trade_toast(log_entry), updated_log, no_update
 
-    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
-    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
+    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01, allow_negative=True)
+    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01, allow_negative=False)
+
 
     res = send_market_order(symbol=symbol, side=side, qty=qty, leverage=leverage, sl_pct=sl_pct, tp_pct=tp_pct)
 
@@ -653,13 +658,21 @@ def handle_mexc_tpsl_input_change(_, __, trade_log, active_levels):
     raw_val = ctx.triggered[0].get("value")
     if raw_val in (None, ""):
         return no_update, no_update, no_update
+    try:
+        raw_f = float(raw_val)
+    except (TypeError, ValueError):
+        return no_update, no_update, no_update
+    if not math.isfinite(raw_f):
+        return no_update, no_update, no_update
+
     cur_sl_pct, cur_tp_pct = calc_active_tpsl_pct(pos_lvl)
-    if input_type == "mexc-sl-pct-input" and cur_sl_pct is not None and abs(float(raw_val) - cur_sl_pct) < 1e-6:
+    if input_type == "sl-pct-input" and cur_sl_pct is not None and abs(raw_f - cur_sl_pct) < 1e-6:
         return no_update, no_update, no_update
-    if input_type == "mexc-tp-pct-input" and cur_tp_pct is not None and abs(float(raw_val) - cur_tp_pct) < 1e-6:
+    if input_type == "tp-pct-input" and cur_tp_pct is not None and abs(raw_f - cur_tp_pct) < 1e-6:
         return no_update, no_update, no_update
-    
-    pct = _parse_pct_input(raw_val, default_pct=0.01)
+
+    pct = _parse_pct_input(raw_f, default_pct=0.01, allow_negative=(input_type == "mexc-sl-pct-input"))
+
 
     res = update_linear_tpsl(symbol=symbol,
         sl_pct=pct if input_type == "mexc-sl-pct-input" else None,
