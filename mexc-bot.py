@@ -1,4 +1,4 @@
-# 2026.12.16 19.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
+# 2026.12.17 8.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -33,9 +33,9 @@ DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
 CRYPTO_SYMBOLS: list[str] = [
-    'BTC/USDT', 'ETH/USDT', 'FRAX/USDT', 'FILECOIN/USDT',  'ZKSYNC/USDT', 'PI/USDT', 'TAKE/USDT', 'SKYAI/USDT', 'BROK/USDT', 'DODO/USDT',
-    'ETCHY/USDT', 'NES/USDT', 'AIN/USDT', 'LISTA/USDT', 'AGT/USDT', 'MONAD/USDT', 'MANTRA/USDT', 'RAY/USDT', 'ONE/USDT', 'PLAY/USDT', 
-    'MARSCOIN/USDT', 'PENGU/USDT', 'BULLA/USDT', 'FLOAT/USDT', 'AIA/USDT', 'BEAMX/USDT']
+    'BTC/USDT', 'HOME/USDT', 'FRAX/USDT', 'FILECOIN/USDT',  'ZKSYNC/USDT', 'PI/USDT', 'TAKE/USDT', 'SKYAI/USDT', 'AVNT/USDT', 'SYRUP/USDT',
+    'SOON/USDT', 'BIO/USDT', 'AIN/USDT', 'LISTA/USDT', 'AGT/USDT', 'MONAD/USDT', 'MANTRA/USDT', 'RAY/USDT', 'SKY/USDT', 'NMR/USDT', 
+    'MARSCOIN/USDT', 'PENGU/USDT', 'ZEN/USDT', 'FLOAT/USDT', 'AIA/USDT', 'BEAMX/USDT']
 
 
 STOCK_SYMBOLS: list[str] = [
