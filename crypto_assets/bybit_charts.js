@@ -316,6 +316,7 @@
             candleSeries,
             shaSeries,
             seriesMap,
+            shaBandPool: [],
             priceLines: [],
             resizeObserver,
             initializedFit: false,
@@ -359,8 +360,7 @@
             const showSha = activeIndicators.has("sha50");
             state.shaSeries.applyOptions({ priceFormat });
             state.shaSeries.setData(showSha ? (data.sha50 || []) : []);
-            state.seriesMap.sha_band_bull.setData(showSha ? extractBandPoints(indRows, "sha_band_bull") : []);
-            state.seriesMap.sha_band_bear.setData(showSha ? extractBandPoints(indRows, "sha_band_bear") : []);
+            applyShaBands(state, indRows, showSha);
 
             state.seriesMap.ema50.setData(activeIndicators.has("ema50") ? extractLinePoints(indRows, "ema50") : []);
             state.seriesMap.sma50.setData(activeIndicators.has("sma50") ? extractLinePoints(indRows, "sma50") : []);
