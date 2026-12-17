@@ -1,4 +1,4 @@
-# 2026.12.17 9.00 — Bybit Core Data Engine, Formatting & Polars Indicators
+# 2026.12.17 12.00 — Bybit Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
@@ -25,11 +25,13 @@ WARMUP_CANDLES = 150      # Warmup bars for SMA/BB/DC50 and EMA50
 FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 60))
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
 SHA_LEN        = 50       # Smoothed Heikin Ashi EMA length
+SHA_ATR_LEN    = 50       # Wilder ATR length for SHA50 breakout band
+SHA_ATR_MULT   = 1.25     # Fixed ATR multiplier (k)
 
 _SYMBOLS_CACHE_TTL = 3600.0
 _SYMBOLS_CACHE: dict[str, tuple[float, set[str]]] = {}
 
-_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap"]
+_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap", "sha_band_bull", "sha_band_bear"]
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
 duck_conn = duckdb.connect()
