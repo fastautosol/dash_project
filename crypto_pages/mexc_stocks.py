@@ -1,8 +1,7 @@
-# 2026.12.16 18.00  — MEXC Stocks / TradFi Screener & Lightweight Charts Dash Page
+# 2026.12.17 18.00  — MEXC Stocks / TradFi Screener & Lightweight Charts Dash Page
 import inspect
 import math
 import time
-import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -13,10 +12,10 @@ import dash_bootstrap_components as dbc
 
 try:
     from crypto_assets.mexc_func import (CANDLE_MINUTES, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from crypto_assets.mexc_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
+    from crypto_assets.mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from mexc_trading import (send_market_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
+    from mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
 
 try:
     from crypto_assets.mexc_func import fetch_symbols_by_asset_type
@@ -75,24 +74,6 @@ INDICATOR_OPTIONS = [
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"},
 ]
-
-
-# =========================================================
-# 2. SERVER-SIDE LIVE STATE CACHE & DATA FILTERING
-# =========================================================
-_STATE_CACHE = {"ts": 0.0, "val": None}
-_STATE_LOCK = threading.Lock()
-_SCREENER_PARAMS = set(inspect.signature(fetch_screener_df).parameters.keys())
-
-
-def get_trading_state(force: bool = False) -> dict:
-    with _STATE_LOCK:
-        now = time.monotonic()
-        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
-            _STATE_CACHE["val"] = fetch_live_trading_state()
-            _STATE_CACHE["ts"] = now
-        return _STATE_CACHE["val"]
-
 
 def _get_filtered_stocks_df() -> pl.DataFrame:
     """Lekéri a MEXC TradFi/Stock instrumentumokat 24h forgalom szerint csökkenő sorrendben."""
