@@ -1,4 +1,4 @@
-# 2026.12.17 8.00 — Dynamic Linear WebSocket Candles Bot (memory-hardened ccxt.pro + fast SQL upsert)
+# 2026.12.17 18.00 — Dynamic Linear WebSocket Candles Bot (memory-hardened ccxt.pro + fast SQL upsert)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -33,22 +33,28 @@ PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
-TIMEFRAME          = "3m"
-MIN_LEVERAGE       = 20.0
-MIN_TURNOVER       = 1_000_000 # USDT / 24h (linear párokra)
+TIMEFRAME              = "3m"
+MIN_LEVERAGE           = 20.0
 
-POLL_INTERVAL      = 15        # Másodperc a DB mentések között
-TICKER_INTERVAL    = 15        # Másodperc a ticker + aktív lista frissítése között
-BACKFILL_INTERVAL  = 180       # Másodperc a historikus backfill ellenőrzések között
-MARKET_REFRESH_SEC = 3600      # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
-CLEANUP_HOURS      = 30        # Megőrzött adatok hossza (óra)
+POLL_INTERVAL          = 15         # Crypto DB upsert (mp)
+UPSERT_OFFSET_SEC      = 0          # :00, :15, :30, :45
+STOCK_UPSERT_INTERVAL  = 30         # TradFi/xStocks DB upsert (mp) — :00, :30
+TICKER_INTERVAL        = 60         # REST fetch_tickers (mp)
+TICKER_OFFSET_SEC      = 20         # :20
+UNIVERSE_SYNC_INTERVAL = 300        # Aktív párlista + WS sync (mp)
+UNIVERSE_MIN_ENTER     = 1_200_000  # Hiszterézis belépés (USDT / 24h)
+UNIVERSE_MIN_EXIT      = 800_000    # Hiszterézis kilépés (USDT / 24h)
+BACKFILL_INTERVAL      = 300        # Külön háttér backfill (mp)
+BACKFILL_OFFSET_SEC    = 35         # :35
+MARKET_REFRESH_SEC     = 3600       # 1 óra (piaci univerzum / tőkeáttétel újratöltése)
+CLEANUP_HOURS          = 30         # Megőrzött adatok hossza (óra)
 
-WS_MAX_AGE         = 7200      # 2 óránként WS kliens frissítés (ccxt.pro / aiohttp buffer ürítés)
-WS_MAX_STALE       = 15        # Ennyi sikertelen unwatch után WS kliens reset
-UPSERT_CHUNK_SIZE  = 500       # 500 * 27 = 13 500 paraméter (< 65 535 PG limit)
+WS_MAX_AGE             = 7200       # 2 óránként WS kliens frissítés (ccxt.pro / aiohttp buffer ürítés)
+WS_MAX_STALE           = 15         # Ennyi sikertelen unwatch után WS kliens reset
+UPSERT_CHUNK_SIZE      = 500        # 500 * 25 = 12 500 paraméter (< 65 535 PG limit)
 
-DATASET_NAME       = "bronze"
-TABLE_NAME         = "bybit_candles"
+DATASET_NAME           = "bronze"
+TABLE_NAME             = "bybit_candles"
 
 CANDLE_COLS = (
     "symbol", "timestamp", "asset_type", "market_type", "max_leverage", "open", "high", "low", "close", "volume",
@@ -65,6 +71,14 @@ def _trim_memory() -> None:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except Exception:
         pass
+
+
+def _next_aligned_delay(interval_sec: int, offset_sec: int = 0) -> float:
+    shifted = (time.time() - offset_sec) % interval_sec
+    delay = interval_sec - shifted
+    if delay < 0.5:
+        delay += interval_sec
+    return delay
 
 
 def _f(value, default=None):
@@ -105,7 +119,8 @@ class MarketState:
         self.ws_created_at: float = time.time()
         self.stale_unwatches: int = 0
         self.last_market_refresh: float = 0.0
-        self.last_backfill: float = 0.0
+        self.last_universe_sync: float = 0.0
+        self.last_stock_bucket: int = -1
         self.last_cleanup: float = 0.0
         self.pipeline_lock = asyncio.Lock()
         self.schema_ready: bool = False
@@ -131,7 +146,13 @@ async def fetch_eligible_markets(ex_linear: ccxtpro.bybit) -> dict[str, dict]:
             continue
 
         norm_sym = f"{m['base']}/{m['quote']}"
-        eligible[norm_sym] = {"symbol": norm_sym, "ccxt_symbol": ccxt_sym, "asset_type": _classify_asset_type(info), "market_type": "linear", "max_leverage": lev}
+        eligible[norm_sym] = {
+            "symbol": norm_sym,
+            "ccxt_symbol": ccxt_sym,
+            "asset_type": _classify_asset_type(info),
+            "market_type": "linear",
+            "max_leverage": lev,
+        }
 
     return eligible
 
@@ -190,7 +211,10 @@ async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
     added = sorted(active_syms - current_syms)
     for i, sym in enumerate(added):
         meta = state.active_markets[sym]
-        state.ws_tasks[sym] = asyncio.create_task(watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05), name=f"ws-{sym}")
+        state.ws_tasks[sym] = asyncio.create_task(
+            watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05),
+            name=f"ws-{sym}",
+        )
 
 
 async def recycle_ws_client(ex_linear: ccxtpro.bybit, reason: str) -> ccxtpro.bybit:
@@ -233,40 +257,53 @@ async def refresh_ticker_loop(ex_holder: dict[str, ccxtpro.bybit]) -> None:
                 log.info("[MARKETS] Eligible linear (>=%.0fx): %d", MIN_LEVERAGE, len(state.eligible_markets))
 
             tickers_raw = await ex_linear.fetch_tickers(params={"category": "linear"})
-            new_active: dict[str, dict] = {}
-            new_tickers: dict[str, dict] = {}
+            should_sync = (not state.active_markets) or ((now - state.last_universe_sync) >= UNIVERSE_SYNC_INTERVAL)
 
-            for norm_sym, meta in state.eligible_markets.items():
-                tk = tickers_raw.get(meta["ccxt_symbol"])
-                if not tk:
-                    continue
-                info = tk.get("info") or {}
-                turnover = _f(info.get("turnover24h"), 0.0)
-                if turnover < MIN_TURNOVER:
-                    continue
+            if should_sync:
+                cur_active = set(state.active_markets.keys())
+                new_active: dict[str, dict] = {}
+                new_tickers: dict[str, dict] = {}
 
-                new_active[norm_sym] = meta
-                new_tickers[norm_sym] = tk
+                for norm_sym, meta in state.eligible_markets.items():
+                    tk = tickers_raw.get(meta["ccxt_symbol"])
+                    if not tk:
+                        continue
+                    info = tk.get("info") or {}
+                    turnover = _f(info.get("turnover24h"), 0.0)
+                    threshold = UNIVERSE_MIN_EXIT if norm_sym in cur_active else UNIVERSE_MIN_ENTER
+                    if turnover < threshold:
+                        continue
+                    new_active[norm_sym] = meta
+                    new_tickers[norm_sym] = tk
 
-            state.active_markets = new_active
-            state.ticker_cache = new_tickers
+                state.active_markets = new_active
+                state.ticker_cache = new_tickers
+                state.last_universe_sync = now
+            else:
+                for norm_sym, meta in list(state.active_markets.items()):
+                    tk = tickers_raw.get(meta["ccxt_symbol"])
+                    if tk:
+                        state.ticker_cache[norm_sym] = tk
 
             if (now - state.ws_created_at) >= WS_MAX_AGE or state.stale_unwatches >= WS_MAX_STALE:
                 reason = f"age={int(now - state.ws_created_at)}s, stale={state.stale_unwatches}"
                 ex_holder["client"] = await recycle_ws_client(ex_linear, reason)
                 ex_linear = ex_holder["client"]
-            else:
+            elif should_sync:
                 await sync_ws_tasks(ex_linear)
 
             cached = sum(len(c) for tfs in ex_linear.ohlcvs.values() for c in tfs.values())
-            log.debug("[TICKER] Active linear pairs: %d | WS tasks: %d | ccxt cached bars: %d", len(new_active), len(state.ws_tasks), cached)
+            log.debug(
+                "[TICKER] Active: %d | WS: %d | cached bars: %d | sync=%s",
+                len(state.active_markets), len(state.ws_tasks), cached, should_sync,
+            )
 
         except asyncio.CancelledError:
             raise
         except Exception as e:
             log.warning("[TICKER] Refresh failed: %s", e)
 
-        await asyncio.sleep(TICKER_INTERVAL)
+        await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET_SEC))
 
 
 # =========================
@@ -330,27 +367,29 @@ def _fast_sql_upsert(pipeline, rows: list[dict]) -> None:
                     else:
                         params.append(r.get(c))
 
-            sql = (f"INSERT INTO {qualified} ({cols_sql}) VALUES {values_sql} ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}")
+            sql = f"INSERT INTO {qualified} ({cols_sql}) VALUES {values_sql} ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
             client.execute_sql(sql, *params)
 
 
 # =========================
 # DB WRITER, BACKFILL & CLEANUP
 # =========================
-async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
+async def db_writer_loop(pipeline) -> None:
     while True:
-        delay = POLL_INTERVAL - (time.time() % POLL_INTERVAL)
-        if delay < 1.0:
-            delay += POLL_INTERVAL
-        log.debug("[WAIT] Next cycle in %.1f seconds.", delay)
-        await asyncio.sleep(delay)
+        await asyncio.sleep(_next_aligned_delay(POLL_INTERVAL, UPSERT_OFFSET_SEC))
 
         now = time.time()
         now_utc = datetime.now(UTC)
+        stock_bucket = int((now + 1.0) // STOCK_UPSERT_INTERVAL)
+        include_stocks = stock_bucket != state.last_stock_bucket
+
         records: list[dict] = []
         pending_marks: list[tuple[str, int, tuple]] = []
 
         for norm_sym, meta in list(state.active_markets.items()):
+            if meta["asset_type"] == "tradfi" and not include_stocks:
+                continue
+
             bars_map = state.ohlcv.get(norm_sym)
             if not bars_map:
                 continue
@@ -359,14 +398,25 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
             info = ticker.get("info") or {}
             sym_flushed = state.flushed_bars.setdefault(norm_sym, {})
 
+            bid = _f(info.get("bid1Price") or ticker.get("bid"))
+            ask = _f(info.get("ask1Price") or ticker.get("ask"))
+            mark_p = _f(info.get("markPrice"))
+            turnover = _f(info.get("turnover24h"), 0.0)
+            funding = _f(info.get("fundingRate") or info.get("lastFundingRate"))
+            oi = _f(info.get("openInterest"))
+
             sorted_ts = sorted(bars_map.keys())
             latest_ts = sorted_ts[-1]
 
             for ts_ms in sorted_ts:
                 bar = bars_map[ts_ms]
-                bar_sig = (bar[1], bar[2], bar[3], bar[4], bar[5])
-                # A már lezárt, változatlan gyertyát nem küldjük el újra 15 mp-enként
-                if ts_ms != latest_ts and sym_flushed.get(ts_ms) == bar_sig:
+                o, h, l, c, v = _f(bar[1], 0.0), _f(bar[2], 0.0), _f(bar[3], 0.0), _f(bar[4], 0.0), _f(bar[5], 0.0)
+                if ts_ms == latest_ts:
+                    bar_sig = (o, h, l, c, v, bid, ask, mark_p, turnover, funding, oi)
+                else:
+                    bar_sig = (o, h, l, c, v)
+
+                if sym_flushed.get(ts_ms) == bar_sig:
                     continue
 
                 pending_marks.append((norm_sym, ts_ms, bar_sig))
@@ -376,23 +426,23 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
                     "asset_type":     meta["asset_type"],
                     "market_type":    meta["market_type"],
                     "max_leverage":   meta["max_leverage"],
-                    "open":           _f(bar[1], 0.0),
-                    "high":           _f(bar[2], 0.0),
-                    "low":            _f(bar[3], 0.0),
-                    "close":          _f(bar[4], 0.0),
-                    "volume":         _f(bar[5], 0.0),
-                    "mark_price":     _f(info.get("markPrice")),
+                    "open":           o,
+                    "high":           h,
+                    "low":            l,
+                    "close":          c,
+                    "volume":         v,
+                    "mark_price":     mark_p,
                     "index_price":    _f(info.get("indexPrice")),
                     "high_24h":       _f(info.get("highPrice24h")),
                     "low_24h":        _f(info.get("lowPrice24h")),
-                    "bid":            _f(info.get("bid1Price") or ticker.get("bid")),
-                    "ask":            _f(info.get("ask1Price") or ticker.get("ask")),
+                    "bid":            bid,
+                    "ask":            ask,
                     "vwap":           _f(ticker.get("vwap")),
-                    "turnover24h":    _f(info.get("turnover24h"), 0.0),
+                    "turnover24h":    turnover,
                     "prev_price_1h":  _f(info.get("prevPrice1h")),
                     "price_24h_pcnt": _f(info.get("price24hPcnt")),
-                    "funding":        _f(info.get("fundingRate") or info.get("lastFundingRate")),
-                    "oi":             _f(info.get("openInterest")),
+                    "funding":        funding,
+                    "oi":             oi,
                     "oi_value":       _f(info.get("openInterestValue")),
                 })
 
@@ -401,7 +451,14 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
                 async with state.pipeline_lock:
                     t0 = time.perf_counter()
                     if not state.schema_ready:
-                        await asyncio.to_thread(run_dlt_pipeline, pipeline, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
+                        await asyncio.to_thread(
+                            run_dlt_pipeline,
+                            pipeline,
+                            records,
+                            table_name=TABLE_NAME,
+                            write_disposition="merge",
+                            primary_key=["symbol", "timestamp"],
+                        )
                         await asyncio.to_thread(_ensure_unique_index, pipeline)
                         state.schema_ready = True
                         _trim_memory()
@@ -419,17 +476,17 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
                             for old_ts in sorted(f_map.keys())[:-4]:
                                 del f_map[old_ts]
 
-                    log.debug("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
+                    if include_stocks:
+                        state.last_stock_bucket = stock_bucket
 
-                    if now - state.last_backfill >= BACKFILL_INTERVAL:
-                        await async_bybit_candles_backfill(markets=list(state.active_markets.values()), raw_markets=ex_holder["client"].markets, schema_already_ready=state.schema_ready)
-                        state.last_backfill = time.time()
-                        _trim_memory()
-                        log.info("")
-                        log.info("----- Bybit Bot Cycle (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
-
+                    log.debug(
+                        "[DB] %d candles saved (%d pairs, stocks=%s, %.2fs)",
+                        len(records), len(state.active_markets), include_stocks, time.perf_counter() - t0,
+                    )
             except Exception as e:
-                log.error("[DB] Upsert / post-hook failed: %s", e)
+                log.error("[DB] Upsert failed: %s", e)
+        elif include_stocks:
+            state.last_stock_bucket = stock_bucket
 
         if now - state.last_cleanup >= 3600:
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
@@ -449,6 +506,27 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
             state.last_cleanup = now
 
 
+async def backfill_loop(ex_holder: dict[str, ccxtpro.bybit]) -> None:
+    while not (state.schema_ready and state.active_markets):
+        await asyncio.sleep(2)
+
+    while True:
+        try:
+            await async_bybit_candles_backfill(
+                markets=list(state.active_markets.values()),
+                raw_markets=ex_holder["client"].markets,
+                schema_already_ready=state.schema_ready,
+            )
+            _trim_memory()
+            log.info("----- Bybit Backfill (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.error("[BACKFILL] Failed: %s", e)
+
+        await asyncio.sleep(_next_aligned_delay(BACKFILL_INTERVAL, BACKFILL_OFFSET_SEC))
+
+
 # =========================
 # MAIN + SUPERVISOR
 # =========================
@@ -456,7 +534,11 @@ async def main() -> None:
     ex_holder = {"client": _create_bybit_client()}
     state.ws_created_at = time.time()
 
-    pipeline = dlt.pipeline(pipeline_name="bybit_bot", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
+    pipeline = dlt.pipeline(
+        pipeline_name="bybit_bot",
+        destination=dlt.destinations.postgres(credentials=DB_URL),
+        dataset_name=DATASET_NAME,
+    )
     logging.getLogger("dlt").setLevel(logging.WARNING)
     try:
         _drop_stale_packages(pipeline)
@@ -465,7 +547,9 @@ async def main() -> None:
 
     tasks = [
         asyncio.create_task(refresh_ticker_loop(ex_holder), name="ticker-loop"),
-        asyncio.create_task(db_writer_loop(pipeline, ex_holder), name="db-writer")]
+        asyncio.create_task(db_writer_loop(pipeline), name="db-writer"),
+        asyncio.create_task(backfill_loop(ex_holder), name="backfill-loop"),
+    ]
 
     try:
         await asyncio.gather(*tasks)
@@ -498,9 +582,13 @@ async def run_forever() -> None:
             state.ohlcv.clear()
             state.flushed_bars.clear()
             state.ws_tasks.clear()
+            state.last_stock_bucket = -1
+            state.last_universe_sync = 0.0
+
 
 if __name__ == "__main__":
     try:
         asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("[STOP] Bot stopped by user.")
+
