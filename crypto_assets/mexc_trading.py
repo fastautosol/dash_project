@@ -12,6 +12,8 @@ API_KEY       = os.getenv("MEXC_API_KEY", "")
 API_SECRET    = os.getenv("MEXC_API_SECRET", "")
 
 STATE_TTL_SEC = float(os.getenv("MEXC_STATE_TTL", "10.0"))  # < POS_REFRESH_MS (15s), közös cache mexc_crypto + mexc_stocks
+SL_REF_BUFFER = 0.001                                       # 0.10% biztonsági puffer a referenciaárhoz képest
+
 _STATE_CACHE: dict = {"ts": 0.0, "val": None}
 _STATE_LOCK = threading.Lock()
 _EX_LOCK = threading.Lock()
@@ -122,6 +124,20 @@ def _resolve_order_fill(
     return filled, avg_px
 
 
+def _get_sl_ref_price(ex: ccxt.mexc, ccxt_sym: str, is_long: bool, mark_px: float) -> float:
+    candidates = [mark_px] if mark_px > 0 else []
+    try:
+        ob = ex.fetch_order_book(ccxt_sym, limit=5)
+        book_side = ob.get("bids") if is_long else ob.get("asks")
+        if book_side and float(book_side[0][0]) > 0:
+            candidates.append(float(book_side[0][0]))
+    except Exception as ob_err:
+        log.debug("[SL REF OB WARN] %s: %s", ccxt_sym, ob_err)
+    if not candidates:
+        return 0.0
+    return min(candidates) if is_long else max(candidates)
+
+
 def invalidate_trading_state() -> None:
     """Clear shared state cache immediately after order/close/TP-SL actions."""
     with _STATE_LOCK:
@@ -138,121 +154,6 @@ def get_trading_state(force: bool = False) -> dict:
         return _STATE_CACHE["val"]
 
 
-def send_ioc_limit_order(
-    symbol: str,
-    side: str,
-    qty: float,
-    leverage: int = 20,
-    sl_pct: float = 0.01,
-    tp_pct: float = 0.01,
-    max_slippage: float = 0.0005,
-    margin_mode: str = "cross",
-) -> dict:
-    side_clean = side.lower().strip()
-    if side_clean not in {"buy", "sell"}:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Invalid side: {side}"}
-
-    if qty is None or float(qty) <= 0:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "Quantity must be greater than 0."}
-
-    try:
-        ex = get_mexc_swap()
-        ccxt_sym = to_linear_symbol(symbol)
-
-        if ccxt_sym not in ex.markets:
-            ex = get_mexc_swap(reload_markets=True)
-            if ccxt_sym not in ex.markets:
-                return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"Unsupported swap pair: {ccxt_sym}"}
-
-        set_symbol_leverage(ex, ccxt_sym, int(leverage), margin_mode=margin_mode)
-
-        ob = ex.fetch_order_book(ccxt_sym, limit=5)
-        best_bid = float(ob["bids"][0][0])
-        best_ask = float(ob["asks"][0][0])
-
-        is_buy = side_clean == "buy"
-        ref_price = best_ask if is_buy else best_bid
-        raw_limit = best_ask * (1.0 + max_slippage) if is_buy else best_bid * (1.0 - max_slippage)
-
-        norm_contracts, contract_size = _coin_to_contracts(ex, ccxt_sym, float(qty))
-        if norm_contracts <= 0:
-            return {
-                "ok": False,
-                "status": "error",
-                "symbol": symbol,
-                "side": side_clean,
-                "message": f"{symbol}: Rounded contract size is 0 (1 contract = {contract_size:g} coins).",
-            }
-
-        limit_price = float(ex.price_to_precision(ccxt_sym, raw_limit))
-        order_params: dict = {"timeInForce": "IOC"}
-
-        tp_price: float | None = None
-        if tp_pct is not None and float(tp_pct) > 0:
-            raw_tp = ref_price * (1.0 + float(tp_pct)) if is_buy else ref_price * (1.0 - float(tp_pct))
-            tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
-            order_params["takeProfitPrice"] = tp_price
-
-        sl_price: float | None = None
-        if sl_pct is not None and float(sl_pct) > 0:
-            raw_sl = ref_price * (1.0 - float(sl_pct)) if is_buy else ref_price * (1.0 + float(sl_pct))
-            sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
-            order_params["stopLossPrice"] = sl_price
-
-        order = ex.create_order(
-            symbol=ccxt_sym,
-            type="limit",
-            side=side_clean,
-            amount=norm_contracts,
-            price=limit_price,
-            params=order_params,
-        )
-
-        order_id = str(order.get("id") or "")
-        filled = float(order.get("filled") or 0.0)
-        avg_px = float(order.get("average") or 0.0)
-        filled, avg_px = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px)
-
-        if filled <= 0:
-            return {
-                "ok": False,
-                "status": "slippage",
-                "symbol": symbol,
-                "side": side_clean,
-                "leverage": int(leverage),
-                "message": f"{symbol}: Unfilled (price exceeded {max_slippage * 100:.2f}% slippage limit).",
-            }
-
-        invalidate_trading_state()
-        filled_coins = filled * contract_size
-        entry_px = avg_px if avg_px > 0 else ref_price
-        direction_lbl = "LONG" if is_buy else "SHORT"
-        tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
-        sl_txt = f"{sl_price}" if sl_price is not None else "OFF"
-        msg = f"{symbol} {direction_lbl} {filled_coins:g} ({filled:g} ct) @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}"
-        log.info("[ORDER OK] %s", msg)
-
-        return {
-            "ok": True,
-            "status": "filled",
-            "symbol": symbol,
-            "ccxt_symbol": ccxt_sym,
-            "side": side_clean,
-            "leverage": int(leverage),
-            "filled": filled_coins,
-            "filled_contracts": filled,
-            "entry_price": entry_px,
-            "tp_price": tp_price,
-            "sl_price": sl_price,
-            "order_id": order_id,
-            "message": msg,
-        }
-
-    except Exception as e:
-        log.exception("[ORDER ERROR] %s", symbol)
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} error: {e}"}
-
-
 def send_market_order(
     symbol: str,
     side: str,
@@ -262,13 +163,29 @@ def send_market_order(
     tp_pct: float = 0.01,
     margin_mode: str = "cross",
 ) -> dict:
-    """Place a MEXC USDT-M Swap market order with TP/SL levels (qty in base coins)."""
+    """Place a MEXC USDT-M Swap market order with mandatory TP/SL levels (qty in base coins)."""
     side_clean = side.lower().strip()
     if side_clean not in {"buy", "sell"}:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Invalid side: {side}"}
 
-    if qty is None or float(qty) <= 0:
+    try:
+        qty_f = float(qty)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "Quantity must be a valid number."}
+
+    if not math.isfinite(qty_f) or qty_f <= 0:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "Quantity must be greater than 0."}
+
+    try:
+        sl_pct_f = float(sl_pct)
+        tp_pct_f = float(tp_pct)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Invalid TP/SL% value."}
+
+    if not math.isfinite(sl_pct_f) or sl_pct_f <= 0:
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: SL% must be > 0 when opening a position (got {sl_pct_f * 100:g}%)."}
+    if not math.isfinite(tp_pct_f) or tp_pct_f <= 0:
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: TP% must be > 0 when opening a position (got {tp_pct_f * 100:g}%)."}
 
     try:
         ex = get_mexc_swap()
@@ -288,7 +205,7 @@ def send_market_order(
         is_buy = side_clean == "buy"
         ref_price = best_ask if is_buy else best_bid
 
-        norm_contracts, contract_size = _coin_to_contracts(ex, ccxt_sym, float(qty))
+        norm_contracts, contract_size = _coin_to_contracts(ex, ccxt_sym, qty_f)
         if norm_contracts <= 0:
             return {
                 "ok": False,
@@ -298,20 +215,17 @@ def send_market_order(
                 "message": f"{symbol}: Rounded contract size is 0 (1 contract = {contract_size:g} coins).",
             }
 
-        order_params: dict = {}
+        raw_tp = ref_price * (1.0 + tp_pct_f) if is_buy else ref_price * (1.0 - tp_pct_f)
+        raw_sl = ref_price * (1.0 - sl_pct_f) if is_buy else ref_price * (1.0 + sl_pct_f)
+        if raw_tp <= 0 or raw_sl <= 0:
+            return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Invalid TP/SL price."}
 
-        tp_price: float | None = None
-        if tp_pct is not None and float(tp_pct) > 0:
-            raw_tp = ref_price * (1.0 + float(tp_pct)) if is_buy else ref_price * (1.0 - float(tp_pct))
-            tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
-            order_params["takeProfitPrice"] = tp_price
+        tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
+        sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
+        if tp_price <= 0 or sl_price <= 0:
+            return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Rounded TP/SL price is <= 0."}
 
-        sl_price: float | None = None
-        if sl_pct is not None and float(sl_pct) > 0:
-            raw_sl = ref_price * (1.0 - float(sl_pct)) if is_buy else ref_price * (1.0 + float(sl_pct))
-            sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
-            order_params["stopLossPrice"] = sl_price
-
+        order_params = {"takeProfitPrice": tp_price, "stopLossPrice": sl_price}
         order = ex.create_order(
             symbol=ccxt_sym,
             type="market",
@@ -330,9 +244,7 @@ def send_market_order(
         filled_coins = filled_contracts * contract_size
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if is_buy else "SHORT"
-        tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
-        sl_txt = f"{sl_price}" if sl_price is not None else "OFF"
-        msg = f"{symbol} {direction_lbl} {filled_coins:g} ({filled_contracts:g} ct) @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}"
+        msg = f"{symbol} {direction_lbl} {filled_coins:g} ({filled_contracts:g} ct) @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}"
         log.info("[MARKET ORDER OK] %s", msg)
 
         return {
@@ -619,7 +531,10 @@ def update_linear_tpsl(
     fallback_sl: float | None = None,
     fallback_tp: float | None = None,
 ) -> dict:
-    """Update Stop Loss and/or Take Profit levels on an existing MEXC USDT-M Swap position."""
+    """Update MEXC USDT-M Swap SL/TP (SL: + risk, 0.0 = entry, - profit lock; disabling disabled)."""
+    if sl_pct is None and tp_pct is None:
+        return {"ok": False, "status": "error", "message": f"{symbol}: No TP/SL parameter provided."}
+
     state = fetch_live_trading_state()
     if not state.get("ok"):
         return {"ok": False, "status": "error", "message": f"{symbol}: {state.get('error', 'MEXC API error')}"}
@@ -645,52 +560,87 @@ def update_linear_tpsl(
     market = ex.market(ccxt_sym)
     norm_contracts = float(ex.amount_to_precision(ccxt_sym, contracts))
 
-    new_sl = pos.get("sl_price") if pos.get("sl_price") is not None else fallback_sl
-    new_tp = pos.get("tp_price") if pos.get("tp_price") is not None else fallback_tp
+    new_sl = pos.get("sl_price") if pos.get("sl_price") is not None else _opt_pos_float(fallback_sl)
+    new_tp = pos.get("tp_price") if pos.get("tp_price") is not None else _opt_pos_float(fallback_tp)
     changed_parts = []
 
     if sl_pct is not None:
-        if sl_pct > 0:
-            raw_sl = entry * (1.0 - sl_pct) if is_long else entry * (1.0 + sl_pct)
-            sl_str = ex.price_to_precision(ccxt_sym, raw_sl)
-            new_sl = float(sl_str)
-            changed_parts.append(f"SL={sl_str} ({sl_pct * 100:.2f}%)")
-        else:
-            new_sl = None
-            changed_parts.append("SL=OFF")
+        try:
+            sl_pct_f = float(sl_pct)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid SL% value."}
+        if not math.isfinite(sl_pct_f):
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Non-finite SL% value."}
+        if abs(sl_pct_f) < 1e-12:
+            sl_pct_f = 0.0
+
+        raw_sl = entry if sl_pct_f == 0.0 else (entry * (1.0 - sl_pct_f) if is_long else entry * (1.0 + sl_pct_f))
+        if raw_sl <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid SL price for {sl_pct_f * 100:.2f}%."}
+
+        sl_str = ex.price_to_precision(ccxt_sym, raw_sl)
+        sl_price = float(sl_str)
+        if sl_price <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Rounded SL price is <= 0."}
+
+        ref_px = _get_sl_ref_price(ex, ccxt_sym, is_long, float(pos.get("mark_price") or 0.0))
+        if ref_px <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Current price unavailable for SL validation."}
+        ref_str = ex.price_to_precision(ccxt_sym, ref_px)
+
+        if is_long and sl_price >= ref_px * (1.0 - SL_REF_BUFFER):
+            return {
+                "ok": False,
+                "status": "error",
+                "message": f"{clean_sym}: No room for SL {sl_pct_f * 100:.2f}% (target {sl_str} >= ref {ref_str} - {SL_REF_BUFFER * 100:.2f}%).",
+            }
+        if not is_long and sl_price <= ref_px * (1.0 + SL_REF_BUFFER):
+            return {
+                "ok": False,
+                "status": "error",
+                "message": f"{clean_sym}: No room for SL {sl_pct_f * 100:.2f}% (target {sl_str} <= ref {ref_str} + {SL_REF_BUFFER * 100:.2f}%).",
+            }
+
+        new_sl = sl_price
+        tag = " | BE" if sl_pct_f == 0.0 else (" | lock" if sl_pct_f < 0 else "")
+        changed_parts.append(f"SL={sl_str} ({sl_pct_f * 100:.2f}%{tag})")
 
     if tp_pct is not None:
-        if tp_pct > 0:
-            raw_tp = entry * (1.0 + tp_pct) if is_long else entry * (1.0 - tp_pct)
-            tp_str = ex.price_to_precision(ccxt_sym, raw_tp)
-            new_tp = float(tp_str)
-            changed_parts.append(f"TP={tp_str} ({tp_pct * 100:.2f}%)")
-        else:
-            new_tp = None
-            changed_parts.append("TP=OFF")
+        try:
+            tp_pct_f = float(tp_pct)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid TP% value."}
+        if not math.isfinite(tp_pct_f) or tp_pct_f <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: TP% must be > 0."}
+
+        raw_tp = entry * (1.0 + tp_pct_f) if is_long else entry * (1.0 - tp_pct_f)
+        if raw_tp <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid TP price for {tp_pct_f * 100:.2f}%."}
+
+        tp_str = ex.price_to_precision(ccxt_sym, raw_tp)
+        tp_price = float(tp_str)
+        if tp_price <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Rounded TP price is <= 0."}
+
+        new_tp = tp_price
+        changed_parts.append(f"TP={tp_str} ({tp_pct_f * 100:.2f}%)")
 
     so_id = pos.get("stop_order_id")
     pos_id = pos.get("position_id")
 
     try:
-        if new_tp is None and new_sl is None:
-            if so_id:
-                ex.contractPrivatePostStoporderCancel([{"stopPlanOrderId": int(so_id)}])
-        elif so_id:
+        if so_id:
             change_payload: dict = {"stopPlanOrderId": int(so_id)}
             if new_sl is not None:
                 change_payload["stopLossPrice"] = new_sl
-            elif sl_pct is not None:
-                change_payload["stopLossPrice"] = 0
-
             if new_tp is not None:
                 change_payload["takeProfitPrice"] = new_tp
-            elif tp_pct is not None:
-                change_payload["takeProfitPrice"] = 0
 
             try:
                 ex.contractPrivatePostStoporderChangePrice(change_payload)
             except Exception as chg_err:
+                if not pos_id:
+                    raise
                 log.debug("[TPSL CHANGE_PRICE FALLBACK] %s: %s", clean_sym, chg_err)
                 ex.contractPrivatePostStoporderCancel([{"stopPlanOrderId": int(so_id)}])
                 place_payload: dict = {
@@ -738,4 +688,5 @@ def update_linear_tpsl(
             "status": "error",
             "message": f"{clean_sym} TP/SL update failed: {exc}",
         }
+
 
