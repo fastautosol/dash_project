@@ -1,4 +1,4 @@
-# 2026.12.17 8.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
+# 2026.12.17 19.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -33,24 +33,28 @@ DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
 CRYPTO_SYMBOLS: list[str] = [
-    'BTC/USDT', 'HOME/USDT', 'FRAX/USDT', 'FILECOIN/USDT',  'ZKSYNC/USDT', 'PI/USDT', 'TAKE/USDT', 'SKYAI/USDT', 'AVNT/USDT', 'SYRUP/USDT',
-    'BR/USDT', 'BIO/USDT', 'AIN/USDT', 'LISTA/USDT', 'AGT/USDT', 'MONAD/USDT', 'MANTRA/USDT', 'RAY/USDT', 'SKY/USDT', 'NMR/USDT', 
-    'MARSCOIN/USDT', 'PENGU/USDT', 'ZEN/USDT', 'FLOAT/USDT', 'AIA/USDT', 'BEAMX/USDT']
-
+    'BTC/USDT', 'HOME/USDT', 'FRAX/USDT', 'FILECOIN/USDT', 'ZKSYNC/USDT', 'PI/USDT', 'TAKE/USDT', 'SKYAI/USDT', 'AVNT/USDT', 'SYRUP/USDT',
+    'BR/USDT', 'BIO/USDT', 'AIN/USDT', 'LISTA/USDT', 'AGT/USDT', 'MONAD/USDT', 'MANTRA/USDT', 'RAY/USDT', 'SKY/USDT', 'NMR/USDT',
+    'MARSCOIN/USDT', 'PENGU/USDT', 'ZEN/USDT', 'FLOAT/USDT', 'AIA/USDT', 'BEAMX/USDT',
+]
 
 STOCK_SYMBOLS: list[str] = [
     "XAU/USDT", "SILVER/USDT", "USOIL/USDT", "UKOIL/USDT", "SKHYNIXSTOCK/USDT",
     "SNDKSTOCK/USDT", "MUSTOCK/USDT", "MSTRSTOCK/USDT", "US30/USDT", "CRWVSTOCK/USDT",
     "SAMSUNGSTOCK/USDT", "SPCXSTOCK/USDT", "NBISSTOCK/USDT", "DELLSTOCK/USDT",
     "COSTSTOCK/USDT", "ASMLSTOCK/USDT", "LLYSTOCK/USDT", "SPX500/USDT",
-    "NAS100/USDT", "ANTHROPIC/USDT", "MRVLSTOCK/USDT", "TSMSTOCK/USDT", "GESTOCK/USDT", "QQQSTOCK/USDT"]
-
+    "NAS100/USDT", "ANTHROPIC/USDT", "MRVLSTOCK/USDT", "TSMSTOCK/USDT", "GESTOCK/USDT", "QQQSTOCK/USDT",
+]
 
 TIMEFRAME               = "5m"
 TF_SECONDS              = 300
 CRYPTO_UPSERT_INTERVAL  = 15        # Crypto DB upsert (mp)
+CRYPTO_UPSERT_OFFSET    = 5         # :05, :20, :35, :50
 STOCK_UPSERT_INTERVAL   = 60        # Stock DB upsert (mp)
-TICKER_INTERVAL         = 300       # Bulk REST ticker + snapshot frissítés (mp)
+STOCK_UPSERT_OFFSET     = 10        # :10
+TICKER_INTERVAL         = 60        # Bulk REST ticker frissítés (mp)
+TICKER_OFFSET           = 25        # :25
+SNAPSHOT_INTERVAL       = 300       # mexc_snapshots DB írás (mp)
 CLEANUP_HOURS           = 60        # Adatmegőrzési ablak (óra)
 KEEP_BARS               = 20        # Memóriában tartott M5 gyertyák száma (100 perc)
 
@@ -60,7 +64,8 @@ SUB_SPACING_SEC         = 0.25      # Feliratkozások közti szünet (anti-flood
 REST_TIMEOUT_MS         = 30_000
 REST_RETRIES            = 3
 REST_RETRY_BASE         = 1.5
-WS_SYMBOL_TIMEOUT       = 120       # Ennyi mp WS-csend után REST backfill (a ritkán kereskedett stockoknál ez tölti az adatot)
+WS_CRYPTO_TIMEOUT       = 120       # Crypto WS csend után REST backfill (mp)
+WS_STOCK_TIMEOUT        = 900       # Stock WS csend után ritka REST backfill (15 perc)
 WS_RESET_AFTER_FAILS    = 3
 WS_MAX_BACKOFF          = 15
 BACKFILL_CONCURRENCY    = 3
@@ -73,6 +78,14 @@ def _trim_memory() -> None:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except Exception:
         pass
+
+
+def _next_aligned_delay(interval_sec: int, offset_sec: int = 0) -> float:
+    shifted = (time.time() - offset_sec) % interval_sec
+    delay = interval_sec - shifted
+    if delay < 0.5:
+        delay += interval_sec
+    return delay
 
 
 def to_linear(symbol: str) -> str:
@@ -114,6 +127,7 @@ class MarketState:
         self.crypto_active: list[str] = []
         self.stock_active: list[str] = []
         self.last_cleanup: float = time.time()
+        self.last_snap_bucket: int = -1
         self.pipeline_lock = asyncio.Lock()
         self.candles_schema_ready: bool = False
         self.snapshots_schema_ready: bool = False
@@ -150,7 +164,6 @@ def _merge_bars(symbol: str, bars: list) -> int:
         for old_ts in sorted(sym_bars.keys())[:-KEEP_BARS]:
             del sym_bars[old_ts]
     return merged
-
 
 
 async def backfill_symbol(ex_rest: ccxtpro.mexc, symbol: str) -> bool:
@@ -203,7 +216,6 @@ async def init_markets_and_symbols(ex_rest: ccxtpro.mexc) -> None:
         f"[INIT] Validated active pairs — Crypto: {len(state.crypto_active)}/{len(CRYPTO_SYMBOLS)}, "
         f"Stocks: {len(state.stock_active)}/{len(STOCK_SYMBOLS)}"
     )
-
 
 
 async def refresh_tickers(ex_rest: ccxtpro.mexc) -> None:
@@ -283,7 +295,12 @@ class DedicatedWsClient:
             pass
 
 
-async def watch_symbol_loop(ws_mgr: DedicatedWsClient, symbol: str, ex_rest: ccxtpro.mexc) -> None:
+async def watch_symbol_loop(
+    ws_mgr: DedicatedWsClient,
+    symbol: str,
+    ex_rest: ccxtpro.mexc,
+    ws_timeout: int = WS_CRYPTO_TIMEOUT,
+) -> None:
     ws_symbol = to_linear(symbol)
     fails = 0
     needs_backfill = len(state.ohlcv.get(symbol, {})) < KEEP_BARS
@@ -299,18 +316,21 @@ async def watch_symbol_loop(ws_mgr: DedicatedWsClient, symbol: str, ex_rest: ccx
                 await ws_mgr.throttle_subscribe()
                 need_sub_throttle = False
 
-            ohlcv = await asyncio.wait_for(exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2), timeout=WS_SYMBOL_TIMEOUT)
+            ohlcv = await asyncio.wait_for(
+                exchange.watch_ohlcv(ws_symbol, timeframe=TIMEFRAME, limit=2),
+                timeout=ws_timeout,
+            )
             if ohlcv:
                 if _merge_bars(symbol, ohlcv[-2:]) > 0:
                     ws_mgr.mark_alive()
                     fails = 0
                 else:
                     await asyncio.sleep(1.0)
-                
+
         except asyncio.CancelledError:
             break
         except asyncio.TimeoutError:
-            # Nincs WS-üzenet: REST-ből pótoljuk a gyertyákat, a klienst nem resetelzük
+            # Nincs WS-üzenet: REST-ből pótoljuk a gyertyákat, a klienst nem reseteljük
             needs_backfill = True
             await asyncio.sleep(random.uniform(0.2, 1.0))
         except NetworkError as e:
@@ -466,8 +486,16 @@ def _build_dirty_candle_rows(symbols: list[str]) -> tuple[list[dict], dict[str, 
         c_size = state.contract_size_map.get(sym, 1.0)
         a_type = state.asset_type_map.get(sym, "crypto")
 
-        for ts_ms, bar in list(sym_bars.items()):
-            sig = (bar[1], bar[2], bar[3], bar[4], bar[5])
+        sorted_ts = sorted(sym_bars.keys())
+        latest_ts = sorted_ts[-1]
+
+        for ts_ms in sorted_ts:
+            bar = sym_bars[ts_ms]
+            if ts_ms == latest_ts:
+                sig = (bar[1], bar[2], bar[3], bar[4], bar[5], bid, ask, vwap, turnover24h, pct_24h, funding)
+            else:
+                sig = (bar[1], bar[2], bar[3], bar[4], bar[5])
+
             if flushed.get(ts_ms) == sig:
                 continue
 
@@ -521,12 +549,10 @@ async def candle_upsert_loop(
     interval_sec: int,
     label: str,
     trigger_alerts: bool = False,
+    offset_sec: int = 0,
 ) -> None:
     while True:
-        delay = interval_sec - (time.time() % interval_sec)
-        if delay < 0.5:
-            delay += interval_sec
-        await asyncio.sleep(delay)
+        await asyncio.sleep(_next_aligned_delay(interval_sec, offset_sec))
 
         rows, pending_flushed = _build_dirty_candle_rows(symbols)
         if not rows:
@@ -574,48 +600,55 @@ def _write_snapshots_and_cleanup(pipeline, snap_rows: list[dict], do_cleanup: bo
 
 
 async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, pipeline) -> None:
+    first_run = True
     while True:
         try:
-            await refresh_tickers(ex_rest)
-            snap_ts = datetime.now(UTC).replace(second=0, microsecond=0)
+            if not first_run:
+                await refresh_tickers(ex_rest)
+            first_run = False
+
+            now_ts = time.time()
+            snap_bucket = int(now_ts // SNAPSHOT_INTERVAL)
             snap_rows: list[dict] = []
 
-            for sym in state.crypto_active + state.stock_active:
-                t = state.ticker_cache.get(sym)
-                if not t:
-                    continue
-                info = t.get("info") or {}
-                last_p = _safe_float(t.get("last") or info.get("lastPrice"), None)
-                mark_p = _safe_float(info.get("fairPrice"), None)
-                oi = _safe_float(info.get("holdVol"), None)
-                c_size = state.contract_size_map.get(sym, 1.0)
-                oi_usdt = (oi * c_size * last_p) if (oi is not None and last_p is not None) else None
+            if snap_bucket != state.last_snap_bucket:
+                snap_ts = datetime.now(UTC).replace(second=0, microsecond=0)
+                for sym in state.crypto_active + state.stock_active:
+                    t = state.ticker_cache.get(sym)
+                    if not t:
+                        continue
+                    info = t.get("info") or {}
+                    last_p = _safe_float(t.get("last") or info.get("lastPrice"), None)
+                    mark_p = _safe_float(info.get("fairPrice"), None)
+                    oi = _safe_float(info.get("holdVol"), None)
+                    c_size = state.contract_size_map.get(sym, 1.0)
+                    oi_usdt = (oi * c_size * last_p) if (oi is not None and last_p is not None) else None
 
-                snap_rows.append({
-                    "symbol": sym,
-                    "timestamp": snap_ts,
-                    "open_interest": oi,
-                    "open_interest_usdt": oi_usdt,
-                    "funding": _safe_float(info.get("fundingRate"), None),
-                    "last_price": last_p,
-                    "mark_price": mark_p,
-                })
+                    snap_rows.append({
+                        "symbol": sym,
+                        "timestamp": snap_ts,
+                        "open_interest": oi,
+                        "open_interest_usdt": oi_usdt,
+                        "funding": _safe_float(info.get("fundingRate"), None),
+                        "last_price": last_p,
+                        "mark_price": mark_p,
+                    })
 
-            do_cleanup = (time.time() - state.last_cleanup) >= 3600
-            async with state.pipeline_lock:
-                await asyncio.to_thread(_write_snapshots_and_cleanup, pipeline, snap_rows, do_cleanup)
-            if do_cleanup:
-                state.last_cleanup = time.time()
-                log.info(f"[CLEANUP] Purged rows older than {CLEANUP_HOURS}h")
+            do_cleanup = (now_ts - state.last_cleanup) >= 3600
+            if snap_rows or do_cleanup:
+                async with state.pipeline_lock:
+                    await asyncio.to_thread(_write_snapshots_and_cleanup, pipeline, snap_rows, do_cleanup)
+                if snap_rows:
+                    state.last_snap_bucket = snap_bucket
+                if do_cleanup:
+                    state.last_cleanup = now_ts
+                    log.info(f"[CLEANUP] Purged rows older than {CLEANUP_HOURS}h")
 
             _trim_memory()
         except Exception as e:
             log.warning(f"[TICKER/SNAP] Cycle failed: {type(e).__name__}: {e}")
 
-        delay = TICKER_INTERVAL - (time.time() % TICKER_INTERVAL)
-        if delay < 1.0:
-            delay += TICKER_INTERVAL
-        await asyncio.sleep(delay)
+        await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET))
 
 
 # =========================
@@ -632,7 +665,7 @@ async def main() -> None:
     await init_markets_and_symbols(ex_rest)
     await refresh_tickers(ex_rest)
 
-    # Kezdeti M5 historikus feltöltés párhuzamosan (max 4 szálon)
+    # Kezdeti M5 historikus feltöltés párhuzamosan (max BACKFILL_CONCURRENCY szálon)
     all_symbols = state.crypto_active + state.stock_active
     log.info(f"[INIT] Backfilling last {KEEP_BARS} M5 bars for {len(all_symbols)} pairs...")
     await asyncio.gather(*(backfill_symbol(ex_rest, sym) for sym in all_symbols))
@@ -651,24 +684,39 @@ async def main() -> None:
     tasks: list[asyncio.Task] = [
         asyncio.create_task(crypto_ws.watchdog_loop(), name="ws-crypto-watchdog"),
         asyncio.create_task(
-            candle_upsert_loop(pipeline, state.crypto_active, CRYPTO_UPSERT_INTERVAL, "CRYPTO", trigger_alerts=True),
+            candle_upsert_loop(
+                pipeline,
+                state.crypto_active,
+                CRYPTO_UPSERT_INTERVAL,
+                "CRYPTO",
+                trigger_alerts=True,
+                offset_sec=CRYPTO_UPSERT_OFFSET,
+            ),
             name="db-crypto-upsert",
         ),
         asyncio.create_task(
-            candle_upsert_loop(pipeline, state.stock_active, STOCK_UPSERT_INTERVAL, "STOCK", trigger_alerts=False),
+            candle_upsert_loop(
+                pipeline,
+                state.stock_active,
+                STOCK_UPSERT_INTERVAL,
+                "STOCK",
+                trigger_alerts=False,
+                offset_sec=STOCK_UPSERT_OFFSET,
+            ),
             name="db-stock-upsert",
         ),
         asyncio.create_task(ticker_snapshot_loop(ex_rest, pipeline), name="ticker-snapshot-loop"),
     ]
 
     for sym in state.crypto_active:
-        tasks.append(asyncio.create_task(watch_symbol_loop(crypto_ws, sym, ex_rest), name=f"ws-crypto-{sym}"))
+        tasks.append(asyncio.create_task(watch_symbol_loop(crypto_ws, sym, ex_rest, WS_CRYPTO_TIMEOUT), name=f"ws-crypto-{sym}"))
     for sym in state.stock_active:
-        tasks.append(asyncio.create_task(watch_symbol_loop(stock_ws, sym, ex_rest), name=f"ws-stock-{sym}"))
+        tasks.append(asyncio.create_task(watch_symbol_loop(stock_ws, sym, ex_rest, WS_STOCK_TIMEOUT), name=f"ws-stock-{sym}"))
 
     log.info(
-        f"[READY] Running 2 dedicated WS clients | Crypto: {len(state.crypto_active)} ({CRYPTO_UPSERT_INTERVAL}s) | "
-        f"Stocks: {len(state.stock_active)} ({STOCK_UPSERT_INTERVAL}s)"
+        f"[READY] Running 2 dedicated WS clients | Crypto: {len(state.crypto_active)} ({CRYPTO_UPSERT_INTERVAL}s +{CRYPTO_UPSERT_OFFSET}s) | "
+        f"Stocks: {len(state.stock_active)} ({STOCK_UPSERT_INTERVAL}s +{STOCK_UPSERT_OFFSET}s) | "
+        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s | Snap: {SNAPSHOT_INTERVAL}s"
     )
 
     try:
