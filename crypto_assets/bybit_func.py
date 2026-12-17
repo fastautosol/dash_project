@@ -26,7 +26,7 @@ FETCH_HOURS    = max(1, -(-((MAX_CANDLES + WARMUP_CANDLES) * CANDLE_MINUTES) // 
 MAX_SPREAD_BPS = 10.0     # Max bid-ask spread filter in bps (0.10%)
 SHA_LEN        = 50       # Smoothed Heikin Ashi EMA length
 SHA_ATR_LEN    = 50       # Wilder ATR length for SHA50 breakout band
-SHA_ATR_MULT   = 1.03     # Fixed ATR multiplier (k)
+SHA_ATR_MULT   = 0.75     # Fixed ATR multiplier (k)
 
 _SYMBOLS_CACHE_TTL = 3600.0
 _SYMBOLS_CACHE: dict[str, tuple[float, set[str]]] = {}
