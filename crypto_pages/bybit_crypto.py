@@ -1,4 +1,4 @@
-# 2026.12.16 18.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.17 18.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -20,7 +20,7 @@ except ImportError:
 # =========================================================
 MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
-POS_REFRESH_MS   = 5_000
+POS_REFRESH_MS   = 15_000
 CHART_REFRESH_MS = 15_000
 
 CARD_STYLE = {
