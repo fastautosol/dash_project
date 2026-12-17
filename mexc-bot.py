@@ -459,8 +459,6 @@ def _build_dirty_candle_rows(symbols: list[str]) -> tuple[list[dict], dict[str, 
 
         bid = _safe_float(t.get("bid") or t_info.get("bid1"), None)
         ask = _safe_float(t.get("ask") or t_info.get("ask1"), None)
-        bid1_size = _safe_float(t.get("bidVolume") or t_info.get("bid1Size"), None)
-        ask1_size = _safe_float(t.get("askVolume") or t_info.get("ask1Size"), None)
         vwap = _safe_float(t.get("vwap"), None)
         turnover24h = _safe_float(t.get("quoteVolume") or t_info.get("amount24"), 0.0)
         funding = _safe_float(t_info.get("fundingRate"), None)
