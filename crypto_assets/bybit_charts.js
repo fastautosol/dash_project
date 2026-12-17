@@ -244,6 +244,8 @@
             dc_upper: addLine(chart, { ...baseLineOpts, color: "rgba(244, 114, 182, 0.55)" }),
             dc_middle: addLine(chart, { ...baseLineOpts, color: "rgba(244, 114, 182, 0.30)" }),
             dc_lower: addLine(chart, { ...baseLineOpts, color: "rgba(244, 114, 182, 0.55)" }),
+            sha_band_bull: addLine(chart, { ...baseLineOpts, color: "rgba(34, 197, 94, 0.75)" }),
+            sha_band_bear: addLine(chart, { ...baseLineOpts, color: "rgba(239, 68, 68, 0.75)" }),
         };
 
         const resizeObserver = new ResizeObserver((entries) => {
