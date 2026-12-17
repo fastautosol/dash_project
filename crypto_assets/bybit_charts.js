@@ -81,19 +81,73 @@
         return out;}
 
     
-    function extractBandPoints(rows, key) {
-        const out = [];
-        let hasVal = false;
+    const BAND_COLORS = {
+        bull: "rgba(34, 197, 94, 0.75)",
+        bear: "rgba(239, 68, 68, 0.75)",
+    };
+
+    const BAND_LINE_OPTS = {
+        lineWidth: 1,
+        lastValueVisible: false,
+        priceLineVisible: false,
+        crosshairMarkerVisible: false,
+    };
+
+    function extractBandSegments(rows) {
+        const segments = [];
+        let cur = null;
+
         for (const r of rows) {
-            const v = r[key];
-            if (v !== null && v !== undefined && !Number.isNaN(Number(v))) {
-                out.push({ time: r.time, value: Number(v) });
-                hasVal = true;
+            const bull = r.sha_band_bull;
+            const bear = r.sha_band_bear;
+            const hasBull = bull !== null && bull !== undefined && !Number.isNaN(Number(bull));
+            const hasBear = bear !== null && bear !== undefined && !Number.isNaN(Number(bear));
+
+            if (hasBull) {
+                if (!cur || cur.side !== "bull") {
+                    cur = { side: "bull", points: [] };
+                    segments.push(cur);
+                }
+                cur.points.push({ time: r.time, value: Number(bull) });
+            } else if (hasBear) {
+                if (!cur || cur.side !== "bear") {
+                    cur = { side: "bear", points: [] };
+                    segments.push(cur);
+                }
+                cur.points.push({ time: r.time, value: Number(bear) });
             } else {
-                out.push({ time: r.time });
+                cur = null;
             }
         }
-        return hasVal ? out : [];}
+
+        // 1 pontos szegmensből a LineSeries nem rajzol szakaszt
+        return segments.filter((s) => s.points.length >= 2);
+    }
+
+    function applyShaBands(state, indRows, showSha) {
+        if (!Array.isArray(state.shaBandPool)) {
+            state.shaBandPool = [];
+        }
+
+        const segments = showSha ? extractBandSegments(indRows) : [];
+
+        for (let i = 0; i < segments.length; i++) {
+            const seg = segments[i];
+            let series = state.shaBandPool[i];
+            if (!series) {
+                series = addLine(state.chart, { ...BAND_LINE_OPTS, color: BAND_COLORS[seg.side] });
+                state.shaBandPool.push(series);
+            } else {
+                series.applyOptions({ color: BAND_COLORS[seg.side] });
+            }
+            series.setData(seg.points);
+        }
+
+        for (let i = segments.length; i < state.shaBandPool.length; i++) {
+            state.shaBandPool[i].setData([]);
+        }
+    }
+
 
 
     function applyPositionLines(state, levelObj) {
