@@ -1,4 +1,4 @@
-# 2026.12.11 19.00 — Bybit Core Data Engine, Formatting & Polars Indicators
+# 2026.12.17 9.00 — Bybit Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
@@ -159,12 +159,10 @@ def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN) -> pl.DataFrame:
         pl.Series("sha_open", ha_o, dtype=pl.Float64),
         pl.Series("sha_high", ha_h, dtype=pl.Float64),
         pl.Series("sha_low", ha_l, dtype=pl.Float64),
-        pl.Series("sha_close", ha_c, dtype=pl.Float64),
-    )
+        pl.Series("sha_close", ha_c, dtype=pl.Float64))
 
 
 _add_smoothed_ha = add_smoothed_ha
-
 
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if df_symbol_pl.height == 0:
@@ -217,11 +215,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
         .tail(MAX_CANDLES)
     )
 
-    candles = (
-        processed.drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .select(["time", "open", "high", "low", "close"])
-        .to_dicts()
-    )
+    candles = (processed.drop_nulls(subset=["time", "open", "high", "low", "close"]).select(["time", "open", "high", "low", "close"]).to_dicts())
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
     sha50 = (
         processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"])
@@ -231,8 +225,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
             pl.col("sha_high").alias("high"),
             pl.col("sha_low").alias("low"),
             pl.col("sha_close").alias("close"),
-        ])
-        .to_dicts()
+        ]).to_dicts()
     )
     oi_series = processed.select(["time", "oi", "oi_value"]).to_dicts() if has_oi else []
 
@@ -322,9 +315,7 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
             WHERE timestamp >= NOW() - INTERVAL '30 minutes'
             ORDER BY symbol, timestamp DESC
         )
-        SELECT *
-        FROM latest
-        {where_clause}
+        SELECT * FROM latest {where_clause}
     """)
 
 
@@ -335,11 +326,7 @@ def fetch_symbols_by_asset_type(asset_type: str) -> set[str]:
     if cached and (now - cached[0]) < _SYMBOLS_CACHE_TTL:
         return cached[1]
 
-    df = _pg_pl(f"""
-        SELECT DISTINCT symbol
-        FROM bronze.bybit_candles
-        WHERE asset_type = {_sql_lit(asset_type)}
-    """)
+    df = _pg_pl(f"SELECT DISTINCT symbol FROM bronze.bybit_candles WHERE asset_type = {_sql_lit(asset_type)}")
     if df.height == 0:
         return set()
 
