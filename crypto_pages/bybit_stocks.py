@@ -1,4 +1,4 @@
-# 2026.12.16 18.00 — Bybit xStocks (TradFi)
+# 2026.12.17 15.00 — Bybit xStocks (TradFi)
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -64,6 +64,7 @@ LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUE
 
 INDICATOR_OPTIONS = [
     {"label": " EMA50", "value": "ema50"},
+    {"label": " SHA50", "value": "sha50"},
     {"label": " SMA50", "value": "sma50"},
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
