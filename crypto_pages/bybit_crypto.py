@@ -505,13 +505,17 @@ def load_bybit_chart_data(_, symbols):
     return {"charts": fetch_candles(symbols)}
 
 
-def _parse_pct_input(raw_val, default_pct: float = 0.01) -> float:
+def _parse_pct_input(raw_val, default_pct: float = 0.01, allow_negative: bool = False) -> float:
     if raw_val in (None, ""):
         return 0.0
     try:
-        return max(0.0, float(raw_val)) / 100.0
+        val = float(raw_val)
     except (TypeError, ValueError):
         return default_pct
+    if not math.isfinite(val):
+        return default_pct
+    return (val if allow_negative else max(0.0, val)) / 100.0
+
 
 
 @callback(
@@ -568,8 +572,9 @@ def handle_trade_button_click(
 
     leverage = int(lev_map.get(symbol) or 20)
     qty = float(qty_map.get(symbol) or 0.0)
-    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
-    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
+    sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01, allow_negative=True)
+    tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01, allow_negative=False)
+
 
     res = send_market_order(
         symbol=symbol,
