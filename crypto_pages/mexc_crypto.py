@@ -1,7 +1,6 @@
-# 2026.12.17 8.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.17 18.00  — MEXC Crypto Screener & Lightweight Charts Dash Page
 import math
 import time
-import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import polars as pl
@@ -16,11 +15,11 @@ from fastapi import APIRouter
 
 try:
     from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from crypto_assets.mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
+    from crypto_assets.mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, get_trading_state, update_linear_tpsl)
     from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, fetch_live_trading_state, update_linear_tpsl)
+    from mexc_trading import (send_market_order, send_ioc_limit_order, close_linear_position, get_trading_state, update_linear_tpsl)
     from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 
 
@@ -46,8 +45,7 @@ def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
 MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 
-STATE_TTL_SEC    = 3.5  # Server-side cache (< POS_REFRESH_MS)
-POS_REFRESH_MS   = 5_000
+POS_REFRESH_MS   = 15_000
 CHART_REFRESH_MS = 15_000
 
 CARD_STYLE = {"backgroundColor": "#111317", "borderRadius": "10px", "padding": "10px", "height": "100%", "border": "1px solid #23272f"}
@@ -82,21 +80,6 @@ INDICATOR_OPTIONS = [
     {"label": " BB50", "value": "bb50"},
     {"label": " DC50", "value": "dc50"},
     {"label": " VWAP", "value": "vwap"}]
-
-
-# =========================================================
-# 2. SERVER-SIDE LIVE STATE CACHE
-# =========================================================
-_STATE_CACHE = {"ts": 0.0, "val": None}
-_STATE_LOCK = threading.Lock()
-
-def get_trading_state(force: bool = False) -> dict:
-    with _STATE_LOCK:
-        now = time.monotonic()
-        if force or _STATE_CACHE["val"] is None or (now - _STATE_CACHE["ts"]) > STATE_TTL_SEC:
-            _STATE_CACHE["val"] = fetch_live_trading_state()
-            _STATE_CACHE["ts"] = now
-        return _STATE_CACHE["val"]
 
 
 # =========================================================
