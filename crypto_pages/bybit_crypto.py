@@ -1,4 +1,4 @@
-# 2026.12.17 18.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.17 21.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -155,7 +155,7 @@ def build_chart_card(row: dict, active_pos: dict | None = None) -> dbc.Col:
                     style={**TRADE_INPUT_STYLE, "minWidth": "55px", "height": "30px", "padding": "0 5px", "flex": "1"},
                 ),
                 dbc.Input(id={"type": "sl-pct-input", "symbol": sym}, type="number", value=sl_val,
-                    min=0.5, max=5.0, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
+                    min=-15.0, max=5.0, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
                     style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "55px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
                 ),
                 dbc.Input(id={"type": "tp-pct-input", "symbol": sym}, type="number", value=tp_val,
