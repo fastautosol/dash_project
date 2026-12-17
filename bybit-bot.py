@@ -1,4 +1,4 @@
-# 2026.12.15 19.00 — Dynamic Linear WebSocket Candles Bot (memory-hardened ccxt.pro + fast SQL upsert)
+# 2026.12.17 8.00 — Dynamic Linear WebSocket Candles Bot (memory-hardened ccxt.pro + fast SQL upsert)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -35,7 +35,7 @@ DB_URL  = f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 
 TIMEFRAME          = "3m"
 MIN_LEVERAGE       = 20.0
-MIN_TURNOVER       = 500_000   # USDT / 24h (linear párokra)
+MIN_TURNOVER       = 1_000_000 # USDT / 24h (linear párokra)
 
 POLL_INTERVAL      = 15        # Másodperc a DB mentések között
 TICKER_INTERVAL    = 15        # Másodperc a ticker + aktív lista frissítése között
@@ -44,19 +44,16 @@ MARKET_REFRESH_SEC = 3600      # 1 óra (piaci univerzum / tőkeáttétel újrat
 CLEANUP_HOURS      = 30        # Megőrzött adatok hossza (óra)
 
 WS_MAX_AGE         = 7200      # 2 óránként WS kliens frissítés (ccxt.pro / aiohttp buffer ürítés)
-WS_MAX_STALE       = 20        # Ennyi sikertelen unwatch után WS kliens reset
+WS_MAX_STALE       = 15        # Ennyi sikertelen unwatch után WS kliens reset
 UPSERT_CHUNK_SIZE  = 500       # 500 * 27 = 13 500 paraméter (< 65 535 PG limit)
 
 DATASET_NAME       = "bronze"
 TABLE_NAME         = "bybit_candles"
 
 CANDLE_COLS = (
-    "symbol", "timestamp", "asset_type", "market_type", "max_leverage",
-    "open", "high", "low", "close", "volume",
-    "mark_price", "index_price", "high_24h", "low_24h",
-    "bid", "ask", "bid1_size", "ask1_size", "vwap",
-    "turnover24h", "prev_price_1h", "price_24h_pcnt",
-    "funding", "oi", "oi_value", "_dlt_load_id", "_dlt_id",
+    "symbol", "timestamp", "asset_type", "market_type", "max_leverage", "open", "high", "low", "close", "volume",
+    "mark_price", "index_price", "high_24h", "low_24h", "bid", "ask", "vwap",
+    "turnover24h", "prev_price_1h", "price_24h_pcnt", "funding", "oi", "oi_value", "_dlt_load_id", "_dlt_id",
 )
 CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
 
@@ -411,8 +408,6 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
                     "low_24h":        _f(info.get("lowPrice24h")),
                     "bid":            _f(info.get("bid1Price") or ticker.get("bid")),
                     "ask":            _f(info.get("ask1Price") or ticker.get("ask")),
-                    "bid1_size":      _f(info.get("bid1Size") or ticker.get("bidVolume")),
-                    "ask1_size":      _f(info.get("ask1Size") or ticker.get("askVolume")),
                     "vwap":           _f(ticker.get("vwap")),
                     "turnover24h":    _f(info.get("turnover24h"), 0.0),
                     "prev_price_1h":  _f(info.get("prevPrice1h")),
@@ -427,14 +422,7 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
                 async with state.pipeline_lock:
                     t0 = time.perf_counter()
                     if not state.schema_ready:
-                        await asyncio.to_thread(
-                            run_dlt_pipeline,
-                            pipeline,
-                            records,
-                            table_name=TABLE_NAME,
-                            write_disposition="merge",
-                            primary_key=["symbol", "timestamp"],
-                        )
+                        await asyncio.to_thread(run_dlt_pipeline, pipeline, records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["symbol", "timestamp"])
                         await asyncio.to_thread(_ensure_unique_index, pipeline)
                         state.schema_ready = True
                         _trim_memory()
@@ -455,11 +443,7 @@ async def db_writer_loop(pipeline, ex_holder: dict[str, ccxtpro.bybit]) -> None:
                     log.debug("[DB] %d candles saved (%d pairs, %.2fs)", len(records), len(state.active_markets), time.perf_counter() - t0)
 
                     if now - state.last_backfill >= BACKFILL_INTERVAL:
-                        await async_bybit_candles_backfill(
-                            markets=list(state.active_markets.values()),
-                            raw_markets=ex_holder["client"].markets,
-                            schema_already_ready=state.schema_ready,
-                        )
+                        await async_bybit_candles_backfill(markets=list(state.active_markets.values()), raw_markets=ex_holder["client"].markets, schema_already_ready=state.schema_ready)
                         state.last_backfill = time.time()
                         _trim_memory()
                         log.info("")
@@ -493,11 +477,7 @@ async def main() -> None:
     ex_holder = {"client": _create_bybit_client()}
     state.ws_created_at = time.time()
 
-    pipeline = dlt.pipeline(
-        pipeline_name="crypto_candles_bybit",
-        destination=dlt.destinations.postgres(credentials=DB_URL),
-        dataset_name=DATASET_NAME,
-    )
+    pipeline = dlt.pipeline(pipeline_name="crypto_candles_bybit", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
     logging.getLogger("dlt").setLevel(logging.WARNING)
     try:
         _drop_stale_packages(pipeline)
@@ -541,10 +521,8 @@ async def run_forever() -> None:
             state.flushed_bars.clear()
             state.ws_tasks.clear()
 
-
 if __name__ == "__main__":
     try:
         asyncio.run(run_forever())
     except KeyboardInterrupt:
         log.info("[STOP] Bot stopped by user.")
-
