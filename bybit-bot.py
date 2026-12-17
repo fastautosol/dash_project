@@ -85,10 +85,7 @@ def _classify_asset_type(info: dict) -> str:
 
 
 def _create_bybit_client(markets: dict | None = None) -> ccxtpro.bybit:
-    client = ccxtpro.bybit({
-        "enableRateLimit": True,
-        "options": {"defaultType": "linear", "OHLCVLimit": 10},
-    })
+    client = ccxtpro.bybit({"enableRateLimit": True, "options": {"defaultType": "linear", "OHLCVLimit": 10}})
     if markets:
         client.set_markets(markets)
     return client
@@ -134,13 +131,7 @@ async def fetch_eligible_markets(ex_linear: ccxtpro.bybit) -> dict[str, dict]:
             continue
 
         norm_sym = f"{m['base']}/{m['quote']}"
-        eligible[norm_sym] = {
-            "symbol": norm_sym,
-            "ccxt_symbol": ccxt_sym,
-            "asset_type": _classify_asset_type(info),
-            "market_type": "linear",
-            "max_leverage": lev,
-        }
+        eligible[norm_sym] = {"symbol": norm_sym, "ccxt_symbol": ccxt_sym, "asset_type": _classify_asset_type(info), "market_type": "linear", "max_leverage": lev}
 
     return eligible
 
@@ -199,10 +190,7 @@ async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
     added = sorted(active_syms - current_syms)
     for i, sym in enumerate(added):
         meta = state.active_markets[sym]
-        state.ws_tasks[sym] = asyncio.create_task(
-            watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05),
-            name=f"ws-{sym}",
-        )
+        state.ws_tasks[sym] = asyncio.create_task(watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05), name=f"ws-{sym}")
 
 
 async def recycle_ws_client(ex_linear: ccxtpro.bybit, reason: str) -> ccxtpro.bybit:
@@ -316,13 +304,8 @@ def run_dlt_pipeline(pipeline, data, **run_kwargs):
 def _ensure_unique_index(pipeline) -> None:
     with pipeline.sql_client() as client:
         qualified = client.make_qualified_table_name(TABLE_NAME)
-        client.execute_sql(
-            f"DELETE FROM {qualified} a USING {qualified} b "
-            f"WHERE a.ctid < b.ctid AND a.symbol = b.symbol AND a.timestamp = b.timestamp"
-        )
-        client.execute_sql(
-            f"CREATE UNIQUE INDEX IF NOT EXISTS uq_bybit_candles_sym_ts ON {qualified} (symbol, timestamp)"
-        )
+        client.execute_sql(f"DELETE FROM {qualified} a USING {qualified} b WHERE a.ctid < b.ctid AND a.symbol = b.symbol AND a.timestamp = b.timestamp")
+        client.execute_sql(f"CREATE UNIQUE INDEX IF NOT EXISTS uq_bybit_candles_sym_ts ON {qualified} (symbol, timestamp)")
 
 
 def _fast_sql_upsert(pipeline, rows: list[dict]) -> None:
@@ -347,11 +330,7 @@ def _fast_sql_upsert(pipeline, rows: list[dict]) -> None:
                     else:
                         params.append(r.get(c))
 
-            sql = (
-                f"INSERT INTO {qualified} ({cols_sql}) "
-                f"VALUES {values_sql} "
-                f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
-            )
+            sql = (f"INSERT INTO {qualified} ({cols_sql}) VALUES {values_sql} ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}")
             client.execute_sql(sql, *params)
 
 
@@ -486,8 +465,7 @@ async def main() -> None:
 
     tasks = [
         asyncio.create_task(refresh_ticker_loop(ex_holder), name="ticker-loop"),
-        asyncio.create_task(db_writer_loop(pipeline, ex_holder), name="db-writer"),
-    ]
+        asyncio.create_task(db_writer_loop(pipeline, ex_holder), name="db-writer")]
 
     try:
         await asyncio.gather(*tasks)
