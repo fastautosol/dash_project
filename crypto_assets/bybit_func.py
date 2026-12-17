@@ -1,4 +1,4 @@
-# 2026.12.17 12.00 — Bybit Core Data Engine, Formatting & Polars Indicators
+# 2026.12.17 21.00 — Bybit Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
@@ -111,7 +111,7 @@ def calc_pos_margin(p: dict) -> float:
 
 
 def calc_active_tpsl_pct(pos: dict | None) -> tuple[float | None, int | None]:
-    """Visszaszámolja az aktív SL% (0.5 step) és TP% (1 step) értékeket az entry árból."""
+    """Aktív SL% (0.5 step; <= 0 = BE/profit) és TP% (1 step) visszaszámolása entry árból."""
     if not isinstance(pos, dict):
         return None, None
 
@@ -120,6 +120,9 @@ def calc_active_tpsl_pct(pos: dict | None) -> tuple[float | None, int | None]:
         return None, None
 
     side = str(pos.get("side") or "").upper()
+    if side not in {"LONG", "SHORT"}:
+        return None, None
+
     sl = pos.get("sl")
     tp = pos.get("tp")
 
@@ -127,8 +130,9 @@ def calc_active_tpsl_pct(pos: dict | None) -> tuple[float | None, int | None]:
     if is_valid_num(sl) and float(sl) > 0:
         sl_f = float(sl)
         raw_sl = ((entry - sl_f) / entry * 100.0) if side == "LONG" else ((sl_f - entry) / entry * 100.0)
-        if raw_sl > 0:
-            sl_pct = max(0.5, round(raw_sl * 2.0) / 2.0)
+        sl_pct = round(raw_sl * 2.0) / 2.0
+        if sl_pct == 0:
+            sl_pct = 0.0
 
     tp_pct = None
     if is_valid_num(tp) and float(tp) > 0:
