@@ -456,7 +456,7 @@ async def main() -> None:
     ex_holder = {"client": _create_bybit_client()}
     state.ws_created_at = time.time()
 
-    pipeline = dlt.pipeline(pipeline_name="bybit_candles", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
+    pipeline = dlt.pipeline(pipeline_name="bybit_bot", destination=dlt.destinations.postgres(credentials=DB_URL), dataset_name=DATASET_NAME)
     logging.getLogger("dlt").setLevel(logging.WARNING)
     try:
         _drop_stale_packages(pipeline)
