@@ -952,7 +952,7 @@ def _build_signal_toast(alert: dict) -> dbc.Toast:
     Output("mexc-toast-container", "children", allow_duplicate=True),
     Output("mexc-alert-cursor-store", "data"),
     Output("mexc-alert-refresh-store", "data"),
-    Input("mexc-pos-timer", "n_intervals"),
+    Input("mexc-lwc-timer", "n_intervals"),
     State("mexc-alert-cursor-store", "data"),
     State("mexc-sort-by-dropdown", "value"),
     prevent_initial_call="initial_duplicate",
