@@ -871,6 +871,16 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
         coins = float(p.get("coins") or p.get("contracts") or 0.0)
         size_txt = f"{coins:g}"
 
+        entry_px = float(p.get("entry_price") or 0.0)
+        if is_valid_num(sl_val) and float(sl_val) > 0 and entry_px > 0:
+            sl_f = float(sl_val)
+            in_profit = (sl_f > entry_px) if is_long else (sl_f < entry_px)
+            is_be = abs(sl_f - entry_px) / entry_px < 1e-6
+            sl_cls = "text-info" if is_be else ("text-success" if in_profit else "text-danger")
+        else:
+            sl_cls = "text-danger"
+
+
         pos_rows.append(
             html.Tr(
                 [
@@ -881,7 +891,7 @@ def refresh_mexc_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(fmt_price(p.get("entry_price")), className="text-light"),
                     html.Td(fmt_price(p.get("mark_price")), className="text-secondary"),
                     html.Td(fmt_price(tp_val), className="text-success"),
-                    html.Td(fmt_price(sl_val), className="text-danger"),
+                    html.Td(fmt_price(sl_val), className=sl_cls),
                     html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(fmt_usdt(p_margin), className="text-warning"),
                     html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
