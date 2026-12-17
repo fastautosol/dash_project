@@ -13,6 +13,8 @@ API_SECRET     = os.getenv("BYBIT_API_SECRET", "")
 TAKER_FEE_RATE = float(os.getenv("BYBIT_TAKER_FEE", "0.00055"))  # Bybit VIP0 linear taker (0.055%)
 
 STATE_TTL_SEC  = float(os.getenv("BYBIT_STATE_TTL", "4.0"))      # < 5s (bybit_crypto); 15s refreshnél állítható 10.0-ra
+SL_REF_BUFFER  = 0.001                                           # 0.10% biztonsági puffer a referenciaárhoz képest
+
 _STATE_CACHE: dict = {"ts": 0.0, "val": None}
 _STATE_LOCK = threading.Lock()
 _EX_LOCK = threading.Lock()
@@ -167,6 +169,21 @@ def _resolve_order_fill(
 
 
 # ==============================================================================
+def _get_sl_ref_price(ex: ccxt.bybit, ccxt_sym: str, is_long: bool, mark_px: float) -> float:
+    candidates = [mark_px] if mark_px > 0 else []
+    try:
+        ob = ex.fetch_order_book(ccxt_sym, limit=1)
+        book_side = ob.get("bids") if is_long else ob.get("asks")
+        if book_side and float(book_side[0][0]) > 0:
+            candidates.append(float(book_side[0][0]))
+    except Exception as ob_err:
+        log.debug("[SL REF OB WARN] %s: %s", ccxt_sym, ob_err)
+    if not candidates:
+        return 0.0
+    return min(candidates) if is_long else max(candidates)
+
+
+# ==============================================================================
 def invalidate_trading_state() -> None:
     """Azonnali cache-ürítés pozíciónyitás, zárás vagy TP/SL módosítás után."""
     with _STATE_LOCK:
@@ -184,116 +201,6 @@ def get_trading_state(force: bool = False) -> dict:
 
 
 # ==============================================================================
-def send_ioc_limit_order(
-    symbol: str,
-    side: str,
-    qty: float,
-    leverage: int = 20,
-    sl_pct: float = 0.01,
-    tp_pct: float = 0.01,
-    max_slippage: float = 0.0005,
-    margin_mode: str = "cross",
-) -> dict:
-    side_clean = side.lower().strip()
-    if side_clean not in {"buy", "sell"}:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Érvénytelen irány: {side}"}
-
-    if qty is None or float(qty) <= 0:
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "A pozícióméretnek 0-nál nagyobbnak kell lennie."}
-
-    try:
-        ex = get_bybit_linear()
-        ccxt_sym = to_linear_symbol(symbol)
-
-        if ccxt_sym not in ex.markets:
-            ex = get_bybit_linear(reload_markets=True)
-            if ccxt_sym not in ex.markets:
-                return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"Nem kereskedhető linear pár: {ccxt_sym}"}
-
-        set_symbol_leverage(ex, ccxt_sym, int(leverage), margin_mode=margin_mode)
-
-        ob = ex.fetch_order_book(ccxt_sym, limit=1)
-        best_bid = float(ob["bids"][0][0])
-        best_ask = float(ob["asks"][0][0])
-
-        is_buy = side_clean == "buy"
-        ref_price = best_ask if is_buy else best_bid
-        raw_limit = best_ask * (1.0 + max_slippage) if is_buy else best_bid * (1.0 - max_slippage)
-
-        norm_qty = float(ex.amount_to_precision(ccxt_sym, float(qty)))
-        if norm_qty <= 0:
-            return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: A kerekített mennyiség 0 lett."}
-
-        limit_price = float(ex.price_to_precision(ccxt_sym, raw_limit))
-        order_params: dict = {"timeInForce": "IOC"}
-
-        tp_price: float | None = None
-        if tp_pct is not None and float(tp_pct) > 0:
-            raw_tp = ref_price * (1.0 + float(tp_pct)) if is_buy else ref_price * (1.0 - float(tp_pct))
-            tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
-            order_params["takeProfit"] = tp_price
-
-        sl_price: float | None = None
-        if sl_pct is not None and float(sl_pct) > 0:
-            raw_sl = ref_price * (1.0 - float(sl_pct)) if is_buy else ref_price * (1.0 + float(sl_pct))
-            sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
-            order_params["stopLoss"] = sl_price
-
-        order = ex.create_order(
-            symbol=ccxt_sym,
-            type="limit",
-            side=side_clean,
-            amount=norm_qty,
-            price=limit_price,
-            params=order_params,
-        )
-
-        order_id = str(order.get("id") or "")
-        filled = float(order.get("filled") or 0.0)
-        avg_px = float(order.get("average") or 0.0)
-        init_fee = _extract_order_fee(order)
-        filled, avg_px, fee_cost = _resolve_order_fill(ex, ccxt_sym, symbol, order_id, filled, avg_px, init_fee)
-
-        if filled <= 0:
-            return {
-                "ok": False,
-                "status": "slippage",
-                "symbol": symbol,
-                "side": side_clean,
-                "leverage": int(leverage),
-                "message": f"{symbol}: Nem teljesült (az ár túllépte a {max_slippage * 100:.2f}% slippage határt).",
-            }
-
-        invalidate_trading_state()
-        entry_px = avg_px if avg_px > 0 else ref_price
-        direction_lbl = "LONG" if is_buy else "SHORT"
-        tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
-        sl_txt = f"{sl_price}" if sl_price is not None else "OFF"
-        msg = f"{symbol} {direction_lbl} {filled:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}{_fmt_exec_fee(fee_cost)}"
-        log.info("[ORDER OK] %s", msg)
-
-        return {
-            "ok": True,
-            "status": "filled",
-            "symbol": symbol,
-            "ccxt_symbol": ccxt_sym,
-            "side": side_clean,
-            "leverage": int(leverage),
-            "filled": filled,
-            "entry_price": entry_px,
-            "tp_price": tp_price,
-            "sl_price": sl_price,
-            "fee": fee_cost,
-            "order_id": order_id,
-            "message": msg,
-        }
-
-    except Exception as e:
-        log.exception("[ORDER ERROR] %s", symbol)
-        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol} hiba: {e}"}
-
-
-# ==============================================================================
 def send_market_order(
     symbol: str,
     side: str,
@@ -303,13 +210,29 @@ def send_market_order(
     tp_pct: float = 0.01,
     margin_mode: str = "cross",
 ) -> dict:
-    """Piaci (Market) linear megbízás TP/SL paraméterekkel."""
+    """Piaci (Market) linear megbízás kötelező TP/SL paraméterekkel (nyitáskor mindkettő > 0)."""
     side_clean = side.lower().strip()
     if side_clean not in {"buy", "sell"}:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side, "message": f"Érvénytelen irány: {side}"}
 
-    if qty is None or float(qty) <= 0:
+    try:
+        qty_f = float(qty)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "A pozícióméretnek érvényes számnak kell lennie."}
+
+    if not math.isfinite(qty_f) or qty_f <= 0:
         return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": "A pozícióméretnek 0-nál nagyobbnak kell lennie."}
+
+    try:
+        sl_pct_f = float(sl_pct)
+        tp_pct_f = float(tp_pct)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Érvénytelen TP/SL% érték."}
+
+    if not math.isfinite(sl_pct_f) or sl_pct_f <= 0:
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Nyitáskor az SL%-nak 0-nál nagyobbnak kell lennie (kapott: {sl_pct_f * 100:g}%)."}
+    if not math.isfinite(tp_pct_f) or tp_pct_f <= 0:
+        return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Nyitáskor a TP%-nak 0-nál nagyobbnak kell lennie (kapott: {tp_pct_f * 100:g}%)."}
 
     try:
         ex = get_bybit_linear()
@@ -329,24 +252,21 @@ def send_market_order(
         is_buy = side_clean == "buy"
         ref_price = best_ask if is_buy else best_bid
 
-        norm_qty = float(ex.amount_to_precision(ccxt_sym, float(qty)))
+        norm_qty = float(ex.amount_to_precision(ccxt_sym, qty_f))
         if norm_qty <= 0:
             return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: A kerekített mennyiség 0 lett."}
 
-        order_params: dict = {}
+        raw_tp = ref_price * (1.0 + tp_pct_f) if is_buy else ref_price * (1.0 - tp_pct_f)
+        raw_sl = ref_price * (1.0 - sl_pct_f) if is_buy else ref_price * (1.0 + sl_pct_f)
+        if raw_tp <= 0 or raw_sl <= 0:
+            return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Érvénytelen TP/SL ár."}
 
-        tp_price: float | None = None
-        if tp_pct is not None and float(tp_pct) > 0:
-            raw_tp = ref_price * (1.0 + float(tp_pct)) if is_buy else ref_price * (1.0 - float(tp_pct))
-            tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
-            order_params["takeProfit"] = tp_price
+        tp_price = float(ex.price_to_precision(ccxt_sym, raw_tp))
+        sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
+        if tp_price <= 0 or sl_price <= 0:
+            return {"ok": False, "status": "error", "symbol": symbol, "side": side_clean, "message": f"{symbol}: Kerekítés után érvénytelen TP/SL ár."}
 
-        sl_price: float | None = None
-        if sl_pct is not None and float(sl_pct) > 0:
-            raw_sl = ref_price * (1.0 - float(sl_pct)) if is_buy else ref_price * (1.0 + float(sl_pct))
-            sl_price = float(ex.price_to_precision(ccxt_sym, raw_sl))
-            order_params["stopLoss"] = sl_price
-
+        order_params = {"takeProfit": tp_price, "stopLoss": sl_price}
         order = ex.create_order(symbol=ccxt_sym, type="market", side=side_clean, amount=norm_qty, params=order_params)
         order_id = str(order.get("id") or "")
         filled = float(order.get("filled") or 0.0)
@@ -358,9 +278,7 @@ def send_market_order(
         filled_qty = filled if filled > 0 else norm_qty
         entry_px = avg_px if avg_px > 0 else ref_price
         direction_lbl = "LONG" if is_buy else "SHORT"
-        tp_txt = f"{tp_price}" if tp_price is not None else "OFF"
-        sl_txt = f"{sl_price}" if sl_price is not None else "OFF"
-        msg = f"{symbol} {direction_lbl} {filled_qty:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_txt} | SL: {sl_txt}{_fmt_exec_fee(fee_cost)}"
+        msg = f"{symbol} {direction_lbl} {filled_qty:g} @ {entry_px} ({int(leverage)}x) | TP: {tp_price} | SL: {sl_price}{_fmt_exec_fee(fee_cost)}"
         log.info("[MARKET ORDER OK] %s", msg)
 
         return {
@@ -588,7 +506,10 @@ def update_linear_tpsl(
     fallback_sl: float | None = None,
     fallback_tp: float | None = None,
 ) -> dict:
-    """Módosítja egy meglévő Bybit V5 linear pozíció Stop Loss és/vagy Take Profit szintjét."""
+    """Módosítja a Bybit V5 linear pozíció SL/TP szintjét (SL: + risk, 0.0 = entry, - profit lock; kikapcsolás nincs)."""
+    if sl_pct is None and tp_pct is None:
+        return {"ok": False, "status": "error", "message": f"{symbol}: No TP/SL parameter provided."}
+
     state = fetch_live_trading_state()
     if not state.get("ok"):
         return {"ok": False, "status": "error", "message": f"{symbol}: {state.get('error', 'Bybit API error')}"}
@@ -614,33 +535,72 @@ def update_linear_tpsl(
 
     params: dict = {"category": "linear", "symbol": market["id"], "tpslMode": "Full", "positionIdx": 0}
 
-    new_sl = pos.get("sl_price") if pos.get("sl_price") is not None else fallback_sl
-    new_tp = pos.get("tp_price") if pos.get("tp_price") is not None else fallback_tp
+    new_sl = pos.get("sl_price") if pos.get("sl_price") is not None else _opt_pos_float(fallback_sl)
+    new_tp = pos.get("tp_price") if pos.get("tp_price") is not None else _opt_pos_float(fallback_tp)
     changed_parts = []
 
     if sl_pct is not None:
-        if sl_pct > 0:
-            raw_sl = entry * (1.0 - sl_pct) if is_long else entry * (1.0 + sl_pct)
-            sl_str = ex.price_to_precision(ccxt_sym, raw_sl)
-            params["stopLoss"] = str(sl_str)
-            new_sl = float(sl_str)
-            changed_parts.append(f"SL={sl_str} ({sl_pct * 100:.2f}%)")
-        else:
-            params["stopLoss"] = "0"
-            new_sl = None
-            changed_parts.append("SL=OFF")
+        try:
+            sl_pct_f = float(sl_pct)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid SL% value."}
+        if not math.isfinite(sl_pct_f):
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Non-finite SL% value."}
+        if abs(sl_pct_f) < 1e-12:
+            sl_pct_f = 0.0
+
+        raw_sl = entry if sl_pct_f == 0.0 else (entry * (1.0 - sl_pct_f) if is_long else entry * (1.0 + sl_pct_f))
+        if raw_sl <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid SL price for {sl_pct_f * 100:.2f}%."}
+
+        sl_str = ex.price_to_precision(ccxt_sym, raw_sl)
+        sl_price = float(sl_str)
+        if sl_price <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Rounded SL price is <= 0."}
+
+        ref_px = _get_sl_ref_price(ex, ccxt_sym, is_long, float(pos.get("mark_price") or 0.0))
+        if ref_px <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Current price unavailable for SL validation."}
+        ref_str = ex.price_to_precision(ccxt_sym, ref_px)
+
+        if is_long and sl_price >= ref_px * (1.0 - SL_REF_BUFFER):
+            return {
+                "ok": False,
+                "status": "error",
+                "message": f"{clean_sym}: No room for SL {sl_pct_f * 100:.2f}% (target {sl_str} >= ref {ref_str} - {SL_REF_BUFFER * 100:.2f}%).",
+            }
+        if not is_long and sl_price <= ref_px * (1.0 + SL_REF_BUFFER):
+            return {
+                "ok": False,
+                "status": "error",
+                "message": f"{clean_sym}: No room for SL {sl_pct_f * 100:.2f}% (target {sl_str} <= ref {ref_str} + {SL_REF_BUFFER * 100:.2f}%).",
+            }
+
+        params["stopLoss"] = str(sl_str)
+        new_sl = sl_price
+        tag = " | BE" if sl_pct_f == 0.0 else (" | lock" if sl_pct_f < 0 else "")
+        changed_parts.append(f"SL={sl_str} ({sl_pct_f * 100:.2f}%{tag})")
 
     if tp_pct is not None:
-        if tp_pct > 0:
-            raw_tp = entry * (1.0 + tp_pct) if is_long else entry * (1.0 - tp_pct)
-            tp_str = ex.price_to_precision(ccxt_sym, raw_tp)
-            params["takeProfit"] = str(tp_str)
-            new_tp = float(tp_str)
-            changed_parts.append(f"TP={tp_str} ({tp_pct * 100:.2f}%)")
-        else:
-            params["takeProfit"] = "0"
-            new_tp = None
-            changed_parts.append("TP=OFF")
+        try:
+            tp_pct_f = float(tp_pct)
+        except (TypeError, ValueError):
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid TP% value."}
+        if not math.isfinite(tp_pct_f) or tp_pct_f <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: TP% must be > 0."}
+
+        raw_tp = entry * (1.0 + tp_pct_f) if is_long else entry * (1.0 - tp_pct_f)
+        if raw_tp <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Invalid TP price for {tp_pct_f * 100:.2f}%."}
+
+        tp_str = ex.price_to_precision(ccxt_sym, raw_tp)
+        tp_price = float(tp_str)
+        if tp_price <= 0:
+            return {"ok": False, "status": "error", "message": f"{clean_sym}: Rounded TP price is <= 0."}
+
+        params["takeProfit"] = str(tp_str)
+        new_tp = tp_price
+        changed_parts.append(f"TP={tp_str} ({tp_pct_f * 100:.2f}%)")
 
     try:
         try:
