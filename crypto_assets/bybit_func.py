@@ -315,7 +315,6 @@ def fetch_screener_df(asset_type: str | None = "crypto", max_spread_bps: float |
                 CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
                 (price_24h_pcnt * 100.0) AS r24h, vol_ratio,
                 CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
-                CASE WHEN (bid1_size + ask1_size) > 0 THEN (bid1_size - ask1_size) / (bid1_size + ask1_size) ELSE NULL END AS obi_l1,
                 turnover24h, oi_usdt,
                 CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
                 CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
