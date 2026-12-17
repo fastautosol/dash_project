@@ -608,7 +608,8 @@ def handle_xstocks_trade_button_click(
     sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01)
     tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01)
 
-    res = send_ioc_limit_order(
+
+    res = send_market_order(
         symbol=symbol,
         side=side,
         qty=qty,
