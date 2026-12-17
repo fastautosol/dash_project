@@ -556,6 +556,8 @@ def _parse_pct_input(raw_val, default_pct: float = 0.01, allow_negative: bool = 
 
 
 
+
+
 @callback(
     Output("xs-toast-container", "children"),
     Output("xs-trade-log-store", "data"),
@@ -741,8 +743,7 @@ def handle_xstocks_tpsl_input_change(_, __, trade_log, active_levels):
     if input_type == "tp-pct-input" and cur_tp_pct is not None and abs(raw_f - cur_tp_pct) < 1e-6:
         return no_update, no_update, no_update
 
-    pct = _parse_pct_input(raw_f, default_pct=0.01, allow_negative=(input_type == "sl-pct-input"))
-
+    pct = _parse_pct_input(raw_f, default_pct=0.01, allow_negative=(input_type == "xs-sl-pct-input"))
 
     res = update_linear_tpsl(
         symbol=symbol,
