@@ -973,7 +973,8 @@ def register_screener_page(
             if sym and sym not in amap:
                 amap[sym] = a
 
-        cards = [_build_chart_card(r, pmap.get(str(r["symbol"])), amap.get(str(r["symbol"])), cfg, unit) for r in rows]
+        cards = [_build_chart_card(r, pmap.get(str(r["symbol"])), amap.get(str(r["symbol"])), cfg) for r in rows]
+
         return cards, new_symbols
 
     # 3. Kártya adatok élő frissítése DOM újraépítés nélkül
