@@ -1078,7 +1078,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
                     html.Td(fmt_price(p.get("entry_price")), className="text-light"),
                     html.Td(fmt_price(p.get("mark_price")), className="text-secondary"),
                     html.Td(fmt_price(tp_val), className="text-success"),
-                    html.Td(sl_cell, className=sl_cls, style={"whiteSpace": "nowrap"}),
+                    html.Td(fmt_price(sl_val), className=sl_cls),
                     html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
                     html.Td(fmt_usdt(p_margin), className="text-warning"),
                     html.Td(_fmt_fee(p_fee), className=p_fee_cls),
