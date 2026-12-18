@@ -228,14 +228,8 @@ def _render_card_metrics(row: dict) -> list[Any]:
     r15_txt, r15_cls = fmt_pct(row.get("r15"))
     r1h_txt, r1h_cls = fmt_pct(row.get("r1h"))
     r24_txt, r24_cls = fmt_pct(row.get("r24h"))
-    f_txt, f_cls = fmt_funding(row.get("funding"))
 
     items: list[Any] = [
-        html.Span(
-            fmt_price(row.get("price")),
-            className="text-light fw-bold",
-            style={"whiteSpace": "nowrap", "fontSize": "0.75rem"},
-        ),
         _metric_chip("15m", r15_txt, r15_cls),
         _metric_chip("1h", r1h_txt, r1h_cls),
         _metric_chip("24h", r24_txt, r24_cls),
@@ -243,13 +237,12 @@ def _render_card_metrics(row: dict) -> list[Any]:
     ]
     if is_valid_num(row.get("oi_usdt")):
         items.append(_metric_chip("OI", fmt_vol(row.get("oi_usdt")), "text-info"))
-    if is_valid_num(row.get("funding")):
-        items.append(_metric_chip("F", f_txt, f_cls))
     if is_valid_num(row.get("spread_bps")):
         items.append(
             html.Span(fmt_spread(row.get("spread_bps")), className="text-secondary", style={"whiteSpace": "nowrap"})
         )
     return items
+
 
 
 def _render_card_pos_line(pos: dict | None, unit: str) -> Any:
