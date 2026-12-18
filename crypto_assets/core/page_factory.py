@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 import dash_bootstrap_components as dbc
 from dash import (
