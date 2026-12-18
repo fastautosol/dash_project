@@ -1,4 +1,4 @@
-# 2026.12.18 17.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.18 18.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
