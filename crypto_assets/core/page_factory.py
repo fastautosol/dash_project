@@ -739,7 +739,8 @@ def register_screener_page(
     trading_engine: BaseTradingEngine,
     alert_engine: AlertEngine | None = None,
     module_name: str | None = None,
-) -> None:
+    auto_register: bool = True,
+) -> Callable[[], html.Div]:
     """Teljes Dash oldal regisztrálása és callback-bekötése a ScreenerPageConfig alapján."""
 
     def build_layout() -> html.Div:
@@ -909,14 +910,15 @@ def register_screener_page(
             className="container-fluid py-2",
             style={"backgroundColor": "#0b0d11", "minHeight": "100vh"},
         )
-
-    register_page(
-        module_name or f"crypto_pages.{cfg.prefix.replace('-', '_')}",
-        path=cfg.path,
-        name=cfg.nav_name,
-        order=cfg.order,
-        layout=build_layout,
-    )
+    if auto_register:
+        register_page(
+            module_name or f"crypto_pages.{cfg.prefix.replace('-', '_')}",
+            path=cfg.path,
+            name=cfg.nav_name,
+            order=cfg.order,
+            layout=build_layout,
+        )
+        return build_layout
 
     # 1. Screener + gyertya + alert frissítés
     @callback(
