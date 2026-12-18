@@ -1,4 +1,4 @@
-// 2026.12.18  17.00
+// 2026.12.18  19.00
 (() => {
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
