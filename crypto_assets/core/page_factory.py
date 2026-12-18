@@ -512,7 +512,6 @@ def _build_chart_card(
     pos: dict | None,
     alert: dict | None,
     cfg: ScreenerPageConfig,
-    unit: str,
 ) -> dbc.Col:
     sym = str(row["symbol"])
     disp_sym = _display_symbol(sym, cfg)
@@ -553,12 +552,12 @@ def _build_chart_card(
                     ],
                     className="d-flex justify-content-between align-items-center mb-1",
                 ),
-                # 2. Kompakt mérőszám sáv (wrap-biztos chipekkel)
+                # 2. Kompakt mérőszám sáv (ár és funding nélkül)
                 html.Div(
                     id={"type": cfg.id("card-metrics"), "symbol": sym},
                     children=_render_card_metrics(row),
                     className="d-flex flex-wrap align-items-baseline font-monospace mb-1",
-                    style={"fontSize": "0.67rem", "lineHeight": "1.25", "columnGap": "7px", "rowGap": "1px", "minHeight": "2.4em"},
+                    style={"fontSize": "0.67rem", "lineHeight": "1.25", "columnGap": "7px", "rowGap": "1px", "minHeight": "1.25em"},
                 ),
                 # 3. Chart
                 html.Div(
@@ -649,59 +648,14 @@ def _build_chart_card(
                             style={"flex": "1 1 54px", "height": "28px", "fontSize": "0.69rem", "fontWeight": "700", "padding": "0 6px"},
                         ),
                     ],
-                    className="d-flex align-items-end gap-1 flex-wrap mb-1",
-                ),
-                # 5. Pozíció sor + kompakt BE / CLOSE gombok (mindig DOM-ban)
-                html.Div(
-                    [
-                        html.Div(
-                            id={"type": cfg.id("card-pos-line"), "symbol": sym},
-                            children=_render_card_pos_line(pos, unit),
-                            className="font-monospace text-truncate",
-                            style={"fontSize": "0.65rem", "minWidth": 0, "flex": "1 1 auto"},
-                        ),
-                        html.Div(
-                            [
-                                dbc.Button(
-                                    "BE",
-                                    id={"type": cfg.id("btn-be"), "symbol": sym},
-                                    size="sm",
-                                    className="me-1",
-                                    style={
-                                        "backgroundColor": _BE_COLOR,
-                                        "borderColor": _BE_COLOR,
-                                        "color": "#0b1220",
-                                        "fontSize": "0.62rem",
-                                        "fontWeight": "700",
-                                        "height": "20px",
-                                        "padding": "0 6px",
-                                        "lineHeight": "18px",
-                                    },
-                                ),
-                                dbc.Button(
-                                    "CLOSE",
-                                    id={"type": cfg.id("btn-close"), "symbol": sym},
-                                    color="warning",
-                                    size="sm",
-                                    style={
-                                        "fontSize": "0.62rem",
-                                        "fontWeight": "700",
-                                        "height": "20px",
-                                        "padding": "0 6px",
-                                        "lineHeight": "18px",
-                                    },
-                                ),
-                            ],
-                            className="d-flex flex-nowrap flex-shrink-0",
-                        ),
-                    ],
-                    className="d-flex justify-content-between align-items-center gap-1 pt-1",
+                    className="d-flex align-items-end gap-1 flex-wrap mb-0",
                 ),
             ],
         ),
         xs=12, md=6, xl=4,
         className="mb-2",
     )
+
 
 
 def _select_rows_for_grid(
