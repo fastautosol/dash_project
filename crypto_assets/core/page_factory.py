@@ -244,29 +244,6 @@ def _render_card_metrics(row: dict) -> list[Any]:
     return items
 
 
-
-def _render_card_pos_line(pos: dict | None, unit: str) -> Any:
-    if not pos:
-        return html.Span("No open position", className="text-secondary")
-
-    side = str(pos.get("side") or "").upper()
-    upnl = float(pos.get("unrealized_pnl") or 0.0)
-    pnl_cls = "text-success" if upnl > 0 else ("text-danger" if upnl < 0 else "text-secondary")
-    be_active = is_sl_be(pos.get("sl"), pos.get("entry"), side)
-
-    sl_txt = f"BE ({fmt_price(pos.get('sl'))})" if be_active else fmt_price(pos.get("sl"))
-    sl_style = {"color": _BE_COLOR, "fontWeight": "600"} if be_active else {}
-
-    return html.Span(
-        [
-            html.Span(f"uPnL {fmt_usdt(upnl, signed=True, unit=unit)}", className=f"{pnl_cls} fw-bold me-2"),
-            html.Span(f"E {fmt_price(pos.get('entry'))}", className="text-secondary me-2"),
-            html.Span(f"TP {fmt_price(pos.get('tp'))}", className="text-success me-2"),
-            html.Span(f"SL {sl_txt}", className="text-danger" if not be_active else "", style=sl_style),
-        ]
-    )
-
-
 def _render_account_summary(account_state: dict | None, unit: str) -> Any:
     st = account_state or {}
     bal = st.get("balance") or {}
