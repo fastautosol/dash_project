@@ -40,7 +40,7 @@ app = dash.Dash(
     ],
 )
 
-from crypto_pages import bybit_crypto, bybit_stocks, mexc_crypto, mexc_stocks, mexc_portfolio
+from crypto_pages import bybit_crypto, bybit_stocks, mexc_crypto, mexc_stocks
 
 _docker_lock = threading.Lock()
 _docker_client: docker.DockerClient | None = None
