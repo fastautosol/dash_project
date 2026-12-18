@@ -210,6 +210,8 @@ class ScreenerPageConfig:
     enable_alerts: bool = True
     use_session_log: bool = True
     empty_msg: str = ""
+    unit: str = "$"
+
 
     def id(self, name: str) -> str:
         return f"{self.prefix}-{name}"
