@@ -1,4 +1,4 @@
-# 2026.12.18 18.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.18 19.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -7,18 +7,33 @@ import polars as pl
 import dash
 from dash import html, dcc, Input, Output, State, callback, clientside_callback, ALL, ctx, no_update
 import dash_bootstrap_components as dbc
+from fastapi import APIRouter
+from pydantic import BaseModel
 
 try:
     from crypto_assets.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from crypto_assets.bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
+    from crypto_assets.bybit_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
 except ImportError:
     from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
+    from bybit_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+
+router = APIRouter()
+
+class BybitAlertEvalRequest(BaseModel):
+    symbols: list[str] | None = None
+
+@router.post("/api/bybit/alerts/evaluate")
+def trigger_bybit_alert_evaluation(req: BybitAlertEvalRequest | None = None):
+    syms = req.symbols if req else None
+    return evaluate_sha_breakout_alerts(symbols=syms)
 
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
 # =========================================================
+
 MAX_LOG_ENTRIES  = 15
 TZ_BUDAPEST      = ZoneInfo("Europe/Budapest")
 POS_REFRESH_MS   = 15_000
@@ -70,6 +85,7 @@ LEVERAGE_VALUES = [5, 10, 15, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
 
 SORT_OPTIONS = [
+    {"label": "Recent Trading Alerts", "value": "recent_alerts"},
     {"label": "Active Trades", "value": "active_trades"},
     {"label": "24h Volume (USDT)", "value": "turnover24h:desc"},
     {"label": "15m Long (%)", "value": "r15:desc"},
@@ -268,6 +284,8 @@ layout = dbc.Container(
         dcc.Store(id="active-levels-store", data={}),
         dcc.Store(id="trade-log-store", storage_type="session"),
         dcc.Store(id="open-symbols-store", data=[]),
+        dcc.Store(id="alert-cursor-store", data=0),
+        dcc.Store(id="alert-refresh-store", data=0),
 
         # Floating Toast container (top-right)
         html.Div(
@@ -437,18 +455,40 @@ def sync_bybit_open_symbols(active_levels, current_open_syms):
     Input("sort-by-dropdown", "value"),
     Input("card-limit-dropdown", "value"),
     Input("open-symbols-store", "data"),
+    Input("alert-refresh-store", "data"),
     State("trade-log-store", "data"),
     State("active-levels-store", "data"),
     prevent_initial_call=False,
 )
-def build_bybit_chart_grid(_, sort_val, card_limit, open_symbols, trade_log, active_levels):
+def build_bybit_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, active_levels):
     open_syms = list(open_symbols or [])
     is_active_view = sort_val == "active_trades"
+    is_alerts_view = sort_val == "recent_alerts"
 
-    # Pozíciólista változásakor ne zavarjuk meg a normál screener nézetet aktív trade közben
+    # Új alert érkezésekor csak akkor építjük újra a gridet, ha a Recent Trading Alerts nézet aktív
+    if ctx.triggered_id == "alert-refresh-store" and not is_alerts_view:
+        return no_update, no_update
+
+    # Pozíciólista változásakor ne zavarjuk meg az alert vagy a normál screener nézetet
     if ctx.triggered_id == "open-symbols-store":
+        if is_alerts_view:
+            return no_update, no_update
         if not is_active_view and bool(trade_log):
             return no_update, no_update
+
+    if is_alerts_view:
+        alert_syms = get_recent_alert_symbols(limit=int(card_limit or 12))
+        if not alert_syms:
+            return [dbc.Alert("No recent trading alerts recorded yet.", color="secondary")], []
+
+        alerts_df = fetch_screener_df(symbols=alert_syms)
+        if alerts_df.height == 0:
+            return [dbc.Alert("No candle data available for recent alerts.", color="warning")], []
+
+        levels_map = active_levels or {}
+        rows_by_sym = {r["symbol"]: r for r in alerts_df.to_dicts()}
+        rows = [rows_by_sym[s] for s in alert_syms if s in rows_by_sym]
+        return [build_chart_card(r, active_pos=levels_map.get(r["symbol"])) for r in rows], [r["symbol"] for r in rows]
 
     if is_active_view:
         if not open_syms:
@@ -486,6 +526,7 @@ def build_bybit_chart_grid(_, sort_val, card_limit, open_symbols, trade_log, act
         return [dbc.Alert("No instruments available to display.", color="secondary")], []
 
     return [build_chart_card(r) for r in rows], [r["symbol"] for r in rows]
+
 
 
 @callback(
