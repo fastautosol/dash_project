@@ -27,7 +27,7 @@ BOT_CONTAINERS = [
 app = dash.Dash(
     __name__,
     use_pages=True,
-    pages_folder="crypto_pages",
+    pages_folder="",
     assets_folder="crypto_assets",
     assets_ignore=r".*\.(py|pyc|pyo)$",
     suppress_callback_exceptions=True,
@@ -39,6 +39,8 @@ app = dash.Dash(
         "https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"
     ],
 )
+
+from crypto_pages import bybit_crypto, bybit_stocks, mexc_crypto, mexc_stocks, mexc_portfolio
 
 _docker_lock = threading.Lock()
 _docker_client: docker.DockerClient | None = None
