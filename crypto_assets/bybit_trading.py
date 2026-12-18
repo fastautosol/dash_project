@@ -1,4 +1,4 @@
-# 2026.12.17 19.00 — Bybit V5 Linear Trading & Account Engine
+# 2026.12.18 16.00 — Bybit V5 Linear Trading & Account Engine
 import logging
 import math
 import os
@@ -13,15 +13,25 @@ API_SECRET     = os.getenv("BYBIT_API_SECRET", "")
 TAKER_FEE_RATE = float(os.getenv("BYBIT_TAKER_FEE", "0.00055"))  # Bybit VIP0 linear taker (0.055%)
 
 STATE_TTL_SEC  = float(os.getenv("BYBIT_STATE_TTL", "4.0"))      # < 5s (bybit_crypto); 15s refreshnél állítható 10.0-ra
-SL_REF_BUFFER  = 0.001                                           # 0.10% biztonsági puffer a referenciaárhoz képest
-
+SL_REF_BUFFER  = 0.001   
+# 0.10% biztonsági puffer a referenciaárhoz képest
 _STATE_CACHE: dict = {"ts": 0.0, "val": None}
 _STATE_LOCK = threading.Lock()
 _EX_LOCK = threading.Lock()
 
+CLOSED_TTL_SEC = float(os.getenv("BYBIT_CLOSED_TTL", "12.0"))  # < 15s pos-timer
+_CLOSED_CACHE: dict = {"ts": 0.0, "val": None, "limit": 0}
+_CLOSED_LOCK = threading.Lock()
+
 _exchange: ccxt.bybit | None = None
 _markets_loaded: bool = False
 
+def invalidate_trading_state() -> None:
+    """Azonnali cache-ürítés pozíciónyitás, zárás vagy TP/SL módosítás után."""
+    with _STATE_LOCK:
+        _STATE_CACHE["ts"] = 0.0
+    with _CLOSED_LOCK:
+        _CLOSED_CACHE["ts"] = 0.0
 
 def get_bybit_linear(reload_markets: bool = False) -> ccxt.bybit:
     global _exchange, _markets_loaded
@@ -498,7 +508,106 @@ def fetch_live_trading_state() -> dict:
         }
 
 
-# ==============================================================================
+# ======================================================================================================
+def _raw_id_to_clean_symbol(ex: ccxt.bybit, raw_id: str) -> str:
+    """Bybit nyers market ID (pl. BTCUSDT) -> egységes név (pl. BTC/USDT)."""
+    m_entry = ex.markets_by_id.get(raw_id)
+    markets = m_entry if isinstance(m_entry, list) else ([m_entry] if isinstance(m_entry, dict) else [])
+    for m in markets:
+        if m.get("linear") or m.get("type") == "swap":
+            sym = str(m.get("symbol") or "")
+            if sym:
+                return sym.replace(":USDT", "")
+    if raw_id.endswith("USDT") and "/" not in raw_id:
+        return f"{raw_id[:-4]}/USDT"
+    return raw_id
+
+
+def fetch_closed_positions(limit: int = 50) -> dict:
+    """Lekéri a Bybit V5 utóbbi (alapértelmezetten 7 nap) lezárt linear pozícióit (closed-pnl)."""
+    lim = max(1, min(100, int(limit)))
+    try:
+        ex = get_bybit_linear()
+        resp = ex.private_get_v5_position_closed_pnl({"category": "linear", "limit": lim})
+        if str((resp or {}).get("retCode", 0)) != "0":
+            raise RuntimeError((resp or {}).get("retMsg") or "Bybit closed-pnl API hiba")
+
+        raw_list = ((resp or {}).get("result") or {}).get("list") or []
+        positions = []
+
+        for item in raw_list:
+            raw_sym = str(item.get("symbol") or "")
+            if not raw_sym:
+                continue
+            sym_clean = _raw_id_to_clean_symbol(ex, raw_sym)
+
+            # Bybit V5 closed-pnl 'side' a ZÁRÓ megbízás iránya (Sell = LONG zárás, Buy = SHORT zárás)
+            close_order_side = str(item.get("side") or "").lower()
+            if close_order_side == "sell":
+                side_lbl = "LONG"
+            elif close_order_side == "buy":
+                side_lbl = "SHORT"
+            else:
+                side_lbl = "—"
+
+            closed_size = float(item.get("closedSize") or item.get("qty") or 0.0)
+            avg_entry = float(item.get("avgEntryPrice") or 0.0)
+            avg_exit = float(item.get("avgExitPrice") or 0.0)
+            entry_value = float(item.get("cumEntryValue") or 0.0) or (closed_size * avg_entry)
+            closed_pnl = float(item.get("closedPnl") or 0.0)
+            open_fee = float(item.get("openFee") or 0.0)
+            close_fee = float(item.get("closeFee") or 0.0)
+            total_fee_pnl = -(open_fee + close_fee)
+            pnl_pct = (closed_pnl / entry_value * 100.0) if entry_value > 0 else None
+
+            lev_raw = item.get("leverage")
+            leverage = int(float(lev_raw)) if lev_raw not in (None, "", "0", 0) else None
+
+            updated_raw = item.get("updatedTime") or item.get("createdTime") or 0
+            try:
+                updated_ms = int(float(updated_raw))
+            except (TypeError, ValueError):
+                updated_ms = 0
+
+            positions.append({
+                "symbol": sym_clean,
+                "side": side_lbl,
+                "size": closed_size,
+                "leverage": leverage,
+                "entry_price": avg_entry,
+                "exit_price": avg_exit,
+                "entry_value": entry_value,
+                "total_fee_pnl": total_fee_pnl,
+                "closed_pnl": closed_pnl,
+                "pnl_pct": pnl_pct,
+                "updated_ms": updated_ms,
+            })
+
+        positions.sort(key=lambda x: x["updated_ms"], reverse=True)
+        return {"ok": True, "positions": positions}
+
+    except Exception as e:
+        log.warning("[CLOSED POSITIONS WARN] %s", e)
+        return {"ok": False, "error": str(e), "positions": []}
+
+
+def get_closed_positions(limit: int = 50, force: bool = False) -> dict:
+    """Szerveroldalon cache-elt Bybit lezárt linear pozíciók."""
+    lim = max(1, min(100, int(limit)))
+    with _CLOSED_LOCK:
+        now = time.monotonic()
+        if (
+            force
+            or _CLOSED_CACHE["val"] is None
+            or _CLOSED_CACHE["limit"] != lim
+            or (now - _CLOSED_CACHE["ts"]) > CLOSED_TTL_SEC
+        ):
+            _CLOSED_CACHE["val"] = fetch_closed_positions(limit=lim)
+            _CLOSED_CACHE["limit"] = lim
+            _CLOSED_CACHE["ts"] = now
+        return _CLOSED_CACHE["val"]
+
+# ======================================================================================================
 def update_linear_tpsl(
     symbol: str,
     sl_pct: float | None = None,
