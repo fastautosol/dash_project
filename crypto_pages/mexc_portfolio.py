@@ -1,4 +1,4 @@
-# 2026.12.16 18.00 — MEXC Spot Portfolio Dash Subpage (Full 24h Curve: bronze.mexc_candles + Spot 5m Klines Fallback)
+# 2026.12.18 18.00 — MEXC Spot Portfolio Dash Subpage (Full 24h Curve: bronze.mexc_candles + Spot 5m Klines Fallback)
 import os
 import json
 import time
