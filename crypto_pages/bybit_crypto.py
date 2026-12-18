@@ -368,7 +368,23 @@ layout = dbc.Container(
                     className="mb-3",
                 ),
 
-                # 3. Execution Log
+                # 3. Closed Positions (fixed 200px + scrollbar)
+                html.Div(
+                    [
+                        html.Div(
+                            [
+                                html.Span("Crypto Closed Positions", className="fw-bold text-light", style={"fontSize": "0.9rem"}),
+                                html.Span("Bybit V5 Closed PnL (last 7d)", className="text-secondary", style={"fontSize": "0.75rem", "fontFamily": "monospace"}),
+                            ],
+                            className="d-flex justify-content-between align-items-center mb-2",
+                        ),
+                        html.Div(id="closed-positions-panel", style=SCROLL_PANEL_STYLE),
+                    ],
+                    style=PANEL_STYLE,
+                    className="mb-3",
+                ),
+
+                # 4. Execution Log
                 html.Div(
                     [
                         html.Div(
@@ -821,11 +837,11 @@ def render_execution_log_table(trade_log):
         [
             html.Thead(
                 html.Tr([
-                    html.Th("Time"),
-                    html.Th("Symbol"),
-                    html.Th("Side"),
-                    html.Th("Status"),
-                    html.Th("Details"),
+                    html.Th("Time", style=STICKY_TH_STYLE),
+                    html.Th("Symbol", style=STICKY_TH_STYLE),
+                    html.Th("Side", style=STICKY_TH_STYLE),
+                    html.Th("Status", style=STICKY_TH_STYLE),
+                    html.Th("Details", style=STICKY_TH_STYLE),
                 ]),
                 className="text-secondary",
             ),
@@ -839,10 +855,86 @@ def render_execution_log_table(trade_log):
         style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
+# ==========================================================================================================
+def _build_closed_positions_view(closed_state: dict, crypto_syms: set[str]):
+    if not closed_state.get("ok"):
+        return html.Div(
+            f"Bybit closed PnL unavailable: {closed_state.get('error', 'unknown error')}",
+            className="text-warning",
+            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        )
 
+    closed_list = [p for p in closed_state.get("positions", []) if p.get("symbol") in crypto_syms] if crypto_syms else []
+    if not closed_list:
+        return html.Div(
+            "No recently closed crypto positions (last 7d).",
+            className="text-secondary",
+            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+        )
+
+    rows = []
+    for p in closed_list:
+        side = p.get("side", "—")
+        if side == "LONG":
+            side_badge = dbc.Badge("LONG", color="success")
+        elif side == "SHORT":
+            side_badge = dbc.Badge("SHORT", color="danger")
+        else:
+            side_badge = html.Span("—", className="text-secondary")
+
+        closed_at = (
+            datetime.fromtimestamp(p["updated_ms"] / 1000.0, tz=TZ_BUDAPEST).strftime("%m.%d %H:%M:%S")
+            if p.get("updated_ms")
+            else "—"
+        )
+        lev_txt = f"{p['leverage']}x" if p.get("leverage") else "—"
+        pnl_val = float(p.get("closed_pnl") or 0.0)
+        pnl_cls = "text-success fw-bold" if pnl_val > 0 else ("text-danger fw-bold" if pnl_val < 0 else "text-secondary")
+        pnl_pct_txt, pnl_pct_cls = _fmt_pct(p.get("pnl_pct"))
+        fee_val = float(p.get("total_fee_pnl") or 0.0)
+        fee_cls = "text-warning" if fee_val < 0 else ("text-success" if fee_val > 0 else "text-secondary")
+
+        rows.append(
+            html.Tr(
+                [
+                    html.Td(closed_at, className="text-secondary", style={"whiteSpace": "nowrap"}),
+                    html.Td(p["symbol"], className="text-light fw-bold"),
+                    html.Td(side_badge),
+                    html.Td(f"{float(p.get('size') or 0.0):g}", className="text-light"),
+                    html.Td(lev_txt, className="text-info"),
+                    html.Td(fmt_price(p.get("entry_price")), className="text-light"),
+                    html.Td(fmt_price(p.get("exit_price")), className="text-secondary"),
+                    html.Td(fmt_usdt(float(p.get("entry_value") or 0.0)), className="text-light"),
+                    html.Td(_fmt_fee(fee_val), className=fee_cls),
+                    html.Td(fmt_usdt(pnl_val, signed=True), className=pnl_cls),
+                    html.Td(pnl_pct_txt, className=f"fw-bold {pnl_pct_cls}"),
+                ],
+                className="align-middle",
+            )
+        )
+
+    headers = ["Closed At", "Symbol", "Side", "Size", "LevX", "Entry Price", "Exit Price", "Value", "Fees", "PnL", "PnL %"]
+    return dbc.Table(
+        [
+            html.Thead(
+                html.Tr([html.Th(h, style=STICKY_TH_STYLE) for h in headers]),
+                className="text-secondary",
+            ),
+            html.Tbody(rows),
+        ],
+        color="dark",
+        hover=True,
+        responsive=False,
+        size="sm",
+        className="mb-0",
+        style={"fontFamily": "monospace", "fontSize": "0.8rem"},
+    )
+
+# ==========================================================================================================
 @callback(
     Output("account-summary-panel", "children"),
     Output("positions-table-panel", "children"),
+    Output("closed-positions-panel", "children"),
     Output("active-levels-store", "data", allow_duplicate=True),
     Input("page-load-trigger", "children"),
     Input("pos-timer", "n_intervals"),
@@ -935,12 +1027,12 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
     )
 
     if not state.get("ok"):
-        pos_view = html.Div(
-            f"Bybit API unavailable: {state.get('error', 'unknown error')}",
-            className="text-warning",
-            style={"fontFamily": "monospace", "fontSize": "0.8rem"},
-        )
-        return kpi_cards, pos_view, levels_out
+        err_msg = f"Bybit API unavailable: {state.get('error', 'unknown error')}"
+        pos_view = html.Div(err_msg, className="text-warning", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
+        closed_view = html.Div(err_msg, className="text-warning", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
+        return kpi_cards, pos_view, closed_view, levels_out
+
+    closed_view = _build_closed_positions_view(get_closed_positions(limit=MAX_CLOSED_POSITIONS), crypto_syms)
 
     if not positions:
         pos_view = html.Div(
@@ -948,7 +1040,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
             className="text-secondary",
             style={"fontFamily": "monospace", "fontSize": "0.8rem"},
         )
-        return kpi_cards, pos_view, levels_out
+        return kpi_cards, pos_view, closed_view, levels_out
 
     pos_rows = []
     for p, p_margin in zip(positions, pos_margins):
@@ -1057,7 +1149,7 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
         style={"fontFamily": "monospace", "fontSize": "0.8rem"},
     )
 
-    return kpi_cards, pos_table, levels_out
+    return kpi_cards, pos_table, closed_view, levels_out
 
 
 # =========================================================
