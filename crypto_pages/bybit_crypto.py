@@ -1065,10 +1065,8 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
             sl_f = float(sl_val)
             is_sl_be = (sl_f >= entry_px * (1.0 - 1e-4)) if is_long else (sl_f <= entry_px * (1.0 + 1e-4))
             sl_cls = "text-info" if is_sl_be else "text-danger"
-            sl_cell = f"BE {fmt_price(sl_val)}" if is_sl_be else fmt_price(sl_val)
         else:
             sl_cls = "text-danger"
-            sl_cell = fmt_price(sl_val)
 
         pos_rows.append(
             html.Tr(
