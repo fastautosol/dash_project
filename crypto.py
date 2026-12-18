@@ -20,42 +20,6 @@ app = dash.Dash(__name__, use_pages=True, pages_folder="crypto_pages", assets_fo
     external_stylesheets=[dbc.themes.DARKLY, "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
     external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
 
-AUTH_USER = os.getenv("DASH_AUTH_USER", "dash_admin")
-AUTH_PASS = os.getenv("DASH_AUTH_PASS", "dash_pass")
-EXEMPT_PATHS = {"/health", "/webhook"}
-EXEMPT_PREFIXES = ("/webhook/",)
-
-
-@app.middleware("http")
-async def basic_auth_middleware(request: Request, call_next):
-    path = request.url.path
-    if path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES):
-        return await call_next(request)
-
-    if not AUTH_USER or not AUTH_PASS:
-        return PlainTextResponse("Auth not configured", status_code=503)
-
-    auth_header = request.headers.get("Authorization", "")
-    scheme, _, token = auth_header.partition(" ")
-    if scheme.lower() == "basic" and token:
-        try:
-            decoded = base64.b64decode(token, validate=True).decode("utf-8")
-            user, sep, password = decoded.partition(":")
-        except (ValueError, UnicodeDecodeError):
-            user, sep, password = "", "", ""
-
-        user_ok = secrets.compare_digest(user.encode("utf-8"), AUTH_USER.encode("utf-8"))
-        pass_ok = secrets.compare_digest(password.encode("utf-8"), AUTH_PASS.encode("utf-8"))
-        if sep and user_ok and pass_ok:
-            return await call_next(request)
-
-    return PlainTextResponse(
-        "Unauthorized",
-        status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="crypto"'},
-    )
-
-
 BOT_CONTAINERS = ["bybit-bot", "mexc-bot", "okx-bot"]
 def _bot_stats(name: str) -> dict:
     try:
@@ -153,6 +117,37 @@ def render_bot_stats(_):
 
 # ----- 3. FastAPI server -----
 server = FastAPI(title="FastAutoSol Crypto App")
+
+AUTH_USER = os.getenv("DASH_AUTH_USER", "dash_admin")
+AUTH_PASS = os.getenv("DASH_AUTH_PASS", "dash_pass")
+EXEMPT_PATHS = {"/health", "/webhook"}
+EXEMPT_PREFIXES = ("/webhook/",)
+
+@app.middleware("http")
+async def basic_auth_middleware(request: Request, call_next):
+    path = request.url.path
+    if path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES):
+        return await call_next(request)
+
+    if not AUTH_USER or not AUTH_PASS:
+        return PlainTextResponse("Auth not configured", status_code=503)
+
+    auth_header = request.headers.get("Authorization", "")
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() == "basic" and token:
+        try:
+            decoded = base64.b64decode(token, validate=True).decode("utf-8")
+            user, sep, password = decoded.partition(":")
+        except (ValueError, UnicodeDecodeError):
+            user, sep, password = "", "", ""
+
+        user_ok = secrets.compare_digest(user.encode("utf-8"), AUTH_USER.encode("utf-8"))
+        pass_ok = secrets.compare_digest(password.encode("utf-8"), AUTH_PASS.encode("utf-8"))
+        if sep and user_ok and pass_ok:
+            return await call_next(request)
+
+    return PlainTextResponse("Unauthorized", status_code=401, headers={"WWW-Authenticate": 'Basic realm="crypto"'})
+
 
 # Ide jöhetnek majd a tőzsdei / webhook API routerek:
 # server.include_router(crypto_webhook_api.router, prefix="/api/webhook", tags=["Webhook"])
