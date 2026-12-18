@@ -1,4 +1,4 @@
-# 2026.12.18 — Unified Dash Screener & Trading Page Factory (bybit_crypto template)
+# 2026.12.19 — Unified Dash Screener & Trading Page Factory (bybit_crypto compact layout)
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from typing import Any
 import dash_bootstrap_components as dbc
 from dash import (
     ALL,
+    MATCH,
     Input,
     Output,
     State,
@@ -48,6 +49,8 @@ from .trading_base import BaseTradingEngine
 
 log = logging.getLogger(__name__)
 
+_BE_COLOR = "#38bdf8"
+
 _STICKY_TH_STYLE = {
     "position": "sticky",
     "top": 0,
@@ -65,7 +68,44 @@ _CARD_BASE_STYLE = {
     "height": "100%",
 }
 
-_BE_COLOR = "#38bdf8"
+_DARK_SELECT_STYLE = {
+    "backgroundColor": "#1c2028",
+    "color": "#e5e7eb",
+    "border": "1px solid #2b313c",
+    "fontSize": "0.84rem",
+    "height": "36px",
+}
+
+_CTRL_LABEL_STYLE = {
+    "fontSize": "0.60rem",
+    "lineHeight": "1.1",
+    "marginBottom": "2px",
+    "color": "#9ca3af",
+    "whiteSpace": "nowrap",
+}
+
+_CTRL_INPUT_BASE_STYLE = {
+    "backgroundColor": "#1c2028",
+    "color": "#e5e7eb",
+    "border": "1px solid #2b313c",
+    "borderRadius": "4px",
+    "fontSize": "0.72rem",
+    "padding": "0 5px",
+    "height": "28px",
+    "lineHeight": "26px",
+}
+
+_CTRL_SELECT_STYLE = {
+    "backgroundColor": "#1c2028",
+    "color": "#e5e7eb",
+    "border": "1px solid #2b313c",
+    "borderRadius": "4px",
+    "fontSize": "0.72rem",
+    "padding": "0 18px 0 6px",
+    "backgroundPosition": "right 4px center",
+    "backgroundSize": "10px 10px",
+    "height": "28px",
+}
 
 
 def _fmt_ts_bp(epoch_or_iso: Any, fmt: str = "%m-%d %H:%M:%S") -> str:
@@ -101,6 +141,21 @@ def _pos_map(account_state: dict | None) -> dict[str, dict]:
     return {str(p["symbol"]): p for p in positions if p.get("symbol")}
 
 
+def _sl_style_and_label(val: Any) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    if val not in (None, "") and is_valid_num(val) and float(val) <= 0:
+        fval = float(val)
+        label_txt = "SL (BE)" if fval == 0 else "SL (BE+)"
+        input_style = {
+            **_CTRL_INPUT_BASE_STYLE,
+            "color": _BE_COLOR,
+            "border": f"1px solid {_BE_COLOR}",
+            "fontWeight": "600",
+        }
+        label_style = {**_CTRL_LABEL_STYLE, "color": _BE_COLOR, "fontWeight": "700"}
+        return input_style, label_txt, label_style
+    return {**_CTRL_INPUT_BASE_STYLE, "color": "#f87171"}, "SL %", _CTRL_LABEL_STYLE
+
+
 def _card_border_style(pos: dict | None) -> dict:
     style = dict(_CARD_BASE_STYLE)
     if not pos:
@@ -131,7 +186,7 @@ def _render_pos_badges(pos: dict | None, alert: dict | None) -> list[Any]:
                 f"{arrow} SHA50{vr_txt}",
                 color=color,
                 className="me-1",
-                style={"fontSize": "0.66rem"},
+                style={"fontSize": "0.64rem"},
             )
         )
     if pos:
@@ -142,7 +197,7 @@ def _render_pos_badges(pos: dict | None, alert: dict | None) -> list[Any]:
                 f"{side} {lev}x" if lev > 0 else side,
                 color="success" if side == "LONG" else "danger",
                 className="me-1",
-                style={"fontSize": "0.66rem"},
+                style={"fontSize": "0.64rem"},
             )
         )
         if is_sl_be(pos.get("sl"), pos.get("entry"), side):
@@ -152,12 +207,22 @@ def _render_pos_badges(pos: dict | None, alert: dict | None) -> list[Any]:
                     style={
                         "backgroundColor": _BE_COLOR,
                         "color": "#0b1220",
-                        "fontSize": "0.66rem",
+                        "fontSize": "0.64rem",
                         "fontWeight": "700",
                     },
                 )
             )
     return badges
+
+
+def _metric_chip(label: str, value: str, val_cls: str = "text-light") -> html.Span:
+    return html.Span(
+        [
+            html.Span(f"{label} ", className="text-secondary"),
+            html.Span(value, className=val_cls),
+        ],
+        style={"whiteSpace": "nowrap"},
+    )
 
 
 def _render_card_metrics(row: dict) -> list[Any]:
@@ -166,19 +231,25 @@ def _render_card_metrics(row: dict) -> list[Any]:
     r24_txt, r24_cls = fmt_pct(row.get("r24h"))
     f_txt, f_cls = fmt_funding(row.get("funding"))
 
-    items = [
-        html.Span(fmt_price(row.get("price")), className="text-light fw-bold me-2"),
-        html.Span(f"15m {r15_txt}", className=f"{r15_cls} me-2"),
-        html.Span(f"1h {r1h_txt}", className=f"{r1h_cls} me-2"),
-        html.Span(f"24h {r24_txt}", className=f"{r24_cls} me-2"),
-        html.Span(f"V {fmt_vol(row.get('turnover24h'))}", className="text-secondary me-2"),
+    items: list[Any] = [
+        html.Span(
+            fmt_price(row.get("price")),
+            className="text-light fw-bold",
+            style={"whiteSpace": "nowrap", "fontSize": "0.75rem"},
+        ),
+        _metric_chip("15m", r15_txt, r15_cls),
+        _metric_chip("1h", r1h_txt, r1h_cls),
+        _metric_chip("24h", r24_txt, r24_cls),
+        _metric_chip("V", fmt_vol(row.get("turnover24h")), "text-light"),
     ]
     if is_valid_num(row.get("oi_usdt")):
-        items.append(html.Span(f"OI {fmt_vol(row.get('oi_usdt'))}", className="text-info me-2"))
+        items.append(_metric_chip("OI", fmt_vol(row.get("oi_usdt")), "text-info"))
     if is_valid_num(row.get("funding")):
-        items.append(html.Span(f"F {f_txt}", className=f"{f_cls} me-2"))
+        items.append(_metric_chip("F", f_txt, f_cls))
     if is_valid_num(row.get("spread_bps")):
-        items.append(html.Span(fmt_spread(row.get("spread_bps")), className="text-secondary"))
+        items.append(
+            html.Span(fmt_spread(row.get("spread_bps")), className="text-secondary", style={"whiteSpace": "nowrap"})
+        )
     return items
 
 
@@ -204,7 +275,7 @@ def _render_card_pos_line(pos: dict | None, unit: str) -> Any:
     )
 
 
-def _render_account_summary(account_state: dict | None, cfg: ScreenerPageConfig) -> Any:
+def _render_account_summary(account_state: dict | None, unit: str) -> Any:
     st = account_state or {}
     bal = st.get("balance") or {}
     positions = st.get("positions") or []
@@ -243,16 +314,16 @@ def _render_account_summary(account_state: dict | None, cfg: ScreenerPageConfig)
 
     sub_upnl = html.Span(
         [
-            html.Span(f"Net: {fmt_usdt(net_upnl, signed=True, unit=cfg.unit)}", className=f"{net_cls} me-2"),
-            html.Span(f"Fee: {fmt_fee(est_fee, unit=cfg.unit)}", className="text-secondary"),
+            html.Span(f"Net: {fmt_usdt(net_upnl, signed=True, unit=unit)}", className=f"{net_cls} me-2"),
+            html.Span(f"Fee: {fmt_fee(est_fee, unit=unit)}", className="text-secondary"),
         ]
     )
 
     items = [
-        _stat_box("Equity", fmt_usdt(total, unit=cfg.unit)),
-        _stat_box("Available", fmt_usdt(free, unit=cfg.unit)),
-        _stat_box("Used Margin", fmt_usdt(used, unit=cfg.unit)),
-        _stat_box("uPnL", fmt_usdt(upnl, signed=True, unit=cfg.unit), upnl_cls, sub=sub_upnl),
+        _stat_box("Equity", fmt_usdt(total, unit=unit)),
+        _stat_box("Available", fmt_usdt(free, unit=unit)),
+        _stat_box("Used Margin", fmt_usdt(used, unit=unit)),
+        _stat_box("uPnL", fmt_usdt(upnl, signed=True, unit=unit), upnl_cls, sub=sub_upnl),
         _stat_box("Open Pos", str(len(positions)), "text-info" if positions else "text-secondary"),
         _stat_box(
             "API",
@@ -294,7 +365,7 @@ def _render_alerts_banner(alerts: list[dict], cfg: ScreenerPageConfig) -> Any:
     )
 
 
-def _render_open_positions_table(account_state: dict | None, cfg: ScreenerPageConfig) -> Any:
+def _render_open_positions_table(account_state: dict | None, cfg: ScreenerPageConfig, unit: str) -> Any:
     positions = (account_state or {}).get("positions") or []
     if not positions:
         return html.Div("No open positions.", className="text-secondary small p-2 font-monospace")
@@ -324,13 +395,13 @@ def _render_open_positions_table(account_state: dict | None, cfg: ScreenerPageCo
                     ),
                     html.Td(f"{float(p.get('leverage') or 0):g}x", className="text-secondary"),
                     html.Td(f"{float(p.get('qty') or 0):g}"),
-                    html.Td(fmt_usdt(calc_pos_margin(p), unit=cfg.unit)),
+                    html.Td(fmt_usdt(calc_pos_margin(p), unit=unit)),
                     html.Td(fmt_price(p.get("entry"))),
                     html.Td(fmt_price(p.get("mark"))),
                     html.Td(fmt_price(p.get("tp")), className="text-success"),
                     html.Td(sl_cell),
-                    html.Td(fmt_usdt(upnl, signed=True, unit=cfg.unit), className=f"{pnl_cls} fw-bold"),
-                    html.Td(fmt_fee(est_fee, unit=cfg.unit), className="text-secondary"),
+                    html.Td(fmt_usdt(upnl, signed=True, unit=unit), className=f"{pnl_cls} fw-bold"),
+                    html.Td(fmt_fee(est_fee, unit=unit), className="text-secondary"),
                     html.Td(
                         html.Div(
                             [
@@ -378,7 +449,7 @@ def _render_open_positions_table(account_state: dict | None, cfg: ScreenerPageCo
     )
 
 
-def _render_closed_positions_table(closed_state: dict | None, cfg: ScreenerPageConfig) -> Any:
+def _render_closed_positions_table(closed_state: dict | None, cfg: ScreenerPageConfig, unit: str) -> Any:
     st = closed_state or {}
     if not st.get("ok", True):
         return html.Div(f"Closed PnL hiba: {st.get('error')}", className="text-danger small p-2 font-monospace")
@@ -408,9 +479,9 @@ def _render_closed_positions_table(closed_state: dict | None, cfg: ScreenerPageC
                     html.Td(f"{float(r.get('qty') or 0):g}"),
                     html.Td(fmt_price(r.get("entry"))),
                     html.Td(fmt_price(r.get("exit"))),
-                    html.Td(fmt_usdt(gross, signed=True, unit=cfg.unit), className=gross_cls),
-                    html.Td(fmt_fee(fee, unit=cfg.unit), className="text-secondary"),
-                    html.Td(fmt_usdt(net, signed=True, unit=cfg.unit), className=f"{net_cls} fw-bold"),
+                    html.Td(fmt_usdt(gross, signed=True, unit=unit), className=gross_cls),
+                    html.Td(fmt_fee(fee, unit=unit), className="text-secondary"),
+                    html.Td(fmt_usdt(net, signed=True, unit=unit), className=f"{net_cls} fw-bold"),
                     html.Td(str(r.get("close_type") or "—"), className="text-secondary"),
                 ],
                 style={"fontSize": "0.74rem", "whiteSpace": "nowrap"},
@@ -472,6 +543,7 @@ def _build_chart_card(
     pos: dict | None,
     alert: dict | None,
     cfg: ScreenerPageConfig,
+    unit: str,
 ) -> dbc.Col:
     sym = str(row["symbol"])
     disp_sym = _display_symbol(sym, cfg)
@@ -482,7 +554,10 @@ def _build_chart_card(
     act_sl, act_tp = calc_active_tpsl_pct(pos)
     init_sl = act_sl if act_sl is not None else cfg.default_sl
     init_tp = act_tp if act_tp is not None else cfg.default_tp
-    sl_is_be_or_profit = is_valid_num(init_sl) and float(init_sl) <= 0
+
+    sl_min = min(float(getattr(cfg, "sl_min", -50.0)), -50.0)
+    sl_max = max(float(getattr(cfg, "sl_max", 50.0)), 50.0)
+    sl_input_style, sl_label_txt, sl_label_style = _sl_style_and_label(init_sl)
 
     max_lev_txt = f"max {int(float(max_lev))}x" if is_valid_num(max_lev) and float(max_lev) > 0 else ""
 
@@ -491,12 +566,13 @@ def _build_chart_card(
             id={"type": cfg.id("card-wrapper"), "symbol": sym},
             style=_card_border_style(pos),
             children=[
+                # 1. Fejléc: szimbólum + max lev | alert & pozíció badge-ek
                 html.Div(
                     [
                         html.Div(
                             [
-                                html.Span(disp_sym, className="fw-bold text-light font-monospace me-2", style={"fontSize": "0.86rem"}),
-                                html.Span(max_lev_txt, className="text-secondary font-monospace", style={"fontSize": "0.68rem"}) if max_lev_txt else None,
+                                html.Span(disp_sym, className="fw-bold text-light font-monospace me-2", style={"fontSize": "0.85rem"}),
+                                html.Span(max_lev_txt, className="text-secondary font-monospace", style={"fontSize": "0.66rem"}) if max_lev_txt else None,
                             ],
                             className="d-flex align-items-center",
                         ),
@@ -508,159 +584,149 @@ def _build_chart_card(
                     ],
                     className="d-flex justify-content-between align-items-center mb-1",
                 ),
+                # 2. Kompakt mérőszám sáv (wrap-biztos chipekkel)
                 html.Div(
                     id={"type": cfg.id("card-metrics"), "symbol": sym},
                     children=_render_card_metrics(row),
-                    className="font-monospace mb-1",
-                    style={"fontSize": "0.68rem", "lineHeight": "1.2", "minHeight": "1.2em"},
+                    className="d-flex flex-wrap align-items-baseline font-monospace mb-1",
+                    style={"fontSize": "0.67rem", "lineHeight": "1.25", "columnGap": "7px", "rowGap": "1px", "minHeight": "2.4em"},
                 ),
+                # 3. Chart
                 html.Div(
                     id=cfg.chart_dom_id(sym),
-                    style={"width": "100%", "height": "175px"},
+                    style={"width": "100%", "height": "190px"},
                     className="mb-2",
                 ),
-                dbc.Row(
+                # 4. Egysoros vezérlősáv: Lev | Qty | SL % | TP % | LONG | SHORT
+                html.Div(
                     [
-                        dbc.Col(
+                        html.Div(
                             [
-                                html.Div("Qty", className="text-secondary", style={"fontSize": "0.62rem"}),
-                                dcc.Input(
-                                    id={"type": cfg.id("qty-input"), "symbol": sym},
-                                    type="text",
-                                    value=cfg.default_qty,
-                                    placeholder="Qty",
-                                    style={
-                                        "width": "100%",
-                                        "backgroundColor": "#1c2028",
-                                        "color": "#e5e7eb",
-                                        "border": "1px solid #2b313c",
-                                        "borderRadius": "4px",
-                                        "fontSize": "0.72rem",
-                                        "padding": "2px 5px",
-                                    },
-                                ),
-                            ],
-                            width=3,
-                        ),
-                        dbc.Col(
-                            [
-                                html.Div("Lev", className="text-secondary", style={"fontSize": "0.62rem"}),
+                                html.Div("Lev", style=_CTRL_LABEL_STYLE),
                                 dbc.Select(
                                     id={"type": cfg.id("lev-select"), "symbol": sym},
                                     options=lev_opts,
                                     value=str(default_lev),
                                     size="sm",
-                                    style={
-                                        "backgroundColor": "#1c2028",
-                                        "color": "#e5e7eb",
-                                        "border": "1px solid #2b313c",
-                                        "fontSize": "0.72rem",
-                                        "padding": "2px 18px 2px 5px",
-                                        "height": "24px",
-                                    },
+                                    style=_CTRL_SELECT_STYLE,
                                 ),
                             ],
-                            width=3,
+                            style={"flex": "0 0 58px", "minWidth": "52px"},
                         ),
-                        dbc.Col(
+                        html.Div(
                             [
-                                html.Div("SL % (≤0 BE)", className="text-secondary", style={"fontSize": "0.62rem"}),
-                                dcc.Input(
+                                html.Div("Qty", style=_CTRL_LABEL_STYLE),
+                                dbc.Input(
+                                    id={"type": cfg.id("qty-input"), "symbol": sym},
+                                    type="text",
+                                    size="sm",
+                                    value=cfg.default_qty,
+                                    placeholder="Qty",
+                                    style=_CTRL_INPUT_BASE_STYLE,
+                                ),
+                            ],
+                            style={"flex": "1 1 52px", "minWidth": "46px"},
+                        ),
+                        html.Div(
+                            [
+                                html.Div(
+                                    sl_label_txt,
+                                    id={"type": cfg.id("sl-pct-label"), "symbol": sym},
+                                    style=sl_label_style,
+                                ),
+                                dbc.Input(
                                     id={"type": cfg.id("sl-pct-input"), "symbol": sym},
                                     type="number",
-                                    min=cfg.sl_min,
-                                    max=cfg.sl_max,
-                                    step=cfg.sl_step,
+                                    size="sm",
+                                    min=sl_min,
+                                    max=sl_max,
+                                    step=0.5,
                                     value=init_sl,
                                     debounce=True,
-                                    style={
-                                        "width": "100%",
-                                        "backgroundColor": "#1c2028",
-                                        "color": _BE_COLOR if sl_is_be_or_profit else "#f87171",
-                                        "border": f"1px solid {_BE_COLOR if sl_is_be_or_profit else '#2b313c'}",
-                                        "borderRadius": "4px",
-                                        "fontSize": "0.72rem",
-                                        "padding": "2px 5px",
-                                    },
+                                    style=sl_input_style,
                                 ),
                             ],
-                            width=3,
+                            style={"flex": "0 0 60px", "minWidth": "54px"},
                         ),
-                        dbc.Col(
+                        html.Div(
                             [
-                                html.Div("TP %", className="text-secondary", style={"fontSize": "0.62rem"}),
-                                dcc.Input(
+                                html.Div("TP %", style=_CTRL_LABEL_STYLE),
+                                dbc.Input(
                                     id={"type": cfg.id("tp-pct-input"), "symbol": sym},
                                     type="number",
+                                    size="sm",
                                     min=cfg.tp_min,
                                     max=cfg.tp_max,
                                     step=cfg.tp_step,
                                     value=init_tp,
                                     debounce=True,
-                                    style={
-                                        "width": "100%",
-                                        "backgroundColor": "#1c2028",
-                                        "color": "#4ade80",
-                                        "border": "1px solid #2b313c",
-                                        "borderRadius": "4px",
-                                        "fontSize": "0.72rem",
-                                        "padding": "2px 5px",
-                                    },
+                                    style={**_CTRL_INPUT_BASE_STYLE, "color": "#4ade80"},
                                 ),
                             ],
-                            width=3,
+                            style={"flex": "0 0 52px", "minWidth": "46px"},
                         ),
-                    ],
-                    className="g-1 mb-2",
-                ),
-                html.Div(
-                    [
                         dbc.Button(
                             "LONG",
                             id={"type": cfg.id("btn-long"), "symbol": sym},
                             color="success",
                             size="sm",
-                            className="flex-fill me-1 py-0",
-                            style={"fontSize": "0.70rem", "fontWeight": "700", "height": "24px"},
+                            style={"flex": "1 1 54px", "height": "28px", "fontSize": "0.69rem", "fontWeight": "700", "padding": "0 6px"},
                         ),
                         dbc.Button(
                             "SHORT",
                             id={"type": cfg.id("btn-short"), "symbol": sym},
                             color="danger",
                             size="sm",
-                            className="flex-fill me-1 py-0",
-                            style={"fontSize": "0.70rem", "fontWeight": "700", "height": "24px"},
-                        ),
-                        dbc.Button(
-                            "BE",
-                            id={"type": cfg.id("btn-be"), "symbol": sym},
-                            size="sm",
-                            className="me-1 py-0 px-2",
-                            style={
-                                "backgroundColor": _BE_COLOR,
-                                "borderColor": _BE_COLOR,
-                                "color": "#0b1220",
-                                "fontSize": "0.70rem",
-                                "fontWeight": "700",
-                                "height": "24px",
-                            },
-                        ),
-                        dbc.Button(
-                            "CLOSE",
-                            id={"type": cfg.id("btn-close"), "symbol": sym},
-                            color="warning",
-                            size="sm",
-                            className="py-0 px-2",
-                            style={"fontSize": "0.70rem", "fontWeight": "700", "height": "24px"},
+                            style={"flex": "1 1 54px", "height": "28px", "fontSize": "0.69rem", "fontWeight": "700", "padding": "0 6px"},
                         ),
                     ],
-                    className="d-flex mb-1",
+                    className="d-flex align-items-end gap-1 flex-wrap mb-1",
                 ),
+                # 5. Pozíció sor + kompakt BE / CLOSE gombok (mindig DOM-ban)
                 html.Div(
-                    id={"type": cfg.id("card-pos-line"), "symbol": sym},
-                    children=_render_card_pos_line(pos, cfg.unit),
-                    className="font-monospace text-truncate",
-                    style={"fontSize": "0.66rem"},
+                    [
+                        html.Div(
+                            id={"type": cfg.id("card-pos-line"), "symbol": sym},
+                            children=_render_card_pos_line(pos, unit),
+                            className="font-monospace text-truncate",
+                            style={"fontSize": "0.65rem", "minWidth": 0, "flex": "1 1 auto"},
+                        ),
+                        html.Div(
+                            [
+                                dbc.Button(
+                                    "BE",
+                                    id={"type": cfg.id("btn-be"), "symbol": sym},
+                                    size="sm",
+                                    className="me-1",
+                                    style={
+                                        "backgroundColor": _BE_COLOR,
+                                        "borderColor": _BE_COLOR,
+                                        "color": "#0b1220",
+                                        "fontSize": "0.62rem",
+                                        "fontWeight": "700",
+                                        "height": "20px",
+                                        "padding": "0 6px",
+                                        "lineHeight": "18px",
+                                    },
+                                ),
+                                dbc.Button(
+                                    "CLOSE",
+                                    id={"type": cfg.id("btn-close"), "symbol": sym},
+                                    color="warning",
+                                    size="sm",
+                                    style={
+                                        "fontSize": "0.62rem",
+                                        "fontWeight": "700",
+                                        "height": "20px",
+                                        "padding": "0 6px",
+                                        "lineHeight": "18px",
+                                    },
+                                ),
+                            ],
+                            className="d-flex flex-nowrap flex-shrink-0",
+                        ),
+                    ],
+                    className="d-flex justify-content-between align-items-center gap-1 pt-1",
                 ),
             ],
         ),
@@ -741,6 +807,7 @@ def register_screener_page(
     module_name: str | None = None,
 ) -> None:
     """Teljes Dash oldal regisztrálása és callback-bekötése a ScreenerPageConfig alapján."""
+    unit = getattr(cfg, "unit", None) or trading_engine.cfg.unit
 
     def build_layout() -> html.Div:
         return html.Div(
@@ -787,7 +854,7 @@ def register_screener_page(
                 html.Div(id=cfg.id("account-summary"), className="mb-1"),
                 # Alert sáv
                 html.Div(id=cfg.id("alerts-banner")),
-                # Vezérlősáv
+                # Vezérlősáv (sötét dbc.Select dropdownokkal)
                 dbc.Row(
                     [
                         dbc.Col(
@@ -795,13 +862,7 @@ def register_screener_page(
                                 id=cfg.id("sort-select"),
                                 options=list(cfg.sort_options),
                                 value=cfg.default_sort,
-                                style={
-                                    "backgroundColor": "#1c2028",
-                                    "color": "#e5e7eb",
-                                    "border": "1px solid #2b313c",
-                                    "fontSize": "0.84rem",
-                                    "height": "36px",
-                                },
+                                style=_DARK_SELECT_STYLE,
                             ),
                             xs=12, sm=6, md=3,
                             className="mb-2",
@@ -811,34 +872,18 @@ def register_screener_page(
                                 id=cfg.id("limit-select"),
                                 options=[{"label": f"Top {n}", "value": str(n)} for n in cfg.limit_options],
                                 value=str(cfg.default_limit),
-                                style={
-                                    "backgroundColor": "#1c2028",
-                                    "color": "#e5e7eb",
-                                    "border": "1px solid #2b313c",
-                                    "fontSize": "0.84rem",
-                                    "height": "36px",
-                                },
+                                style=_DARK_SELECT_STYLE,
                             ),
                             xs=6, sm=3, md=2,
                             className="mb-2",
                         ),
-
                         dbc.Col(
-                            dcc.Input(
+                            dbc.Input(
                                 id=cfg.id("search-input"),
                                 type="text",
                                 placeholder="Filter symbol...",
                                 debounce=True,
-                                style={
-                                    "width": "100%",
-                                    "height": "36px",
-                                    "backgroundColor": "#1c2028",
-                                    "color": "#e5e7eb",
-                                    "border": "1px solid #2b313c",
-                                    "borderRadius": "4px",
-                                    "padding": "0 10px",
-                                    "fontSize": "0.84rem",
-                                },
+                                style=_DARK_SELECT_STYLE,
                             ),
                             xs=6, sm=3, md=2,
                             className="mb-2",
@@ -874,7 +919,7 @@ def register_screener_page(
                     className="p-2 mb-2",
                     style={"backgroundColor": "#111317", "border": "1px solid #23272f", "borderRadius": "8px"},
                 ),
-                # Lezárt pozíciók (mindig látható, Fees oszloppal) + Execution Log
+                # Lezárt pozíciók + Execution Log
                 dbc.Row(
                     [
                         dbc.Col(
@@ -978,7 +1023,7 @@ def register_screener_page(
             _render_alerts_banner(alerts, cfg),
         )
 
-    # 2. Grid rács (csak ha a szimbólumlista/sorrend változott -> nincs focus/chart flicker)
+    # 2. Grid rács (csak szimbólumlista/sorrend változáskor épül újra)
     @callback(
         Output(cfg.id("grid-container"), "children"),
         Output(cfg.id("grid-symbols-store"), "data"),
@@ -1005,7 +1050,7 @@ def register_screener_page(
             if sym and sym not in amap:
                 amap[sym] = a
 
-        cards = [_build_chart_card(r, pmap.get(str(r["symbol"])), amap.get(str(r["symbol"])), cfg) for r in rows]
+        cards = [_build_chart_card(r, pmap.get(str(r["symbol"])), amap.get(str(r["symbol"])), cfg, unit) for r in rows]
         return cards, new_symbols
 
     # 3. Kártya adatok élő frissítése DOM újraépítés nélkül
@@ -1042,11 +1087,22 @@ def register_screener_page(
             styles.append(_card_border_style(pos))
             badges.append(_render_pos_badges(pos, alert))
             metrics.append(_render_card_metrics(row) if row is not None else no_update)
-            pos_lines.append(_render_card_pos_line(pos, cfg.unit))
+            pos_lines.append(_render_card_pos_line(pos, unit))
 
         return styles, badges, metrics, pos_lines
 
-    # 4. Számla + nyitott + lezárt pozíciók (_action_ts alapú force invalidációval)
+    # 4. SL% mező dinamikus kék BE / piros SL színezése kártyánként
+    @callback(
+        Output({"type": cfg.id("sl-pct-input"), "symbol": MATCH}, "style"),
+        Output({"type": cfg.id("sl-pct-label"), "symbol": MATCH}, "children"),
+        Output({"type": cfg.id("sl-pct-label"), "symbol": MATCH}, "style"),
+        Input({"type": cfg.id("sl-pct-input"), "symbol": MATCH}, "value"),
+        prevent_initial_call=True,
+    )
+    def _sync_sl_be_style(val):
+        return _sl_style_and_label(val)
+
+    # 5. Számla + nyitott + lezárt pozíciók
     @callback(
         Output(cfg.id("account-state-store"), "data"),
         Output(cfg.id("active-levels-store"), "data"),
@@ -1083,12 +1139,12 @@ def register_screener_page(
             levels,
             closed_state,
             new_action_ts,
-            _render_account_summary(acc_state, cfg),
-            _render_open_positions_table(acc_state, cfg),
-            _render_closed_positions_table(closed_state, cfg),
+            _render_account_summary(acc_state, unit),
+            _render_open_positions_table(acc_state, cfg, unit),
+            _render_closed_positions_table(closed_state, cfg, unit),
         )
 
-    # 5. Kereskedési gombok + élő TP/SL szerkesztés (egységes callback, prefix-ellenőrzéssel)
+    # 6. Kereskedési gombok + élő TP/SL szerkesztés
     @callback(
         Output(cfg.id("trade-action-store"), "data"),
         Output(cfg.id("trade-log-store"), "data"),
@@ -1192,7 +1248,7 @@ def register_screener_page(
 
             if is_sl:
                 new_sl_pct = parse_pct_input(raw_val, allow_negative=True)
-                if act_sl is not None and abs(new_sl_pct * 100.0 - act_sl) < 1e-4:
+                if act_sl is not None and abs(new_sl_pct * 100.0 - float(act_sl)) < 1e-4:
                     return no_update, no_update
                 res = trading_engine.update_position_tpsl(sym, side=pos.get("side"), sl_pct=new_sl_pct)
             else:
@@ -1208,7 +1264,7 @@ def register_screener_page(
 
         return res, _append_log_entry(log_entries, res, cfg)
 
-    # 6. Execution Log render
+    # 7. Execution Log render
     @callback(
         Output(cfg.id("trade-log-body"), "children"),
         Input(cfg.id("trade-log-store"), "data"),
@@ -1216,7 +1272,7 @@ def register_screener_page(
     def _update_log(entries):
         return _render_trade_log(entries)
 
-    # 7. Közös JS chart renderer (lwc_charts.js)
+    # 8. Közös JS chart renderer (lwc_charts.js)
     prefix_js = json.dumps(cfg.prefix)
     clientside_callback(
         f"""
