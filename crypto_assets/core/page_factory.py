@@ -1073,8 +1073,6 @@ def register_screener_page(
         Output(cfg.id("trade-log-store"), "data"),
         Input({"type": cfg.id("btn-long"), "symbol": ALL}, "n_clicks"),
         Input({"type": cfg.id("btn-short"), "symbol": ALL}, "n_clicks"),
-        Input({"type": cfg.id("btn-be"), "symbol": ALL}, "n_clicks"),
-        Input({"type": cfg.id("btn-close"), "symbol": ALL}, "n_clicks"),
         Input({"type": cfg.id("pos-btn-be"), "symbol": ALL, "side": ALL}, "n_clicks"),
         Input({"type": cfg.id("pos-btn-close"), "symbol": ALL, "side": ALL}, "n_clicks"),
         Input({"type": cfg.id("sl-pct-input"), "symbol": ALL}, "value"),
@@ -1092,7 +1090,7 @@ def register_screener_page(
         prevent_initial_call=True,
     )
     def _handle_trade_action(
-        _long_c, _short_c, _be_c, _close_c, _pbe_c, _pclose_c,
+        _long_c, _short_c, _pbe_c, _pclose_c,
         _sl_vals_in, _tp_vals_in,
         qty_ids, qty_vals,
         lev_ids, lev_vals,
@@ -1101,91 +1099,7 @@ def register_screener_page(
         account_state,
         log_entries,
     ):
-        trig = ctx.triggered_id
-        if not isinstance(trig, dict) or not ctx.triggered:
-            return no_update, no_update
 
-        trig_val = ctx.triggered[0].get("value")
-        ttype = str(trig.get("type") or "")
-        sym = str(trig.get("symbol") or "")
-        if not sym:
-            return no_update, no_update
-
-        qty_map = _map_pattern_values(qty_ids, qty_vals)
-        lev_map = _map_pattern_values(lev_ids, lev_vals)
-        sl_map = _map_pattern_values(sl_ids, sl_vals)
-        tp_map = _map_pattern_values(tp_ids, tp_vals)
-        pmap = _pos_map(account_state)
-
-        res: dict | None = None
-
-        if ttype in {cfg.id("btn-long"), cfg.id("btn-short")}:
-            if not trig_val:
-                return no_update, no_update
-            side = "LONG" if ttype == cfg.id("btn-long") else "SHORT"
-            qty = parse_qty_input(qty_map.get(sym))
-            if qty <= 0:
-                res = {
-                    "ok": False,
-                    "action": "OPEN",
-                    "symbol": sym,
-                    "side": side,
-                    "error": f"Érvénytelen mennyiség: {qty_map.get(sym)!r}",
-                    "action_ts": 0.0,
-                }
-            else:
-                try:
-                    lev = max(1, int(float(lev_map.get(sym) or 20)))
-                except (TypeError, ValueError):
-                    lev = 20
-                raw_sl = sl_map.get(sym)
-                raw_tp = tp_map.get(sym)
-                sl_pct = None if raw_sl in (None, "") else parse_pct_input(raw_sl, allow_negative=True)
-                tp_pct = None if raw_tp in (None, "") else parse_pct_input(raw_tp, allow_negative=False)
-                if tp_pct is not None and tp_pct <= 0:
-                    tp_pct = None
-                res = trading_engine.open_market_order(sym, side, qty, lev, tp_pct=tp_pct, sl_pct=sl_pct)
-
-        elif ttype in {cfg.id("btn-be"), cfg.id("pos-btn-be")}:
-            if not trig_val:
-                return no_update, no_update
-            side_hint = trig.get("side") or (pmap.get(sym) or {}).get("side")
-            res = trading_engine.set_breakeven(sym, side=side_hint)
-
-        elif ttype in {cfg.id("btn-close"), cfg.id("pos-btn-close")}:
-            if not trig_val:
-                return no_update, no_update
-            side_hint = trig.get("side") or (pmap.get(sym) or {}).get("side")
-            res = trading_engine.close_position(sym, side=side_hint)
-
-        elif ttype in {cfg.id("sl-pct-input"), cfg.id("tp-pct-input")}:
-            pos = pmap.get(sym)
-            if pos is None:
-                return no_update, no_update
-
-            act_sl, act_tp = calc_active_tpsl_pct(pos)
-            is_sl = ttype == cfg.id("sl-pct-input")
-            raw_val = sl_map.get(sym) if is_sl else tp_map.get(sym)
-            if raw_val in (None, ""):
-                return no_update, no_update
-
-            if is_sl:
-                new_sl_pct = parse_pct_input(raw_val, allow_negative=True)
-                if act_sl is not None and abs(new_sl_pct * 100.0 - float(act_sl)) < 1e-4:
-                    return no_update, no_update
-                res = trading_engine.update_position_tpsl(sym, side=pos.get("side"), sl_pct=new_sl_pct)
-            else:
-                new_tp_pct = parse_pct_input(raw_val, allow_negative=False)
-                if new_tp_pct <= 0:
-                    return no_update, no_update
-                if act_tp is not None and abs(new_tp_pct * 100.0 - float(act_tp)) < 1e-4:
-                    return no_update, no_update
-                res = trading_engine.update_position_tpsl(sym, side=pos.get("side"), tp_pct=new_tp_pct)
-
-        if res is None:
-            return no_update, no_update
-
-        return res, _append_log_entry(log_entries, res, cfg)
 
     # 7. Execution Log render
     @callback(
