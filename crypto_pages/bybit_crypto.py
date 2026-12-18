@@ -76,7 +76,6 @@ SORT_OPTIONS = [
     {"label": "1h Long (%)", "value": "r1h:desc"},
     {"label": "15m Short (%)", "value": "r15:asc"},
     {"label": "1h Short (%)", "value": "r1h:asc"},
-    {"label": "OI (USDT)", "value": "oi_usdt:desc"},
     {"label": "OI 15m (%)", "value": "oi_chg_15m:desc"},
     {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
 ]
