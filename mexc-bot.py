@@ -1,4 +1,4 @@
-# 2026.12.17 19.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
+# 2026.12.18 9.00 — MEXC Linear (USDT-M Swap) Simplified 2-Client WebSocket Bot (24 Crypto + 24 Stocks, M5)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -50,7 +50,7 @@ TIMEFRAME               = "5m"
 TF_SECONDS              = 300
 CRYPTO_UPSERT_INTERVAL  = 15        # Crypto DB upsert (mp)
 CRYPTO_UPSERT_OFFSET    = 5         # :05, :20, :35, :50
-STOCK_UPSERT_INTERVAL   = 60        # Stock DB upsert (mp)
+STOCK_UPSERT_INTERVAL   = 75        # Stock DB upsert (mp)
 STOCK_UPSERT_OFFSET     = 10        # :10
 TICKER_INTERVAL         = 60        # Bulk REST ticker frissítés (mp)
 TICKER_OFFSET           = 25        # :25
