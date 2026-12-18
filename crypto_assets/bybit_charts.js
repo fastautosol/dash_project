@@ -165,6 +165,9 @@
         if (!levelObj) return;
 
         const LineStyle = window.LightweightCharts?.LineStyle || { Solid: 0, Dotted: 1, Dashed: 2 };
+        const entryPx = Number(levelObj.entry);
+        const hasEntry = Number.isFinite(entryPx) && entryPx > 0;
+        const sideUpper = String(levelObj.side || "").toUpperCase();
 
         if (levelObj.tp && Number(levelObj.tp) > 0) {
             state.priceLines.push(
@@ -179,28 +182,37 @@
             );
         }
 
-        if (levelObj.sl && Number(levelObj.sl) > 0) {
+        const slPx = Number(levelObj.sl);
+        if (Number.isFinite(slPx) && slPx > 0) {
+            const isLong = sideUpper === "LONG";
+            const isShort = sideUpper === "SHORT";
+            const isBe =
+                hasEntry &&
+                ((isLong && slPx >= entryPx * (1 - 1e-4)) ||
+                 (isShort && slPx <= entryPx * (1 + 1e-4)));
+
             state.priceLines.push(
                 state.candleSeries.createPriceLine({
-                    price: Number(levelObj.sl),
-                    color: "#ef4444",
+                    price: slPx,
+                    color: isBe ? "#38bdf8" : "#ef4444",
                     lineWidth: 1,
                     lineStyle: LineStyle.Dashed,
                     axisLabelVisible: true,
-                    title: "SL",
+                    title: isBe ? "BE" : "SL",
+                    axisLabelTextColor: isBe ? "#0b1220" : "#ffffff",
                 })
             );
         }
 
-        if (levelObj.entry && Number(levelObj.entry) > 0) {
+        if (hasEntry) {
             state.priceLines.push(
                 state.candleSeries.createPriceLine({
-                    price: Number(levelObj.entry),
+                    price: entryPx,
                     color: "#38bdf8",
                     lineWidth: 1,
                     lineStyle: LineStyle.Dotted,
                     axisLabelVisible: true,
-                    title: (levelObj.side || "ENTRY").toUpperCase(),
+                    title: sideUpper || "ENTRY",
                 })
             );
         }
