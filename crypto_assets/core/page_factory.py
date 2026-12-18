@@ -791,27 +791,38 @@ def register_screener_page(
                 dbc.Row(
                     [
                         dbc.Col(
-                            dcc.Dropdown(
+                            dbc.Select(
                                 id=cfg.id("sort-select"),
                                 options=list(cfg.sort_options),
                                 value=cfg.default_sort,
-                                clearable=False,
-                                className="small",
+                                style={
+                                    "backgroundColor": "#1c2028",
+                                    "color": "#e5e7eb",
+                                    "border": "1px solid #2b313c",
+                                    "fontSize": "0.84rem",
+                                    "height": "36px",
+                                },
                             ),
                             xs=12, sm=6, md=3,
                             className="mb-2",
                         ),
                         dbc.Col(
-                            dcc.Dropdown(
+                            dbc.Select(
                                 id=cfg.id("limit-select"),
-                                options=[{"label": f"Top {n}", "value": n} for n in cfg.limit_options],
-                                value=cfg.default_limit,
-                                clearable=False,
-                                className="small",
+                                options=[{"label": f"Top {n}", "value": str(n)} for n in cfg.limit_options],
+                                value=str(cfg.default_limit),
+                                style={
+                                    "backgroundColor": "#1c2028",
+                                    "color": "#e5e7eb",
+                                    "border": "1px solid #2b313c",
+                                    "fontSize": "0.84rem",
+                                    "height": "36px",
+                                },
                             ),
                             xs=6, sm=3, md=2,
                             className="mb-2",
                         ),
+
                         dbc.Col(
                             dcc.Input(
                                 id=cfg.id("search-input"),
