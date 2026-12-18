@@ -1,4 +1,4 @@
-# 2026.12.17 21.00 — Bybit Core Data Engine, Formatting & Polars Indicators
+# 2026.12.18 18.00 — Bybit Core Data Engine, Formatting & Polars Indicators
 import math
 import os
 import re
