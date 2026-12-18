@@ -1190,6 +1190,59 @@ def refresh_live_account_and_positions(_, n_intervals, active_levels):
 
     return kpi_cards, pos_table, closed_view, levels_out
 
+# ============================================================================================
+def _build_signal_toast(alert: dict) -> dbc.Toast:
+    is_long = alert.get("side") == "LONG"
+    border_col = "#0dcaf0" if is_long else "#f59e0b"
+    text_col = "#6edff6" if is_long else "#ffda6a"
+    header = f"SHA50 {alert.get('side')} Signal ({alert.get('time_cet', '')[-5:]})"
+    body = f"{alert.get('symbol')} @ {fmt_price(alert.get('close'))} | Vol: {alert.get('vol_ratio')}x | Spread: {alert.get('spread_bps')} bps"
+
+    return dbc.Toast(
+        html.Div(body, style={"fontFamily": "monospace", "fontSize": "0.8rem", "color": text_col}),
+        id=f"alert-toast-{alert.get('uid')}",
+        header=header,
+        icon="info" if is_long else "warning",
+        duration=8000,
+        is_open=True,
+        dismissable=True,
+        style={
+            "backgroundColor": "#161920",
+            "color": "#f8f9fa",
+            "border": f"1px solid {border_col}",
+            "boxShadow": "0 6px 20px rgba(0, 0, 0, 0.65)",
+            "pointerEvents": "auto",
+        },
+    )
+
+
+@callback(
+    Output("toast-container", "children", allow_duplicate=True),
+    Output("alert-cursor-store", "data"),
+    Output("alert-refresh-store", "data"),
+    Input("lwc-timer", "n_intervals"),
+    State("alert-cursor-store", "data"),
+    State("sort-by-dropdown", "value"),
+    prevent_initial_call="initial_duplicate",
+)
+def poll_bybit_alert_toasts(_, cursor, sort_val):
+    cur = int(cursor or 0)
+    alerts = get_recent_alerts(since_uid=cur)
+    if not alerts:
+        return no_update, no_update, no_update
+
+    latest_uid = max(int(a["uid"]) for a in alerts)
+    # A grid csak akkor épüljön újra, ha a "Recent Trading Alerts" nézet aktív
+    refresh = latest_uid if sort_val == "recent_alerts" else no_update
+
+    if cur == 0:
+        cutoff_ms = int((time.time() - 300) * 1000)
+        alerts = [a for a in alerts if int(a["uid"]) >= cutoff_ms]
+        if not alerts:
+            return no_update, latest_uid, refresh
+
+    return [_build_signal_toast(a) for a in alerts[:3]], latest_uid, refresh
+
 
 # =========================================================
 # 6. CLIENTSIDE RENDERING (lwc_charts.js)
