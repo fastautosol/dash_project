@@ -123,8 +123,9 @@ AUTH_PASS = os.getenv("DASH_AUTH_PASS", "dash_pass")
 EXEMPT_PATHS = {"/health", "/webhook"}
 EXEMPT_PREFIXES = ("/webhook/",)
 
-@app.middleware("http")
+@server.middleware("http")
 async def basic_auth_middleware(request: Request, call_next):
+
     path = request.url.path
     if path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES):
         return await call_next(request)
