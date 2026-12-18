@@ -33,7 +33,6 @@ from .formatting import (
     calc_pos_margin,
     fmt_exec_fee,
     fmt_fee,
-    fmt_funding,
     fmt_pct,
     fmt_price,
     fmt_spread,
