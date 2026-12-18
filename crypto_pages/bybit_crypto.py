@@ -1,4 +1,4 @@
-# 2026.12.17 21.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
+# 2026.12.18 16.00 — Bybit Crypto Screener & Lightweight Charts Dash Page
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -10,10 +10,11 @@ import dash_bootstrap_components as dbc
 
 try:
     from crypto_assets.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from crypto_assets.bybit_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
+    from crypto_assets.bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
 except ImportError:
     from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from bybit_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
+    from bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
+
 
 # =========================================================
 # 1. UI CONSTANTS & STYLES
@@ -47,6 +48,23 @@ TRADE_INPUT_STYLE = {
     "height": "28px",
     "padding": "2px 5px",
 }
+
+MAX_CLOSED_POSITIONS = 50
+
+SCROLL_PANEL_STYLE = {
+    "height": "200px",
+    "overflowY": "auto",
+    "overflowX": "auto",
+}
+
+STICKY_TH_STYLE = {
+    "position": "sticky",
+    "top": 0,
+    "zIndex": 2,
+    "backgroundColor": "#111317",
+    "boxShadow": "inset 0 -1px 0 #2c313c",
+}
+
 
 LEVERAGE_VALUES = [5, 10, 15, 20, 25, 50, 75, 100]
 LEVERAGE_OPTIONS = [{"label": f"{lev}x", "value": lev} for lev in LEVERAGE_VALUES]
