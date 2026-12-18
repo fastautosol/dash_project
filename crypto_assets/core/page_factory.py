@@ -982,7 +982,6 @@ def register_screener_page(
         Output({"type": cfg.id("card-wrapper"), "symbol": ALL}, "style"),
         Output({"type": cfg.id("card-pos-badge"), "symbol": ALL}, "children"),
         Output({"type": cfg.id("card-metrics"), "symbol": ALL}, "children"),
-        Output({"type": cfg.id("card-pos-line"), "symbol": ALL}, "children"),
         Input(cfg.id("screener-store"), "data"),
         Input(cfg.id("account-state-store"), "data"),
         State({"type": cfg.id("card-wrapper"), "symbol": ALL}, "id"),
@@ -1001,7 +1000,7 @@ def register_screener_page(
             if sym and sym not in amap:
                 amap[sym] = a
 
-        styles, badges, metrics, pos_lines = [], [], [], []
+        styles, badges, metrics = [], [], []
         for cid in card_ids:
             sym = str(cid.get("symbol") or "")
             pos = pmap.get(sym)
@@ -1011,10 +1010,10 @@ def register_screener_page(
             styles.append(_card_border_style(pos))
             badges.append(_render_pos_badges(pos, alert))
             metrics.append(_render_card_metrics(row) if row is not None else no_update)
-            pos_lines.append(_render_card_pos_line(pos, unit))
 
-        return styles, badges, metrics, pos_lines
+        return styles, badges, metrics
 
+  
     # 4. SL% mező dinamikus kék BE / piros SL színezése kártyánként
     @callback(
         Output({"type": cfg.id("sl-pct-input"), "symbol": MATCH}, "style"),
