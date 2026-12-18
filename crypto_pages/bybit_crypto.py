@@ -267,7 +267,7 @@ layout = dbc.Container(
         dcc.Store(id="lwc-store"),
         dcc.Store(id="grid-symbols-store", data=[]),
         dcc.Store(id="active-levels-store", data={}),
-        dcc.Store(id="trade-log-store", data=[]),
+        dcc.Store(id="trade-log-store", storage_type="session"),
         dcc.Store(id="open-symbols-store", data=[]),
 
         # Floating Toast container (top-right)
