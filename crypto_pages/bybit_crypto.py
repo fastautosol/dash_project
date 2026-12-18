@@ -395,7 +395,7 @@ layout = dbc.Container(
                             ],
                             className="d-flex justify-content-between align-items-center mb-2",
                         ),
-                        html.Div(id="execution-log-panel"),
+                        html.Div(id="execution-log-panel", style=SCROLL_PANEL_STYLE),
                     ],
                     style=PANEL_STYLE,
                 ),
