@@ -16,7 +16,7 @@ class BybitAlertEvalRequest(BaseModel):
 
 @router.post("/api/bybit/alerts/evaluate")
 def trigger_bybit_alert_evaluation(req: BybitAlertEvalRequest | None = None):
-    return evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
+    return BYBIT_ALERT.evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
 
 
 def _make_position_filter():
