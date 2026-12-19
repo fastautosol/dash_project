@@ -153,9 +153,6 @@ async def basic_auth_middleware(request: Request, call_next):
 # Ide jöhetnek majd a tőzsdei / webhook API routerek:
 # server.include_router(crypto_webhook_api.router, prefix="/api/webhook", tags=["Webhook"])
 
-from crypto_pages import mexc_crypto
-server.include_router(mexc_crypto.router)
-
 @server.get("/health")
 def health():
     return {"status": "ok"}
