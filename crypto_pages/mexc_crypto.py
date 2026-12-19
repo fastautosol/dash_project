@@ -4,14 +4,18 @@ from pydantic import BaseModel
 import dash
 
 try:
-    from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from crypto_assets.mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
-    from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    #from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    #from crypto_assets.mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
+    #from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    from crypto_assets.exchange_data import MEXC_DATA
+    from crypto_assets.exchange_trading import MEXC_TRADING
     from crypto_assets.screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 except ImportError:
-    from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
-    from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    #from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    #from mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
+    #from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    from crypto_assets.exchange_data import MEXC_DATA
+    from crypto_assets.exchange_trading import MEXC_TRADING
     from screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 
 router = APIRouter()
@@ -38,6 +42,8 @@ CONFIG = ScreenerConfig(
     section_title="MEXC Trading Info & Position Management",
     asset_label="Crypto",
     exchange_name="MEXC",
+    data=MEXC_DATA,
+    trading=MEXC_TRADING,
     positions_subtitle="Live MEXC USDT-M Swap",
     closed_subtitle="MEXC Closed PnL",
     empty_grid_msg="No instruments match the current market filters.",
