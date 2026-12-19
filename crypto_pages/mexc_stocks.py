@@ -1,14 +1,15 @@
 # 2026.12.19 — MEXC Stocks / TradFi Screener Page
 import polars as pl
+import dash
 
 try:
     from crypto_assets.mexc_func import (CANDLE_MINUTES, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from crypto_assets.mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
-    from crypto_assets.screener_template import ExchangeAdapter, ScreenerConfig, register_screener_page
+    from crypto_assets.screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
-    from screener_template import ExchangeAdapter, ScreenerConfig, register_screener_page
+    from screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 
 MIN_STOCK_LEVERAGE = 5
 MAX_STOCKS = 40
@@ -71,4 +72,5 @@ CONFIG = ScreenerConfig(
     ),
 )
 
-layout = register_screener_page(__name__, CONFIG)
+dash.register_page(__name__, path="/mexc-stocks", name="Mexc Stocks", order=3, assets_folder="crypto_assets")
+layout = build_screener_page(CONFIG)
