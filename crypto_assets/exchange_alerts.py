@@ -21,7 +21,6 @@ from crypto_assets.exchange_data import (
     _safe_symbols,
     _sql_lit,
     add_smoothed_ha,
-    duck_conn,
     fmt_price,
     fmt_vol,
 )
