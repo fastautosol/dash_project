@@ -1,4 +1,4 @@
-# 2026.12.19 18.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.19 20.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -10,6 +10,9 @@ import dash
 from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, dcc, html, no_update
 import dash_bootstrap_components as dbc
 import polars as pl
+
+from crypto_assets.exchange_data import (ExchangeDataClient, MAX_CANDLES, TZ_BUDAPEST, calc_active_tpsl_pct, calc_pos_margin, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num, is_valid_symbol)
+from crypto_assets.exchange_trading import CLOSED_TTL_SEC, STATE_TTL_SEC, TradingEngine
 
 TZ_BUDAPEST = ZoneInfo("Europe/Budapest")
 
