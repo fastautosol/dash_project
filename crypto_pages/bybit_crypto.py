@@ -10,7 +10,7 @@ from crypto_assets.bybit_alert import (
 )
 from crypto_assets.exchange_data import BYBIT_DATA, MAX_SPREAD_BPS
 from crypto_assets.exchange_trading import BYBIT_TRADING
-from crypto_assets.screener_template import ScreenerConfig, build_screener_page
+from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
 
 router = APIRouter()
 
