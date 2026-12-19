@@ -649,10 +649,7 @@ def build_screener_page(cfg: ScreenerConfig):
             "paddingBottom": "32px",
         },
     )
-
-    return layout
-
-    
+ 
     # --- Callbacks ---
     @callback(
         Output(cid("open-symbols-store"), "data"),
