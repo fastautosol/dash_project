@@ -1,4 +1,4 @@
-# 2026.12.19 16.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.19 17.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -172,7 +172,7 @@ def _is_sl_be_or_profit(sl_val, entry_px: float, is_long: bool, is_valid_num: Ca
     return (sl_f >= entry_px * (1.0 - 1e-4)) if is_long else (sl_f <= entry_px * (1.0 + 1e-4))
 
 
-def register_screener_page(module_name: str, cfg: ScreenerConfig):
+def build_screener_page(cfg: ScreenerConfig):
     ad = cfg.adapter
     prefix = cfg.prefix
     badge_label = cfg.badge_label or cfg.asset_label
