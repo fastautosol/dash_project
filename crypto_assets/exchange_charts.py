@@ -661,12 +661,11 @@ def build_screener_page(cfg: ScreenerConfig):
             Input(cid("card-limit-dropdown"), "value"),
             Input(cid("open-symbols-store"), "data"),
             Input(cid("alert-refresh-store"), "data"),
-            State(cid("trade-log-store"), "data"),
             State(cid("active-levels-store"), "data"),
             State(cid("charts-grid-container"), "children"),
             prevent_initial_call=False,
         )
-        def _build_chart_grid(_, sort_val, card_limit, open_symbols, __, trade_log, active_levels, current_children):
+        def _build_chart_grid(_, sort_val, card_limit, open_symbols, __, active_levels, current_children):
             open_syms = list(open_symbols or [])
             is_active_view = sort_val == "active_trades"
             is_alerts_view = sort_val == "recent_alerts"
@@ -674,12 +673,8 @@ def build_screener_page(cfg: ScreenerConfig):
             if current_children:
                 if ctx.triggered_id == cid("alert-refresh-store") and not is_alerts_view:
                     return no_update, no_update
-
-                if ctx.triggered_id == cid("open-symbols-store"):
-                    if is_alerts_view:
-                        return no_update, no_update
-                    if not is_active_view and bool(trade_log):
-                        return no_update, no_update
+                if ctx.triggered_id == cid("open-symbols-store") and is_alerts_view:
+                    return no_update, no_update
 
             levels_map = active_levels or {}
             limit_n = int(card_limit or cfg.default_card_limit)
