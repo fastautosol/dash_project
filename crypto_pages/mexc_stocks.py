@@ -4,7 +4,7 @@ import polars as pl
 
 from crypto_assets.exchange_data import MEXC_DATA
 from crypto_assets.exchange_trading import MEXC_TRADING
-from crypto_assets.screener_template import ScreenerConfig, build_screener_page
+from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
 
 MIN_STOCK_LEVERAGE = 5
 MAX_STOCKS = 40
