@@ -650,16 +650,9 @@ def build_screener_page(cfg: ScreenerConfig):
         },
     )
 
-    page_kwargs = {
-        "name": cfg.page_name,
-        "order": cfg.order,
-        "assets_folder": cfg.assets_folder,
-        "layout": layout,
-    }
-    if cfg.path is not None:
-        page_kwargs["path"] = cfg.path
-    dash.register_page(module_name, **page_kwargs)
+    return layout
 
+    
     # --- Callbacks ---
     @callback(
         Output(cid("open-symbols-store"), "data"),
