@@ -5,12 +5,8 @@ from pydantic import BaseModel
 
 from crypto_assets.exchange_data import MAX_SPREAD_BPS, MEXC_DATA
 from crypto_assets.exchange_trading import MEXC_TRADING
-from crypto_assets.mexc_alert import (
-    evaluate_sha_breakout_alerts,
-    get_recent_alert_symbols,
-    get_recent_alerts,
-)
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
+from crypto_assets._alert import MEXC_ALERT
 
 router = APIRouter()
 
@@ -18,10 +14,9 @@ router = APIRouter()
 class AlertEvalRequest(BaseModel):
     symbols: list[str] | None = None
 
-
 @router.post("/api/alerts/evaluate")
 def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
-    return evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
+    return MEXC_ALERT.evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
 
 
 def _make_position_filter():
@@ -58,8 +53,8 @@ CONFIG = ScreenerConfig(
     tp_max=15.0,
     fetch_grid_df=lambda: MEXC_DATA.fetch_screener_df(),
     make_position_filter=_make_position_filter,
-    get_recent_alerts=get_recent_alerts,
-    get_recent_alert_symbols=get_recent_alert_symbols,
+    get_recent_alerts=MEXC_ALERT.get_recent_alerts,
+    get_recent_alert_symbols=MEXC_ALERT.get_recent_alert_symbols,
 )
 
 dash.register_page(__name__, name="Mexc Crypto", order=2, assets_folder="crypto_assets")
