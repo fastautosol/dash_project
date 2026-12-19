@@ -3,17 +3,12 @@ import dash
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from crypto_assets.bybit_alert import (
-    evaluate_sha_breakout_alerts,
-    get_recent_alert_symbols,
-    get_recent_alerts,
-)
 from crypto_assets.exchange_data import BYBIT_DATA, MAX_SPREAD_BPS
 from crypto_assets.exchange_trading import BYBIT_TRADING
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
+from crypto_assets.exchange_alerts import BYBIT_ALERT
 
 router = APIRouter()
-
 
 class BybitAlertEvalRequest(BaseModel):
     symbols: list[str] | None = None
