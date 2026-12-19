@@ -1,20 +1,26 @@
-# 2026.12.19 20.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.19 21.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 import math
 import time
-from zoneinfo import ZoneInfo
 
-import dash
 from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, dcc, html, no_update
 import dash_bootstrap_components as dbc
 import polars as pl
 
-from crypto_assets.exchange_data import (ExchangeDataClient, MAX_CANDLES, TZ_BUDAPEST, calc_active_tpsl_pct, calc_pos_margin, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num, is_valid_symbol)
-from crypto_assets.exchange_trading import CLOSED_TTL_SEC, STATE_TTL_SEC, TradingEngine
-
-TZ_BUDAPEST = ZoneInfo("Europe/Budapest")
+from crypto_assets.exchange_data import (
+    ExchangeDataClient,
+    TZ_BUDAPEST,
+    calc_active_tpsl_pct,
+    calc_pos_margin,
+    fmt_price,
+    fmt_spread,
+    fmt_usdt,
+    fmt_vol,
+    is_valid_num,
+)
+from crypto_assets.exchange_trading import TradingEngine
 
 CARD_STYLE = {
     "backgroundColor": "#111317",
@@ -79,27 +85,6 @@ CARD_LIMIT_OPTIONS = [{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 1
 
 
 @dataclass(frozen=True)
-class ExchangeAdapter:
-    candle_minutes: int
-    calc_active_tpsl_pct: Callable
-    calc_pos_margin: Callable
-    fetch_candles: Callable
-    fetch_screener_df: Callable
-    fmt_price: Callable
-    fmt_spread: Callable
-    fmt_usdt: Callable
-    fmt_vol: Callable
-    is_valid_num: Callable
-    send_market_order: Callable
-    close_linear_position: Callable
-    get_trading_state: Callable
-    update_linear_tpsl: Callable
-    get_closed_positions: Callable | None = None
-    get_recent_alerts: Callable | None = None
-    get_recent_alert_symbols: Callable | None = None
-
-
-@dataclass(frozen=True)
 class ScreenerConfig:
     prefix: str
     page_name: str
@@ -111,7 +96,8 @@ class ScreenerConfig:
     positions_subtitle: str
     closed_subtitle: str
     empty_grid_msg: str
-    adapter: ExchangeAdapter
+    data: ExchangeDataClient
+    trading: TradingEngine
     fetch_grid_df: Callable[[], pl.DataFrame]
     make_position_filter: Callable[[], Callable[[dict], bool]]
     path: str | None = None
@@ -132,6 +118,8 @@ class ScreenerConfig:
     sl_max: float = 5.0
     tp_min: float = 1.0
     tp_max: float = 25.0
+    get_recent_alerts: Callable | None = None
+    get_recent_alert_symbols: Callable | None = None
 
 
 def _extract_open_symbols(active_levels: dict | None) -> list[str]:
@@ -168,7 +156,7 @@ def _parse_positive_qty(raw_val) -> tuple[float, str]:
     return val, txt
 
 
-def _is_sl_be_or_profit(sl_val, entry_px: float, is_long: bool, is_valid_num: Callable) -> bool:
+def _is_sl_be_or_profit(sl_val, entry_px: float, is_long: bool) -> bool:
     if not is_valid_num(sl_val) or float(sl_val) <= 0 or entry_px <= 0:
         return False
     sl_f = float(sl_val)
@@ -176,10 +164,9 @@ def _is_sl_be_or_profit(sl_val, entry_px: float, is_long: bool, is_valid_num: Ca
 
 
 def build_screener_page(cfg: ScreenerConfig):
-    ad = cfg.adapter
     prefix = cfg.prefix
     badge_label = cfg.badge_label or cfg.asset_label
-    has_alerts = ad.get_recent_alerts is not None and ad.get_recent_alert_symbols is not None
+    has_alerts = cfg.get_recent_alerts is not None and cfg.get_recent_alert_symbols is not None
 
     cid = lambda name: f"{prefix}-{name}"
     pid = lambda name, sym: {"type": f"{prefix}-{name}", "symbol": sym}
@@ -196,14 +183,14 @@ def build_screener_page(cfg: ScreenerConfig):
 
     # --- Formatters ---
     def _fmt_pct(val) -> tuple[str, str]:
-        if not ad.is_valid_num(val):
+        if not is_valid_num(val):
             return "—", "text-secondary"
         sign = "+" if val > 0 else ""
         color = "text-success" if val > 0 else ("text-danger" if val < 0 else "text-secondary")
         return f"{sign}{val:.1f}%", color
 
     def _fmt_fee(val: float | None) -> str:
-        if not ad.is_valid_num(val):
+        if not is_valid_num(val):
             return "—"
         v = float(val)
         if abs(v) < 1e-6:
@@ -212,16 +199,16 @@ def build_screener_page(cfg: ScreenerConfig):
         return f"{sign}{v:.3f} $"
 
     def _fmt_oi_parts(oi_usdt, oi_chg_15m) -> list:
-        if not ad.is_valid_num(oi_usdt) or oi_usdt <= 0:
+        if not is_valid_num(oi_usdt) or oi_usdt <= 0:
             return [html.Span("—", className="text-secondary")]
-        parts = [html.Span(ad.fmt_vol(oi_usdt), className="text-light")]
-        if ad.is_valid_num(oi_chg_15m):
+        parts = [html.Span(fmt_vol(oi_usdt), className="text-light")]
+        if is_valid_num(oi_chg_15m):
             chg_txt, chg_cls = _fmt_pct(oi_chg_15m)
             parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
         return parts
 
     def _pick_default_leverage(max_lev) -> int:
-        if not ad.is_valid_num(max_lev) or max_lev <= 0:
+        if not is_valid_num(max_lev) or max_lev <= 0:
             return 20 if 20 in leverage_values else leverage_values[0]
         cap = min(50, int(max_lev))
         valid = [v for v in leverage_values if v <= cap]
@@ -230,13 +217,13 @@ def build_screener_page(cfg: ScreenerConfig):
     def _stats_children(row: dict) -> list:
         r15_txt, r15_cls = _fmt_pct(row.get("r15"))
         r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
-        spread_txt = ad.fmt_spread(row.get("spread_bps"))
+        spread_txt = fmt_spread(row.get("spread_bps"))
         return [
             html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
             html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
             html.Span([html.Span("OI:", className="text-secondary"), *_fmt_oi_parts(row.get("oi_usdt"), row.get("oi_chg_15m"))]),
             html.Span([html.Span("Sp:", className="text-secondary"), html.Span(spread_txt, className="text-light")]),
-            html.Span(ad.fmt_vol(row.get("turnover24h")), className="text-secondary"),
+            html.Span(fmt_vol(row.get("turnover24h")), className="text-secondary"),
         ]
 
     # --- UI builders ---
@@ -246,11 +233,11 @@ def build_screener_page(cfg: ScreenerConfig):
 
         is_spot = row.get("market_type") == "spot"
         lev = row.get("max_leverage")
-        badge_txt = "SPOT" if is_spot else (f"{int(lev)}x" if ad.is_valid_num(lev) and lev > 0 else "PERP")
+        badge_txt = "SPOT" if is_spot else (f"{int(lev)}x" if is_valid_num(lev) and lev > 0 else "PERP")
         default_lev = _pick_default_leverage(lev)
 
         if isinstance(active_pos, dict):
-            sl_val, tp_val = ad.calc_active_tpsl_pct(active_pos)
+            sl_val, tp_val = calc_active_tpsl_pct(active_pos)
         else:
             sl_val, tp_val = cfg.default_sl, cfg.default_tp
 
@@ -358,7 +345,7 @@ def build_screener_page(cfg: ScreenerConfig):
                             html.Div(
                                 [
                                     html.Span(
-                                        ad.fmt_price(row.get("close")),
+                                        fmt_price(row.get("close")),
                                         id=pid("card-price", sym),
                                         className="text-light me-2",
                                         style={"fontFamily": "monospace", "fontSize": "0.85rem"},
@@ -414,7 +401,7 @@ def build_screener_page(cfg: ScreenerConfig):
         border_col = "#0dcaf0" if is_long else "#f59e0b"
         text_col = "#6edff6" if is_long else "#ffda6a"
         header = f"SHA50 {alert.get('side')} Signal ({alert.get('time_cet', '')[-5:]})"
-        body = f"{alert.get('symbol')} @ {ad.fmt_price(alert.get('close'))} | Vol: {alert.get('vol_ratio')}x | Spread: {alert.get('spread_bps')} bps"
+        body = f"{alert.get('symbol')} @ {fmt_price(alert.get('close'))} | Vol: {alert.get('vol_ratio')}x | Spread: {alert.get('spread_bps')} bps"
 
         return dbc.Toast(
             html.Div(body, style={"fontFamily": "monospace", "fontSize": "0.8rem", "color": text_col}),
@@ -479,11 +466,11 @@ def build_screener_page(cfg: ScreenerConfig):
                         html.Td(side_badge),
                         html.Td(f"{float(p.get('size') or 0.0):g}", className="text-light"),
                         html.Td(lev_txt, className="text-info"),
-                        html.Td(ad.fmt_price(p.get("entry_price")), className="text-light"),
-                        html.Td(ad.fmt_price(p.get("exit_price")), className="text-secondary"),
-                        html.Td(ad.fmt_usdt(float(p.get("entry_value") or 0.0)), className="text-light"),
+                        html.Td(fmt_price(p.get("entry_price")), className="text-light"),
+                        html.Td(fmt_price(p.get("exit_price")), className="text-secondary"),
+                        html.Td(fmt_usdt(float(p.get("entry_value") or 0.0)), className="text-light"),
                         html.Td(_fmt_fee(fee_val), className=fee_cls),
-                        html.Td(ad.fmt_usdt(pnl_val, signed=True), className=pnl_cls),
+                        html.Td(fmt_usdt(pnl_val, signed=True), className=pnl_cls),
                         html.Td(pnl_pct_txt, className=f"fw-bold {pnl_pct_cls}"),
                     ],
                     className="align-middle",
@@ -698,10 +685,10 @@ def build_screener_page(cfg: ScreenerConfig):
             if is_alerts_view:
                 if not has_alerts:
                     return [dbc.Alert("Alerts are not enabled on this page.", color="secondary")], []
-                alert_syms = ad.get_recent_alert_symbols(limit=limit_n)
+                alert_syms = cfg.get_recent_alert_symbols(limit=limit_n)
                 if not alert_syms:
                     return [dbc.Alert("No recent trading alerts recorded yet.", color="secondary")], []
-                alerts_df = ad.fetch_screener_df(symbols=alert_syms)
+                alerts_df = cfg.data.fetch_screener_df(symbols=alert_syms)
                 if alerts_df.height == 0:
                     return [dbc.Alert("No candle data available for recent alerts.", color="warning")], []
                 rows_by_sym = {r["symbol"]: r for r in alerts_df.to_dicts()}
@@ -711,7 +698,7 @@ def build_screener_page(cfg: ScreenerConfig):
             if is_active_view:
                 if not open_syms:
                     return [dbc.Alert(f"No active {cfg.asset_label.lower()} trades open.", color="secondary")], []
-                active_df = ad.fetch_screener_df(symbols=open_syms)
+                active_df = cfg.data.fetch_screener_df(symbols=open_syms)
                 if active_df.height == 0:
                     return [dbc.Alert("No candle data available for active positions.", color="warning")], []
                 rows_by_sym = {r["symbol"]: r for r in active_df.to_dicts()}
@@ -762,7 +749,7 @@ def build_screener_page(cfg: ScreenerConfig):
 
             missing_syms = [s for s in dict.fromkeys(price_ids + open_syms) if s not in rows]
             if missing_syms:
-                extra_df = ad.fetch_screener_df(symbols=missing_syms)
+                extra_df = cfg.data.fetch_screener_df(symbols=missing_syms)
                 if extra_df.height > 0:
                     rows.update({r["symbol"]: r for r in extra_df.to_dicts()})
 
@@ -780,10 +767,10 @@ def build_screener_page(cfg: ScreenerConfig):
                 dbc.Badge(f"{badge_label}: {market_df.height}", color="secondary", className="px-2 py-1"),
                 dbc.Badge(f"Active: {len(open_syms)}", color="info", className="px-2 py-1"),
                 dbc.Badge(f"1h Long/Short: {green_cnt} / {red_cnt}", color="dark", className="border border-secondary px-2 py-1"),
-                dbc.Badge(f"Timeframe: {ad.candle_minutes}m", color="dark", className="border border-secondary px-2 py-1"),
+                dbc.Badge(f"Timeframe: {cfg.data.cfg.candle_minutes}m", color="dark", className="border border-secondary px-2 py-1"),
             ]
 
-            prices = [ad.fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
+            prices = [fmt_price(rows[s].get("close")) if s in rows else no_update for s in price_ids]
             stats = [_stats_children(rows[s]) if s in rows else no_update for s in stats_ids]
             return prices, stats, badges
 
@@ -794,7 +781,7 @@ def build_screener_page(cfg: ScreenerConfig):
             prevent_initial_call=False,
         )
         def _load_chart_data(_, symbols):
-            return {"charts": ad.fetch_candles(symbols)} if symbols else {}
+            return {"charts": cfg.data.fetch_candles(symbols)} if symbols else {}
 
         @callback(
             Output(cid("toast-container"), "children"),
@@ -861,7 +848,7 @@ def build_screener_page(cfg: ScreenerConfig):
             sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01, allow_negative=True)
             tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01, allow_negative=False)
 
-            res = ad.send_market_order(
+            res = cfg.trading.send_market_order(
                 symbol=symbol,
                 side=side,
                 qty=qty,
@@ -921,7 +908,7 @@ def build_screener_page(cfg: ScreenerConfig):
                 return no_update, no_update, no_update
 
             is_half = btn_type == half_type
-            res = ad.close_linear_position(symbol=symbol, fraction=0.5 if is_half else 1.0)
+            res = cfg.trading.close_linear_position(symbol=symbol, fraction=0.5 if is_half else 1.0)
 
             now_str = datetime.now(TZ_BUDAPEST).strftime("%H:%M:%S")
             uid = int(time.time() * 1000)
@@ -978,14 +965,14 @@ def build_screener_page(cfg: ScreenerConfig):
             if not math.isfinite(raw_f):
                 return no_update, no_update, no_update
 
-            cur_sl_pct, cur_tp_pct = ad.calc_active_tpsl_pct(pos_lvl)
+            cur_sl_pct, cur_tp_pct = calc_active_tpsl_pct(pos_lvl)
             if input_type == sl_type and cur_sl_pct is not None and abs(raw_f - cur_sl_pct) < 1e-6:
                 return no_update, no_update, no_update
             if input_type == tp_type and cur_tp_pct is not None and abs(raw_f - cur_tp_pct) < 1e-6:
                 return no_update, no_update, no_update
 
             pct = _parse_pct_input(raw_f, default_pct=0.01, allow_negative=(input_type == sl_type))
-            res = ad.update_linear_tpsl(
+            res = cfg.trading.update_linear_tpsl(
                 symbol=symbol,
                 sl_pct=pct if input_type == sl_type else None,
                 tp_pct=pct if input_type == tp_type else None,
@@ -1099,7 +1086,7 @@ def build_screener_page(cfg: ScreenerConfig):
             levels_map = active_levels or {}
             force = triggered == cid("active-levels-store") and bool(levels_map.get("_action_ts"))
 
-            state = ad.get_trading_state(force=force)
+            state = cfg.trading.get_trading_state(force=force)
             summary = state.get("summary", {})
             all_positions = state.get("positions", [])
             is_target_pos = cfg.make_position_filter()
@@ -1128,7 +1115,7 @@ def build_screener_page(cfg: ScreenerConfig):
             else:
                 levels_out = no_update
 
-            pos_margins = [ad.calc_pos_margin(p) for p in positions]
+            pos_margins = [calc_pos_margin(p) for p in positions]
             total_used_margin = sum(pos_margins)
             total_notional = sum(float(p.get("notional") or 0.0) for p in positions)
             upnl_val = sum(float(p.get("upnl") or 0.0) for p in positions)
@@ -1142,20 +1129,20 @@ def build_screener_page(cfg: ScreenerConfig):
             upnl_sub = html.Div(
                 [
                     html.Span("Net: ", className="text-secondary"),
-                    html.Span(ad.fmt_usdt(net_upnl_val, signed=True), className=f"fw-semibold {net_cls}"),
+                    html.Span(fmt_usdt(net_upnl_val, signed=True), className=f"fw-semibold {net_cls}"),
                     html.Span(" | Fee: ", className="text-secondary"),
-                    html.Span(ad.fmt_usdt(total_fee_val, signed=True), className=fee_cls),
+                    html.Span(fmt_usdt(total_fee_val, signed=True), className=fee_cls),
                 ],
                 className="mt-1",
                 style={"fontFamily": "monospace", "fontSize": "0.72rem"},
             )
 
             kpi_items = [
-                ("Available USDT", ad.fmt_usdt(summary.get("free_usdt", 0.0)), "text-info", None),
-                ("Total Equity", ad.fmt_usdt(summary.get("total_usdt", 0.0)), "text-light", None),
-                (f"{cfg.asset_label} Margin", ad.fmt_usdt(total_used_margin), "text-warning", None),
-                (f"{cfg.asset_label} Notional", ad.fmt_usdt(total_notional), "text-light", None),
-                (f"{cfg.asset_label} uPnL", ad.fmt_usdt(upnl_val, signed=True), upnl_cls, upnl_sub),
+                ("Available USDT", fmt_usdt(summary.get("free_usdt", 0.0)), "text-info", None),
+                ("Total Equity", fmt_usdt(summary.get("total_usdt", 0.0)), "text-light", None),
+                (f"{cfg.asset_label} Margin", fmt_usdt(total_used_margin), "text-warning", None),
+                (f"{cfg.asset_label} Notional", fmt_usdt(total_notional), "text-light", None),
+                (f"{cfg.asset_label} uPnL", fmt_usdt(upnl_val, signed=True), upnl_cls, upnl_sub),
             ]
 
             kpi_cards = dbc.Row(
@@ -1181,17 +1168,10 @@ def build_screener_page(cfg: ScreenerConfig):
                 err_div = html.Div(err_msg, className="text-warning", style={"fontFamily": "monospace", "fontSize": "0.8rem"})
                 return kpi_cards, err_div, err_div, levels_out
 
-            if ad.get_closed_positions is not None:
-                closed_view = _build_closed_positions_view(
-                    ad.get_closed_positions(limit=cfg.max_closed_positions),
-                    is_target_pos,
-                )
-            else:
-                closed_view = html.Div(
-                    f"Closed positions history not enabled for {cfg.exchange_name} yet.",
-                    className="text-secondary",
-                    style={"fontFamily": "monospace", "fontSize": "0.8rem"},
-                )
+            closed_view = _build_closed_positions_view(
+                cfg.trading.get_closed_positions(limit=cfg.max_closed_positions),
+                is_target_pos,
+            )
 
             if not positions:
                 pos_view = html.Div(
@@ -1220,7 +1200,7 @@ def build_screener_page(cfg: ScreenerConfig):
                 size_txt = f"{coins:g}"
 
                 entry_px = float(p.get("entry_price") or 0.0)
-                sl_cls = "text-info" if _is_sl_be_or_profit(sl_val, entry_px, is_long, ad.is_valid_num) else "text-danger"
+                sl_cls = "text-info" if _is_sl_be_or_profit(sl_val, entry_px, is_long) else "text-danger"
 
                 pos_rows.append(
                     html.Tr(
@@ -1229,14 +1209,14 @@ def build_screener_page(cfg: ScreenerConfig):
                             html.Td(side_badge),
                             html.Td(size_txt, className="text-light"),
                             html.Td(lev_txt, className="text-info"),
-                            html.Td(ad.fmt_price(p.get("entry_price")), className="text-light"),
-                            html.Td(ad.fmt_price(p.get("mark_price")), className="text-secondary"),
-                            html.Td(ad.fmt_price(tp_val), className="text-success"),
-                            html.Td(ad.fmt_price(sl_val), className=sl_cls),
-                            html.Td(ad.fmt_usdt(p.get("notional", 0.0)), className="text-light"),
-                            html.Td(ad.fmt_usdt(p_margin), className="text-warning"),
+                            html.Td(fmt_price(p.get("entry_price")), className="text-light"),
+                            html.Td(fmt_price(p.get("mark_price")), className="text-secondary"),
+                            html.Td(fmt_price(tp_val), className="text-success"),
+                            html.Td(fmt_price(sl_val), className=sl_cls),
+                            html.Td(fmt_usdt(p.get("notional", 0.0)), className="text-light"),
+                            html.Td(fmt_usdt(p_margin), className="text-warning"),
                             html.Td(_fmt_fee(p_fee), className=p_fee_cls),
-                            html.Td(ad.fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
+                            html.Td(fmt_usdt(p_upnl, signed=True), className=p_upnl_cls),
                             html.Td(p_upnl_pct_txt, className=f"fw-bold {p_upnl_pct_cls}"),
                             html.Td(
                                 html.Div(
@@ -1312,7 +1292,7 @@ def build_screener_page(cfg: ScreenerConfig):
             )
             def _poll_alert_toasts(_, cursor, sort_val):
                 cur = int(cursor or 0)
-                alerts = ad.get_recent_alerts(since_uid=cur)
+                alerts = cfg.get_recent_alerts(since_uid=cur)
                 if not alerts:
                     return no_update, no_update, no_update
 
