@@ -4,14 +4,18 @@ from pydantic import BaseModel
 import dash
 
 try:
-    from crypto_assets.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from crypto_assets.bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
-    from crypto_assets.bybit_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    #from crypto_assets.bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    #from crypto_assets.bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
+    #from crypto_assets.bybit_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    from crypto_assets.exchange_data import BYBIT_DATA
+    from crypto_assets.exchange_trading import BYBIT_TRADING
     from crypto_assets.screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 except ImportError:
-    from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
-    from bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
-    from bybit_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    #from bybit_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
+    #from bybit_trading import (send_market_order, close_linear_position, get_trading_state, get_closed_positions, update_linear_tpsl)
+    #from bybit_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
+    from crypto_assets.exchange_data import BYBIT_DATA
+    from crypto_assets.exchange_trading import BYBIT_TRADING
     from screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 
 router = APIRouter()
@@ -36,6 +40,8 @@ CONFIG = ScreenerConfig(
     section_title="Crypto Trading Info & Position Management",
     asset_label="Crypto",
     exchange_name="Bybit",
+    data=BYBIT_DATA,
+    trading=BYBIT_TRADING,
     positions_subtitle="Live Bybit V5 Linear",
     closed_subtitle="Bybit V5 Closed PnL (last 7d)",
     empty_grid_msg="Waiting for Bybit crypto market data (bronze.bybit_candles is empty)...",
