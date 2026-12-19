@@ -1,4 +1,4 @@
-# 2026.12.19 17.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.19 18.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
