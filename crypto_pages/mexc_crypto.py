@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from crypto_assets.exchange_data import MAX_SPREAD_BPS, MEXC_DATA
 from crypto_assets.exchange_trading import MEXC_TRADING
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
-from crypto_assets._alert import MEXC_ALERT
+from crypto_assets.exchange_alerts import MEXC_ALERT
 
 router = APIRouter()
 
