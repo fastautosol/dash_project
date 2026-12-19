@@ -1,17 +1,18 @@
 # 2026.12.19 — MEXC Crypto Screener Page
 from fastapi import APIRouter
 from pydantic import BaseModel
+import dash
 
 try:
     from crypto_assets.mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from crypto_assets.mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
     from crypto_assets.mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
-    from crypto_assets.screener_template import ExchangeAdapter, ScreenerConfig, register_screener_page
+    from crypto_assets.screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 except ImportError:
     from mexc_func import (CANDLE_MINUTES, MAX_SPREAD_BPS, calc_active_tpsl_pct, calc_pos_margin, fetch_candles, fetch_screener_df, fetch_symbols_by_asset_type, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
     from mexc_trading import (send_market_order, close_linear_position, get_trading_state, update_linear_tpsl)
     from mexc_alert import evaluate_sha_breakout_alerts, get_recent_alerts, get_recent_alert_symbols
-    from screener_template import ExchangeAdapter, ScreenerConfig, register_screener_page
+    from screener_template import ExchangeAdapter, ScreenerConfig, build_screener_page
 
 router = APIRouter()
 
@@ -73,4 +74,5 @@ CONFIG = ScreenerConfig(
     ),
 )
 
-layout = register_screener_page(__name__, CONFIG)
+dash.register_page(__name__, name="Mexc Crypto", order=2, assets_folder="crypto_assets")
+layout = build_screener_page(CONFIG)
