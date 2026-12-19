@@ -10,7 +10,7 @@ from crypto_assets.mexc_alert import (
     get_recent_alert_symbols,
     get_recent_alerts,
 )
-from crypto_assets.screener_template import ScreenerConfig, build_screener_page
+from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
 
 router = APIRouter()
 
