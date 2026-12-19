@@ -16,6 +16,7 @@ from crypto_assets.exchange_data import (
     ExchangeDataClient,
     MEXC_DATA,
     TZ_BUDAPEST,
+    _get_duck_conn,
     _pg_pl,
     _safe_symbols,
     _sql_lit,
@@ -153,7 +154,7 @@ class AlertEngine:
         )
 
         try:
-            with duck_conn.cursor() as local_conn:
+            with _get_duck_conn().cursor() as local_conn:
                 local_conn.execute("CREATE SCHEMA IF NOT EXISTS pg.bronze;")
                 local_conn.execute(f"CREATE TABLE IF NOT EXISTS {self.cfg.duck_dst_table} AS SELECT {cols_sql} FROM df_alerts LIMIT 0;")
                 local_conn.execute(f"CREATE INDEX IF NOT EXISTS {self.cfg.idx_prefix}_created_at ON {self.cfg.duck_dst_table} (created_at DESC);")
