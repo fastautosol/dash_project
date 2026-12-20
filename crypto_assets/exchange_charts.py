@@ -1,4 +1,4 @@
-# 2026.12.20 11.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.20 12.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -497,9 +497,9 @@ def build_screener_page(cfg: ScreenerConfig):
                 dcc.Interval(id=cid("pos-timer"), interval=cfg.pos_refresh_ms, n_intervals=0),
                 dcc.Store(id=cid("lwc-store")),
                 dcc.Store(id=cid("grid-symbols-store"), data=[]),
-                dcc.Store(id=cid("active-levels-store"), data={}),
+                dcc.Store(id=cid("active-levels-store"), data={}, storage_type="session"),
                 dcc.Store(id=cid("trade-log-store"), storage_type="session"),
-                dcc.Store(id=cid("open-symbols-store"), data=[]),
+                dcc.Store(id=cid("open-symbols-store"), data=[], storage_type="session"),            
                 dcc.Store(id=cid("grid-frozen-store"), data=False),
                 dcc.Store(id=cid("alert-cursor-store"), data=0),
                 dcc.Store(id=cid("alert-refresh-store"), data=0),
