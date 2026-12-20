@@ -39,7 +39,7 @@ MIN_LEVERAGE           = 20.0
 
 POLL_INTERVAL          = 30         # :00, :30
 UPSERT_OFFSET_SEC      = 0
-STOCK_UPSERT_INTERVAL  = 30         # 60-ra téve TradFi csak :00-kor íródik
+STOCK_UPSERT_INTERVAL  = 60         # 60-ra téve TradFi csak :00-kor íródik
 TICKER_INTERVAL        = 60         # :55 (friss adat a :00-ás upserthez)
 TICKER_OFFSET_SEC      = 55
 UNIVERSE_SYNC_INTERVAL = 300
