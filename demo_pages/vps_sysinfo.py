@@ -1,4 +1,4 @@
-# 2026.12.14  18.00
+# 2026.12.20  19.00
 import dash
 from dash import dcc, html, callback, Output, Input
 import dash_bootstrap_components as dbc
@@ -21,7 +21,7 @@ CARD_STYLE = {
     "borderRadius": "15px", "border": "1px solid rgba(255, 255, 255, 0.1)", "padding": "20px"}
 
 TABLE_STYLE = { "backgroundColor": "transparent", "--bs-table-bg": "transparent", "--bs-table-accent-bg": "transparent", "color": "white"}
-PACKAGES = ["fastapi", "fastmcp", "pandas", "dash", "duckdb", "ccxt", "scikit-learn", "SQLAlchemy", "dlt", "psycopg"]
+PACKAGES = ["fastapi", "fastmcp", "dash", "polars", "duckdb", "ccxt", "SQLAlchemy", "dlt", "psycopg", "psycopg_pool"]
 ALLOWED_PREFIXES = ("crypto", "n8n", "media-dash", "demo-dash", "postgresql", "crucix", "bybit-bot", "mexc-bot", "okx-bot") 
 
 def fetch_one_docker(c) -> dict:
