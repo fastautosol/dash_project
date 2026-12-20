@@ -37,16 +37,17 @@ log = logging.getLogger("bybit_bot")
 TIMEFRAME              = "3m"
 MIN_LEVERAGE           = 20.0
 
-POLL_INTERVAL          = 15         # Crypto DB upsert (mp)
-UPSERT_OFFSET_SEC      = 0          # :00, :15, :30, :45
-STOCK_UPSERT_INTERVAL  = 30         # TradFi/xStocks DB upsert (mp) — :00, :30
-TICKER_INTERVAL        = 60         # REST fetch_tickers (mp)
-TICKER_OFFSET_SEC      = 20         # :20
-UNIVERSE_SYNC_INTERVAL = 300        # Aktív párlista + WS sync (mp)
+POLL_INTERVAL          = 30         # :00, :30
+UPSERT_OFFSET_SEC      = 0
+STOCK_UPSERT_INTERVAL  = 30         # 60-ra téve TradFi csak :00-kor íródik
+TICKER_INTERVAL        = 60         # :55 (friss adat a :00-ás upserthez)
+TICKER_OFFSET_SEC      = 55
+UNIVERSE_SYNC_INTERVAL = 300
 UNIVERSE_MIN_ENTER     = 1_200_000  # Hiszterézis belépés (USDT / 24h)
 UNIVERSE_MIN_EXIT      = 800_000    # Hiszterézis kilépés (USDT / 24h)
-BACKFILL_INTERVAL      = 180        # Külön háttér backfill (mp)
-BACKFILL_OFFSET_SEC    = 35         # :35
+BACKFILL_INTERVAL      = 300        # :50 (10 mp tiszta ablak :00-ig)
+BACKFILL_OFFSET_SEC    = 50
+
 MARKET_REFRESH_SEC     = 3600       # 1 óra
 CLEANUP_HOURS          = 30         # Megőrzött adatok hossza (óra)
 MEM_DIAG_INTERVAL      = 300        # 5 perces memória-diagnosztika
