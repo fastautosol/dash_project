@@ -111,36 +111,6 @@ def _trim_memory() -> None:
         pass
 
 
-async def trigger_alert_safe(alert_holder: dict) -> None:
-    if not ALERT_EVAL_URL or alert_holder["lock"].locked():
-        return
-    async with alert_holder["lock"]:
-        session: aiohttp.ClientSession | None = alert_holder.get("session")
-        if session is None or session.closed:
-            session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8), connector=aiohttp.TCPConnector(limit=2))
-            alert_holder["session"] = session
-        try:
-            async with session.post(ALERT_EVAL_URL, data=b"{}", headers={"Content-Type": "application/json"}) as resp:
-                raw = await resp.text()
-                if resp.status >= 400:
-                    log.warning(f"[ALERT] HTTP {resp.status}: {raw[:200]!r}")
-                    return
-                if not raw.strip():
-                    return
-                try:
-                    res = json.loads(raw)
-                except json.JSONDecodeError:
-                    log.warning(f"[ALERT] Non-JSON HTTP {resp.status} ({resp.headers.get('Content-Type')}): {raw[:200]!r}")
-                    return
-                if isinstance(res, dict) and res.get("triggered", 0) > 0:
-                    log.info(f"[ALERT] Triggered {res['triggered']} signal(s)")
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            log.warning(f"[ALERT] Evaluation push failed: {type(e).__name__}: {e}")
-
-
-
 def _next_aligned_delay(interval_sec: int, offset_sec: int = 0) -> float:
     shifted = (time.time() - offset_sec) % interval_sec
     delay = interval_sec - shifted
@@ -633,15 +603,22 @@ async def trigger_alert_safe(alert_holder: dict) -> None:
     async with alert_holder["lock"]:
         session: aiohttp.ClientSession | None = alert_holder.get("session")
         if session is None or session.closed:
-            session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=8),
-                connector=aiohttp.TCPConnector(limit=2),
-            )
+            session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8), connector=aiohttp.TCPConnector(limit=2))
             alert_holder["session"] = session
         try:
             async with session.post(ALERT_EVAL_URL, data=b"{}", headers={"Content-Type": "application/json"}) as resp:
-                res = await resp.json(content_type=None)
-                if res.get("triggered", 0) > 0:
+                raw = await resp.text()
+                if resp.status >= 400:
+                    log.warning(f"[ALERT] HTTP {resp.status}: {raw[:200]!r}")
+                    return
+                if not raw.strip():
+                    return
+                try:
+                    res = json.loads(raw)
+                except json.JSONDecodeError:
+                    log.warning(f"[ALERT] Non-JSON HTTP {resp.status} ({resp.headers.get('Content-Type')}): {raw[:200]!r}")
+                    return
+                if isinstance(res, dict) and res.get("triggered", 0) > 0:
                     log.info(f"[ALERT] Triggered {res['triggered']} signal(s)")
         except asyncio.CancelledError:
             raise
