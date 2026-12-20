@@ -12,6 +12,7 @@ polars
 ccxt
 SQLAlchemy
 psycopg[binary]
+psycopg-pool
 pyarrow
 psutil
 httpx
