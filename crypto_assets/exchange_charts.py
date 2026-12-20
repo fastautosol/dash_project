@@ -806,17 +806,17 @@ def build_screener_page(cfg: ScreenerConfig):
         )
         def _handle_trade_click(_, __, lev_vals, lev_ids, qty_vals, qty_ids, sl_vals, sl_ids, tp_vals, tp_ids, trade_log, active_levels):
             if not ctx.triggered or not isinstance(ctx.triggered_id, dict):
-                return no_update, no_update, no_update
+                return no_update, no_update, no_update, no_update
 
             clicks = ctx.triggered[0].get("value")
             if not clicks or clicks <= 0:
-                return no_update, no_update, no_update
+                return no_update, no_update, no_update, no_update
 
             long_type, short_type = f"{prefix}-long-btn", f"{prefix}-short-btn"
             btn_type = ctx.triggered_id.get("type")
             symbol = ctx.triggered_id.get("symbol")
             if btn_type not in {long_type, short_type} or not symbol:
-                return no_update, no_update, no_update
+                return no_update, no_update, no_update, no_update
 
             side = "buy" if btn_type == long_type else "sell"
             side_lbl = "LONG" if side == "buy" else "SHORT"
@@ -846,7 +846,7 @@ def build_screener_page(cfg: ScreenerConfig):
                     "message": f"{symbol}: Invalid order size ({raw_qty_txt}).",
                 }
                 updated_log = [log_entry] + list(trade_log or [])[: cfg.max_log_entries - 1]
-                return _build_trade_toast(log_entry), updated_log, no_update
+                return _build_trade_toast(log_entry), updated_log, no_update, no_update
 
             sl_pct = _parse_pct_input(sl_map.get(symbol), default_pct=0.01, allow_negative=True)
             tp_pct = _parse_pct_input(tp_map.get(symbol), default_pct=0.01, allow_negative=False)
@@ -882,9 +882,9 @@ def build_screener_page(cfg: ScreenerConfig):
                     "updated_at": uid,
                 }
                 levels["_action_ts"] = uid
-                return toast, updated_log, levels
+                return toast, updated_log, levels, True
 
-            return toast, updated_log, no_update
+            return toast, updated_log, no_update, no_update
 
         @callback(
             Output(cid("toast-container"), "children", allow_duplicate=True),
