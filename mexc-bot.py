@@ -1,4 +1,4 @@
-# 2026.12.20 — MEXC Linear (USDT-M Swap) 2-Client WS Bot (26 Crypto + 24 Stocks, M5, psycopg v3 + aiohttp alerts)
+# 2026.12.20  21.00 — MEXC Linear (USDT-M Swap) 2-Client WS Bot (26 Crypto + 24 Stocks, M5, psycopg v3 + aiohttp alerts)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -11,6 +11,7 @@ import random
 import resource
 import signal
 import threading
+from psycopg_pool import ConnectionPool
 import time
 import uuid
 from dataclasses import dataclass
@@ -146,55 +147,50 @@ async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_
 # PERSISTENT PSYCOPG v3 CLIENT & LAZY DLT BOOTSTRAP
 # =========================
 class PersistentDB:
-    def __init__(self, db_url: str) -> None:
+    def __init__(self, db_url: str, min_size: int = 1, max_size: int = 2) -> None:
         self.db_url = db_url
-        self._conn: psycopg.Connection | None = None
-        self._lock = threading.Lock()
-
-    def _ensure_conn(self) -> psycopg.Connection:
-        if self._conn is None or self._conn.closed or self._conn.broken:
-            self._close_unlocked()
-            self._conn = psycopg.connect(self.db_url, autocommit=True, connect_timeout=10)
-        return self._conn
-
-    def _close_unlocked(self) -> None:
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except Exception:
-                pass
-            self._conn = None
+        self._pool = ConnectionPool(
+            conninfo=db_url,
+            min_size=min_size,
+            max_size=max_size,
+            num_workers=1,
+            timeout=15.0,
+            max_idle=300.0,
+            max_lifetime=3600.0,
+            check=ConnectionPool.check_connection,
+            open=True,
+            kwargs={
+                "autocommit": True,
+                "connect_timeout": 10,
+                "prepare_threshold": None,
+            },
+        )
 
     def close(self) -> None:
-        with self._lock:
-            self._close_unlocked()
+        self._pool.close(timeout=5.0)
 
     def execute(self, sql: str, params: tuple | list | None = None) -> None:
-        with self._lock:
-            for attempt in range(2):
-                try:
-                    conn = self._ensure_conn()
+        for attempt in range(2):
+            try:
+                with self._pool.connection() as conn:
                     with conn.cursor() as cur:
                         cur.execute(sql, params) if params is not None else cur.execute(sql)
-                    return
-                except (psycopg.OperationalError, psycopg.InterfaceError):
-                    self._close_unlocked()
-                    if attempt == 1:
-                        raise
+                return
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                if attempt == 1:
+                    raise
 
     def fetchall(self, sql: str, params: tuple | list | None = None) -> list[tuple]:
-        with self._lock:
-            for attempt in range(2):
-                try:
-                    conn = self._ensure_conn()
+        for attempt in range(2):
+            try:
+                with self._pool.connection() as conn:
                     with conn.cursor() as cur:
                         cur.execute(sql, params) if params is not None else cur.execute(sql)
                         return cur.fetchall()
-                except (psycopg.OperationalError, psycopg.InterfaceError):
-                    self._close_unlocked()
-                    if attempt == 1:
-                        raise
-            return []
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                if attempt == 1:
+                    raise
+        return []
 
     def table_exists(self, qualified_table: str) -> bool:
         rows = self.fetchall("SELECT to_regclass(%s) IS NOT NULL", (qualified_table,))
@@ -221,42 +217,41 @@ class PersistentDB:
         cols: tuple[str, ...],
         update_cols: tuple[str, ...],
         chunk_size: int = UPSERT_CHUNK_SIZE,
+        load_id_prefix: str = "fast",
     ) -> None:
         if not rows:
             return
-        load_id = f"fast_{int(time.time())}"
+        load_id = f"{load_id_prefix}_{int(time.time())}"
         row_ph = "(" + ", ".join(["%s"] * len(cols)) + ")"
         cols_sql = ", ".join(cols)
         update_sql = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
 
-        with self._lock:
-            for i in range(0, len(rows), chunk_size):
-                chunk = rows[i : i + chunk_size]
-                values_sql = ", ".join([row_ph] * len(chunk))
-                params: list = []
-                for r in chunk:
-                    for c in cols:
-                        if c == "_dlt_load_id":
-                            params.append(load_id)
-                        elif c == "_dlt_id":
-                            params.append(uuid.uuid4().hex[:16])
-                        else:
-                            params.append(r.get(c))
+        for i in range(0, len(rows), chunk_size):
+            chunk = rows[i : i + chunk_size]
+            values_sql = ", ".join([row_ph] * len(chunk))
+            params: list = []
+            for r in chunk:
+                for c in cols:
+                    if c == "_dlt_load_id":
+                        params.append(load_id)
+                    elif c == "_dlt_id":
+                        params.append(uuid.uuid4().hex[:16])
+                    else:
+                        params.append(r.get(c))
 
-                sql = (
-                    f"INSERT INTO {qualified_table} ({cols_sql}) VALUES {values_sql} "
-                    f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
-                )
-                for attempt in range(2):
-                    try:
-                        conn = self._ensure_conn()
+            sql = (
+                f"INSERT INTO {qualified_table} ({cols_sql}) VALUES {values_sql} "
+                f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
+            )
+            for attempt in range(2):
+                try:
+                    with self._pool.connection() as conn:
                         with conn.cursor() as cur:
                             cur.execute(sql, params)
-                        break
-                    except (psycopg.OperationalError, psycopg.InterfaceError):
-                        self._close_unlocked()
-                        if attempt == 1:
-                            raise
+                    break
+                except (psycopg.OperationalError, psycopg.InterfaceError):
+                    if attempt == 1:
+                        raise
 
 
 def bootstrap_table_with_dlt(
