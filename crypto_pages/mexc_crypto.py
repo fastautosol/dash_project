@@ -1,7 +1,6 @@
 # 2026.12.21  19.00 — MEXC Crypto Screener Page
 import dash
 from fastapi import APIRouter
-from pydantic import BaseModel
 
 from crypto_assets.exchange_data import MAX_SPREAD_BPS, MEXC_DATA
 from crypto_assets.exchange_trading import MEXC_TRADING
@@ -11,20 +10,11 @@ from crypto_assets.exchange_alerts import MEXC_CRYPTO_ALERT
 router = APIRouter()
 
 
-class AlertEvalRequest(BaseModel):
-    symbols: list[str] | None = None
-
-@router.post("/api/mexc/alerts/evaluate")
-def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
-    return MEXC_ALERT.evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
-
-
 def _make_position_filter():
     tradfi_syms = set(MEXC_DATA.fetch_symbols_by_asset_type("tradfi") or ())
     return lambda p: (
         p.get("symbol") not in tradfi_syms
-        and not p.get("symbol", "").split("/", 1)[0].upper().endswith("STOCK")
-    )
+        and not p.get("symbol", "").split("/", 1)[0].upper().endswith("STOCK"))
 
 
 CONFIG = ScreenerConfig(
