@@ -1,4 +1,4 @@
-# Egységes kereskedési és számlamotor (Bybit V5 Linear + MEXC USDT-M Swap)
+# 2026.12.21  19.00 - Egységes kereskedési és számlamotor (Bybit V5 Linear + MEXC USDT-M Swap)
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
