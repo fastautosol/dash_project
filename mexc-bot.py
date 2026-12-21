@@ -1,4 +1,4 @@
-# 2026.12.21 — MEXC Linear (USDT-M Swap) 2-Client WS Bot + Embedded SHA50 Alert Engine
+# 2026.12.21 11.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot + Embedded SHA50 Alert Engine
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -58,7 +58,7 @@ ALERT_MIN_VOL_RATIO    = float(os.getenv("ALERT_MIN_VOL_RATIO", "1.5"))         
 ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "10.0"))       # max 10.0 bps spread
 ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "1500000"))  # min $1.5M 24h forgalom
 ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "1800"))           # 30 perc cooldown
-ALERT_FETCH_HOURS      = int(os.getenv("ALERT_FETCH_HOURS", "48"))              # warmup ablak (DB: max 60h)
+ALERT_FETCH_HOURS      = int(os.getenv("ALERT_FETCH_HOURS", "25"))              # warmup ablak (DB: max 60h)
 ALERT_RETENTION_DAYS   = int(os.getenv("ALERT_RETENTION_DAYS", "30"))           # 30 napos retention
 ALERT_SHA_LEN          = int(os.getenv("ALERT_SHA_LEN", "50"))                  # SHA50 periódus
 
