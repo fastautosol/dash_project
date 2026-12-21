@@ -1,7 +1,6 @@
 # 2026.12.21  19.00 — Bybit Crypto Screener Page
 import dash
 from fastapi import APIRouter
-from pydantic import BaseModel
 
 from crypto_assets.exchange_data import BYBIT_DATA, MAX_SPREAD_BPS
 from crypto_assets.exchange_trading import BYBIT_TRADING
