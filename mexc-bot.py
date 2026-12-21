@@ -1,4 +1,4 @@
-# 2026.12.21 11.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot + Embedded SHA50 Alert Engine
+# 2026.12.21 19.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot + Embedded SHA50 Alert Engine
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
