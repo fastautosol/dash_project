@@ -55,6 +55,8 @@ CONFIG = ScreenerConfig(
     tp_max=15.0,
     fetch_grid_df=_get_filtered_stocks_df,
     make_position_filter=_make_position_filter,
+    get_recent_alerts=MEXC_TRADFI_ALERT.get_recent_alerts,
+    get_recent_alert_symbols=MEXC_TRADFI_ALERT.get_recent_alert_symbols,
 )
 
 dash.register_page(__name__, path="/mexc-stocks", name="Mexc Stocks", order=3, assets_folder="crypto_assets")
