@@ -10,15 +10,6 @@ from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT
 
 router = APIRouter()
 
-class BybitAlertEvalRequest(BaseModel):
-    symbols: list[str] | None = None
-
-
-@router.post("/api/bybit/alerts/evaluate")
-def trigger_bybit_alert_evaluation(req: BybitAlertEvalRequest | None = None):
-    return BYBIT_ALERT.evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
-
-
 def _make_position_filter():
     crypto_syms = set(BYBIT_DATA.fetch_symbols_by_asset_type("crypto") or ())
     return lambda p: bool(crypto_syms) and p.get("symbol") in crypto_syms
