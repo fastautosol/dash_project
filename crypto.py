@@ -34,6 +34,8 @@ ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 scheduler_log = logging.getLogger("alert_scheduler")
+#logging.getLogger("bybit_trading").setLevel(logging.WARNING) Bybit Trading mute
+#logging.getLogger("mexc_trading").setLevel(logging.WARNING)  Mexc Trading mute
 
 # ----- 1. Initialize Dash -----
 app = dash.Dash(
