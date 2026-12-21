@@ -16,17 +16,19 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
 
-from crypto_assets.exchange_alerts import BYBIT_ALERT, BYBIT_TRADFI_ALERT, MEXC_ALERT
+from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT, BYBIT_TRADFI_ALERT, MEXC_CRYPTO_ALERT, MEXC_TRADEFI_ALERT
 
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
-ALERT_SCHEDULER_ENABLED = os.getenv("ALERT_SCHEDULER_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
-ALERT_ENABLE_MEXC = os.getenv("ALERT_ENABLE_MEXC", "1").strip().lower() not in {"0", "false", "no"}
-ALERT_ENABLE_BYBIT = os.getenv("ALERT_ENABLE_BYBIT", "0").strip().lower() not in {"0", "false", "no"}
-ALERT_ENABLE_BYBIT_TRADFI = os.getenv("ALERT_ENABLE_BYBIT_TRADFI", "0").strip().lower() not in {"0", "false", "no"}
-ALERT_MEXC_INTERVAL_SEC = max(10, int(os.getenv("ALERT_MEXC_INTERVAL_SEC", "30")))
-ALERT_BYBIT_INTERVAL_SEC = max(15, int(os.getenv("ALERT_BYBIT_INTERVAL_SEC", "60")))
-ALERT_BYBIT_TRADFI_INTERVAL_SEC = max(15, int(os.getenv("ALERT_BYBIT_TRADFI_INTERVAL_SEC", "60")))
+ALERT_SCHEDULER_ENABLED = 1
+ALERT_ENABLE_MEXC_CRYPTO = 1
+ALERT_ENABLE_MEXC_TRADFI = 1
+ALERT_ENABLE_BYBIT_CRYPTO = 1
+ALERT_ENABLE_BYBIT_TRADFI = 1
+ALERT_MEXC_CRYPTO_INTERVAL_SEC = 30
+ALERT_MEXC_TRADEFI_INTERVAL_SEC = 60
+ALERT_BYBIT_CRYPTO_INTERVAL_SEC = 30
+ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
 
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -182,10 +184,12 @@ async def _alert_loop(name: str, engine, interval_sec: int, initial_delay: float
 async def lifespan(_: FastAPI):
     tasks: list[asyncio.Task] = []
     if ALERT_SCHEDULER_ENABLED:
-        if ALERT_ENABLE_MEXC:
-            tasks.append(asyncio.create_task(_alert_loop("MEXC", MEXC_ALERT, ALERT_MEXC_INTERVAL_SEC, 5.0)))
+        if ALERT_ENABLE_MEXC_CRYPTO:
+            tasks.append(asyncio.create_task(_alert_loop("MEXC_CRYPTO", MEXC_CRYPTO_ALERT, ALERT_MEXC_CRYPTO_INTERVAL_SEC, 5.0)))
+        if ALERT_ENABLE_MEXC_TRADFI:
+            tasks.append(asyncio.create_task(_alert_loop("MEXC_CRYPTO", MEXC_TRADEFI_ALERT, ALERT_MEXC_TRADFI_INTERVAL_SEC, 10.0)))
         if ALERT_ENABLE_BYBIT:
-            tasks.append(asyncio.create_task(_alert_loop("BYBIT_CRYPTO", BYBIT_ALERT, ALERT_BYBIT_INTERVAL_SEC, 15.0)))
+            tasks.append(asyncio.create_task(_alert_loop("BYBIT_CRYPTO", BYBIT_CRYPTO_ALERT, ALERT_BYBIT_CRYPTO_INTERVAL_SEC, 15.0)))
         if ALERT_ENABLE_BYBIT_TRADFI:
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_TRADFI", BYBIT_TRADFI_ALERT, ALERT_BYBIT_TRADFI_INTERVAL_SEC, 25.0)))
     try:
