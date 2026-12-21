@@ -1244,11 +1244,8 @@ async def mem_diag_loop(
             return f"c={len(clients)}/s={subs}/o={len(getattr(ex, 'ohlcvs', {}))}/t={len(getattr(ex, 'tickers', {}))}"
 
         ws_alive = sum(1 for t in ws_tasks if not t.done())
-        log.info(
-            "[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d rest[%s] crypto[%s] stock[%s]",
-            cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()),
-            ws_alive, len(ws_tasks),
-            _stats(ex_rest), _stats(crypto_ws.client), _stats(stock_ws.client),
+        log.info("[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d rest[%s] crypto[%s] stock[%s]", 
+            #cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()), ws_alive, len(ws_tasks), _stats(ex_rest), _stats(crypto_ws.client), _stats(stock_ws.client),
         )
 
 
