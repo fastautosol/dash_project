@@ -1222,12 +1222,7 @@ async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
         await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET))
 
 
-async def mem_diag_loop(
-    ex_rest: ccxtpro.mexc,
-    crypto_ws: DedicatedWsClient,
-    stock_ws: DedicatedWsClient,
-    ws_tasks: list[asyncio.Task],
-) -> None:
+async def mem_diag_loop(ex_rest: ccxtpro.mexc, crypto_ws: DedicatedWsClient, stock_ws: DedicatedWsClient, ws_tasks: list[asyncio.Task]) -> None:
     while True:
         await asyncio.sleep(MEM_DIAG_INTERVAL)
         peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
@@ -1237,11 +1232,6 @@ async def mem_diag_loop(
                 cur_mb = int(vm_rss) / 1024
         except Exception:
             cur_mb = peak_mb
-
-        def _stats(ex: ccxtpro.mexc) -> str:
-            clients = getattr(ex, "clients", {})
-            subs = sum(len(getattr(c, "subscriptions", {})) for c in clients.values())
-            return f"c={len(clients)}/s={subs}/o={len(getattr(ex, 'ohlcvs', {}))}/t={len(getattr(ex, 'tickers', {}))}"
 
         ws_alive = sum(1 for t in ws_tasks if not t.done())
         log.info("[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d", 
