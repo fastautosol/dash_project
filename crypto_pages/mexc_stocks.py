@@ -1,10 +1,11 @@
-# 2026.12.19 — MEXC Stocks / TradFi Screener Page
+# 2026.12.21  19.00 — MEXC Stocks / TradFi Screener Page
 import dash
 import polars as pl
 
 from crypto_assets.exchange_data import MEXC_DATA
 from crypto_assets.exchange_trading import MEXC_TRADING
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
+from crypto_assets.exchange_alerts import MEXC_TRADFI_ALERT
 
 MIN_STOCK_LEVERAGE = 5
 MAX_STOCKS = 40
