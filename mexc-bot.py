@@ -1,4 +1,4 @@
-# 2026.12.20  21.00 — MEXC Linear (USDT-M Swap) 2-Client WS Bot (26 Crypto + 24 Stocks, M5, psycopg v3 + aiohttp alerts)
+# 2026.12.21  10.00 — MEXC Linear (USDT-M Swap) 2-Client WS Bot (26 Crypto + 24 Stocks, M5, psycopg v3 + aiohttp alerts)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -78,6 +78,7 @@ MEM_DIAG_INTERVAL       = 300
 CRYPTO_IDLE_TIMEOUT     = 75
 STOCK_IDLE_TIMEOUT      = None
 WS_MAX_AGE              = 14400     # 4 óránként tiszta WS kliens csere (stock_ws-en is)
+WS_STOCK_MAX_AGE_OFFSET = 600
 SUB_SPACING_SEC         = 0.25
 REST_TIMEOUT_MS         = 30_000
 REST_RETRIES            = 3
@@ -469,8 +470,11 @@ class DedicatedWsClient:
         self.max_age = max_age
         self.client: ccxtpro.mexc = _create_mexc_client(ex_rest.markets)
         self.created_at: float = time.time()
+        self.generation: int = 0
         self.reset_lock = asyncio.Lock()
         self.sub_lock = asyncio.Lock()
+        self.ready = asyncio.Event()
+        self.ready.set()
         self.next_sub_at: float = 0.0
         self.last_msg_at: float = time.time()
         self.last_warn_at: float = 0.0
@@ -497,22 +501,28 @@ class DedicatedWsClient:
         async with self.reset_lock:
             if self.client is not failed_client:
                 return False
+            self.ready.clear()
             log.warning(f"[WS {self.name}] Resetting WebSocket client ({reason})...")
             try:
-                failed_client.ohlcvs.clear()
-                failed_client.tickers.clear()
-                await asyncio.wait_for(failed_client.close(), timeout=10.0)
-            except Exception:
-                pass
+                try:
+                    await asyncio.wait_for(failed_client.close(), timeout=10.0)
+                except Exception:
+                    pass
+                finally:
+                    failed_client.ohlcvs.clear()
+                    failed_client.tickers.clear()
+                    failed_client.markets = {}
+                await asyncio.sleep(1.5)
+                self.client = _create_mexc_client(self.ex_rest.markets)
+                self.created_at = time.time()
+                self.generation += 1
+                self.next_sub_at = 0.0
+                self.last_msg_at = time.time()
+                _trim_memory()
+                log.info(f"[WS {self.name}] Reset complete (gen={self.generation})")
+                return True
             finally:
-                failed_client.markets = {}
-            await asyncio.sleep(1.5)
-            self.client = _create_mexc_client(self.ex_rest.markets)
-            self.created_at = time.time()
-            self.next_sub_at = 0.0
-            self.last_msg_at = time.time()
-            _trim_memory()
-            return True
+                self.ready.set()
 
     async def watchdog_loop(self) -> None:
         if self.idle_timeout is None and self.max_age is None:
@@ -532,10 +542,12 @@ class DedicatedWsClient:
             pass
 
 
+# =============================================
 async def watch_symbol_loop(
     ws_mgr: DedicatedWsClient,
     symbol: str,
     ex_rest: ccxtpro.mexc,
+    stop_event: asyncio.Event,
     ws_timeout: int = WS_CRYPTO_TIMEOUT,
 ) -> None:
     ws_symbol = to_linear(symbol)
@@ -543,10 +555,12 @@ async def watch_symbol_loop(
     needs_backfill = len(state.ohlcv.get(symbol, {})) < KEEP_BARS
     need_sub_throttle = True
 
-    while True:
+    while not stop_event.is_set():
+        await ws_mgr.ready.wait()
         if needs_backfill:
             needs_backfill = not await backfill_symbol(ex_rest, symbol)
 
+        await ws_mgr.ready.wait()
         exchange = ws_mgr.client
         try:
             if need_sub_throttle:
@@ -564,8 +578,16 @@ async def watch_symbol_loop(
                 else:
                     await asyncio.sleep(1.0)
         except asyncio.CancelledError:
+            task = asyncio.current_task()
+            is_outer_cancel = stop_event.is_set() or (task is not None and task.cancelling() > 0)
+            if is_outer_cancel:
+                break
             exchange = None
-            break
+            needs_backfill = True
+            need_sub_throttle = True
+            if ws_mgr.should_warn():
+                log.warning(f"[WS {ws_mgr.name}] Inner CancelledError during reset ({symbol}...) — resuming")
+            await asyncio.sleep(random.uniform(0.3, 1.2))
         except asyncio.TimeoutError:
             exchange = None
             needs_backfill = True
@@ -592,6 +614,7 @@ async def watch_symbol_loop(
             await ws_mgr.reset(old_ex, reason=f"exception ({symbol})")
             old_ex = None
             await asyncio.sleep(random.uniform(1.0, 2.5))
+
 
 
 # =========================
@@ -798,7 +821,13 @@ async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
         await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET))
 
 
-async def mem_diag_loop(ex_rest: ccxtpro.mexc, crypto_ws: DedicatedWsClient, stock_ws: DedicatedWsClient) -> None:
+# =======================================================================================
+async def mem_diag_loop(
+    ex_rest: ccxtpro.mexc,
+    crypto_ws: DedicatedWsClient,
+    stock_ws: DedicatedWsClient,
+    ws_tasks: list[asyncio.Task],
+) -> None:
     while True:
         await asyncio.sleep(MEM_DIAG_INTERVAL)
         peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
@@ -814,11 +843,14 @@ async def mem_diag_loop(ex_rest: ccxtpro.mexc, crypto_ws: DedicatedWsClient, sto
             subs = sum(len(getattr(c, "subscriptions", {})) for c in clients.values())
             return f"c={len(clients)}/s={subs}/o={len(getattr(ex, 'ohlcvs', {}))}/t={len(getattr(ex, 'tickers', {}))}"
 
+        ws_alive = sum(1 for t in ws_tasks if not t.done())
         log.info(
-            "[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d rest[%s] crypto[%s] stock[%s]",
+            "[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d rest[%s] crypto[%s] stock[%s]",
             cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()),
+            ws_alive, len(ws_tasks),
             _stats(ex_rest), _stats(crypto_ws.client), _stats(stock_ws.client),
         )
+
 
 
 # =========================
