@@ -1,10 +1,11 @@
-# 2026.12.19 — Bybit xStocks (TradFi) Screener Page
+# 2026.12.21  19.00 — Bybit xStocks (TradFi) Screener Page
 import dash
 import polars as pl
 
 from crypto_assets.exchange_data import BYBIT_DATA
 from crypto_assets.exchange_trading import BYBIT_TRADING
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
+from crypto_assets.exchange_alerts import BYBIT_TRADFI_ALERT
 
 MIN_STOCK_LEVERAGE = 20
 MAX_STOCKS = 35
