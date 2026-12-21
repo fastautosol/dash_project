@@ -16,7 +16,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
 
-from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT, BYBIT_TRADFI_ALERT, MEXC_CRYPTO_ALERT, MEXC_TRADEFI_ALERT
+from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT, BYBIT_TRADFI_ALERT, MEXC_CRYPTO_ALERT, MEXC_TRADFI_ALERT
 
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
@@ -188,8 +188,8 @@ async def lifespan(_: FastAPI):
         if ALERT_ENABLE_MEXC_CRYPTO:
             tasks.append(asyncio.create_task(_alert_loop("MEXC_CRYPTO", MEXC_CRYPTO_ALERT, ALERT_MEXC_CRYPTO_INTERVAL_SEC, 5.0)))
         if ALERT_ENABLE_MEXC_TRADFI:
-            tasks.append(asyncio.create_task(_alert_loop("MEXC_CRYPTO", MEXC_TRADEFI_ALERT, ALERT_MEXC_TRADFI_INTERVAL_SEC, 10.0)))
-        if ALERT_ENABLE_BYBIT:
+            tasks.append(asyncio.create_task(_alert_loop("MEXC_TRADFI", MEXC_TRADFI_ALERT, ALERT_MEXC_TRADFI_INTERVAL_SEC, 10.0)))
+        if ALERT_ENABLE_BYBIT_CRYPTO:
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_CRYPTO", BYBIT_CRYPTO_ALERT, ALERT_BYBIT_CRYPTO_INTERVAL_SEC, 15.0)))
         if ALERT_ENABLE_BYBIT_TRADFI:
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_TRADFI", BYBIT_TRADFI_ALERT, ALERT_BYBIT_TRADFI_INTERVAL_SEC, 25.0)))
