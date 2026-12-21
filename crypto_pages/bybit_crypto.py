@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from crypto_assets.exchange_data import BYBIT_DATA, MAX_SPREAD_BPS
 from crypto_assets.exchange_trading import BYBIT_TRADING
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
-from crypto_assets.exchange_alerts import BYBIT_ALERT
+from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT
 
 router = APIRouter()
 
