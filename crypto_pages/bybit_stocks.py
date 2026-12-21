@@ -70,6 +70,8 @@ CONFIG = ScreenerConfig(
     tp_max=15.0,
     fetch_grid_df=_get_filtered_stocks_df,
     make_position_filter=_make_position_filter,
+    get_recent_alerts=BYBIT_TRADFI_ALERT.get_recent_alerts,
+    get_recent_alert_symbols=BYBIT_TRADFI_ALERT.get_recent_alert_symbols,
 )
 
 dash.register_page(__name__, path="/xstocks", name="Bybit xStocks", order=1, assets_folder="crypto_assets")
