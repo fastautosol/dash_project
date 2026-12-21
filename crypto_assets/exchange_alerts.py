@@ -8,25 +8,10 @@ import os
 import threading
 import time
 import urllib.request
-
 import polars as pl
 
-from crypto_assets.exchange_data import (
-    BYBIT_DATA,
-    ExchangeDataClient,
-    MEXC_DATA,
-    SHA_ATR_LEN,
-    SHA_ATR_MULT,
-    SHA_LEN,
-    TZ_BUDAPEST,
-    _get_duck_conn,
-    _pg_pl,
-    _safe_symbols,
-    _sql_lit,
-    add_smoothed_ha,
-    fmt_price,
-    fmt_vol,
-)
+from crypto_assets.exchange_data import (BYBIT_DATA, MEXC_DATA, ExchangeDataClient, SHA_ATR_LEN, SHA_ATR_MULT, SHA_LEN, TZ_BUDAPEST,
+    _get_duck_conn, _pg_pl, _safe_symbols, _sql_lit, add_smoothed_ha, fmt_price, fmt_vol)
 
 ALERT_SCHEMA: dict[str, pl.DataType] = {
     "uid":          pl.Int64,
@@ -81,7 +66,7 @@ class AlertEngine:
     def __init__(self, cfg: AlertConfig, data: ExchangeDataClient):
         self.cfg = cfg
         self.data = data
-        self.log = logging.getLogger(f"{cfg.exchange}_{cfg.asset_type}_alert" if cfg.asset_type != "crypto" else f"{cfg.exchange}_alert")
+        self.log = logging.getLogger(f"{cfg.exchange}_{cfg.asset_type}_alert")
 
         p = cfg.env_prefix
         self.webhook_env_key = f"{p}N8N_ALERT_WEBHOOK_URL"
@@ -217,11 +202,7 @@ class AlertEngine:
                             key = (r["symbol"], r["side"])
                             if key not in self._sent_state:
                                 self._sent_state[key] = {"bar_time": int(r["bar_time"]), "sent_mono": sent_mono}
-                        self._last_symbol_alert[r["symbol"]] = {
-                            "side": r["side"],
-                            "bar_time": int(r["bar_time"]),
-                            "sent_mono": sent_mono,
-                        }
+                        self._last_symbol_alert[r["symbol"]] = {"side": r["side"], "bar_time": int(r["bar_time"]), "sent_mono": sent_mono}
         except Exception as exc:
             self.log.warning("[ALERTS HYDRATE ERROR] %s", exc)
 
@@ -235,8 +216,7 @@ class AlertEngine:
             pl.DataFrame(alerts)
             .with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at"))
             .select(cols)
-            .cast(ALERT_SCHEMA)
-        )
+            .cast(ALERT_SCHEMA))
 
         now_mono = time.monotonic()
         do_cleanup = (now_mono - self._last_cleanup_mono) >= 3600.0
@@ -257,12 +237,7 @@ class AlertEngine:
             return False, f"{self.webhook_env_key} not configured"
         try:
             body = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(
-                self.webhook_url,
-                data=body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
+            req = urllib.request.Request(self.webhook_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return 200 <= resp.status < 300, f"HTTP {resp.status}"
         except Exception as exc:
@@ -285,8 +260,7 @@ class AlertEngine:
             df = _pg_pl(
                 f"SELECT symbol FROM {self.cfg.pg_alerts_table} "
                 f"WHERE created_at >= NOW() - INTERVAL '{hrs} hours' {self._asset_sql_filter()} "
-                f"GROUP BY symbol ORDER BY MAX(uid) DESC LIMIT {lim}"
-            )
+                f"GROUP BY symbol ORDER BY MAX(uid) DESC LIMIT {lim}")
             return [s for s in df["symbol"].to_list() if s] if df.height > 0 else []
         except Exception:
             with self._lock:
@@ -321,11 +295,7 @@ class AlertEngine:
         spread_bps = curr_row.get("spread_bps")
         turnover24h = curr_row.get("turnover24h")
 
-        if not _finite(
-            c_open, c_high, c_low, c_close,
-            c_sha_high, c_sha_low, c_buf, c_ema50,
-            atr_val, vol_ratio, vol_ratio4h, spread_bps, turnover24h,
-        ):
+        if not _finite(c_open, c_high, c_low, c_close, c_sha_high, c_sha_low, c_buf, c_ema50, atr_val, vol_ratio, vol_ratio4h, spread_bps, turnover24h):
             return None
 
         if float(turnover24h) < self.min_turnover_24h:
@@ -355,24 +325,12 @@ class AlertEngine:
 
         side: str | None = None
         sha_ref = 0.0
-        if (
-            prev_bear
-            and curr_bull
-            and float(c_close) > float(c_open)
-            and clv >= self.min_clv
-            and (not self.require_ema50 or float(c_close) > float(c_ema50))
-            and not any(_is_set(r.get("sha_band_bull")) for r in prior_rows)
-        ):
+        if (prev_bear and curr_bull and float(c_close) > float(c_open) and clv >= self.min_clv
+            and (not self.require_ema50 or float(c_close) > float(c_ema50)) and not any(_is_set(r.get("sha_band_bull")) for r in prior_rows)):
             side = "LONG"
             sha_ref = float(c_sha_high)
-        elif (
-            prev_bull
-            and curr_bear
-            and float(c_close) < float(c_open)
-            and (1.0 - clv) >= self.min_clv
-            and (not self.require_ema50 or float(c_close) < float(c_ema50))
-            and not any(_is_set(r.get("sha_band_bear")) for r in prior_rows)
-        ):
+        elif (prev_bull and curr_bear and float(c_close) < float(c_open) and (1.0 - clv) >= self.min_clv
+            and (not self.require_ema50 or float(c_close) < float(c_ema50)) and not any(_is_set(r.get("sha_band_bear")) for r in prior_rows)):
             side = "SHORT"
             sha_ref = float(c_sha_low)
 
@@ -478,33 +436,21 @@ class AlertEngine:
                 ts_expr = (
                     pl.col("timestamp").dt.replace_time_zone("UTC")
                     if getattr(ts_dtype, "time_zone", None) is None
-                    else pl.col("timestamp").dt.convert_time_zone("UTC")
-                )
+                    else pl.col("timestamp").dt.convert_time_zone("UTC"))
 
                 base = (
                     df_sym.with_columns(
                         ts_expr.dt.epoch("s").alias("time"),
-                        *[
-                            pl.col(c).cast(pl.Float64).fill_nan(None)
-                            for c in ("open", "high", "low", "close", "volume", "bid", "ask", "turnover24h")
-                        ],
+                        *[pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close", "volume", "bid", "ask", "turnover24h")],
                     )
                     .drop_nulls(subset=["time", "open", "high", "low", "close"])
                     .sort("time")
-                    .unique(subset=["time"], keep="last", maintain_order=True)
-                )
+                    .unique(subset=["time"], keep="last", maintain_order=True))
 
                 if base.height < min_bars:
                     continue
 
-                base = add_smoothed_ha(
-                    base,
-                    length=SHA_LEN,
-                    atr_len=self.atr_len,
-                    atr_mult=self.atr_mult,
-                    min_buffer_pct=self.min_buffer_pct,
-                )
-
+                base = add_smoothed_ha(base, length=SHA_LEN, atr_len=self.atr_len, atr_mult=self.atr_mult, min_buffer_pct=self.min_buffer_pct)
                 avg_vol_1h = pl.col("volume").shift(1).rolling_mean(window_size=vol_window_1h)
                 avg_vol_4h = pl.col("volume").shift(1).rolling_mean(window_size=vol_window_4h)
 
@@ -588,19 +534,12 @@ class AlertEngine:
                 triggered_alerts.append(alert_obj)
                 self.log.info(
                     "[ALERT %s] %s @ %s (body=%.2fx ATR%d, vol1h=%.2fx, vol4h=%.2fx, spread=%.1fbps, n8n=%s)",
-                    side, sym, sig["close"], sig["body_atr"], self.atr_len, sig["vol_ratio"], sig["vol_ratio_4h"], sig["spread_bps"], webhook_info,
-                )
+                    side, sym, sig["close"], sig["body_atr"], self.atr_len, sig["vol_ratio"], sig["vol_ratio_4h"], sig["spread_bps"], webhook_info)
 
             if triggered_alerts:
                 self._save_alerts_to_pg(triggered_alerts)
 
-            return {
-                "ok": True,
-                "evaluated": len(parts),
-                "candidates": len(cand_syms),
-                "triggered": len(triggered_alerts),
-                "alerts": triggered_alerts,
-            }
+            return {"ok": True, "evaluated": len(parts), "candidates": len(cand_syms), "triggered": len(triggered_alerts), "alerts": triggered_alerts}
         finally:
             self._eval_lock.release()
 
