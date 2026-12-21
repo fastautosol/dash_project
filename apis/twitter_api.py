@@ -65,6 +65,15 @@ def fetch_tweets_and_load_optimized():
             params = {"userName": username}
             response = requests.get(LAST_TWEETS_URL, headers=headers, params=params, timeout=30)
 
+            if response.status_code == 410:
+                try:
+                    error = response.json()
+                except ValueError:
+                    error = None
+                if isinstance(error, dict) and error.get("code") == "service_discontinued":
+                    print("A TwitterAPI.io szolgáltatás megszűnt (HTTP 410). A további lekérések leálltak.")
+                    break
+
             if response.status_code != 200:
                 print(f"API Hiba {username} esetén: Status: {response.status_code} {response.text[:200]}")
                 continue
