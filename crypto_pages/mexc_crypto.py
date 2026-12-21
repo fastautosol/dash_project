@@ -14,7 +14,7 @@ router = APIRouter()
 class AlertEvalRequest(BaseModel):
     symbols: list[str] | None = None
 
-@router.post("/api/alerts/evaluate")
+@router.post("/api/mexc/alerts/evaluate")
 def trigger_alert_evaluation(req: AlertEvalRequest | None = None):
     return MEXC_ALERT.evaluate_sha_breakout_alerts(symbols=req.symbols if req else None)
 
