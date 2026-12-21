@@ -50,8 +50,8 @@ CONFIG = ScreenerConfig(
     tp_max=25.0,
     fetch_grid_df=lambda: BYBIT_DATA.fetch_screener_df(),
     make_position_filter=_make_position_filter,
-    get_recent_alerts=BYBIT_ALERT.get_recent_alerts,
-    get_recent_alert_symbols=BYBIT_ALERT.get_recent_alert_symbols,
+    get_recent_alerts=BYBIT_CRYPTO_ALERT.get_recent_alerts,
+    get_recent_alert_symbols=BYBIT_CRYPTO_ALERT.get_recent_alert_symbols,
 )
 
 dash.register_page(__name__, path="/", name="Bybit Crypto", order=0, assets_folder="crypto_assets")
