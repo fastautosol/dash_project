@@ -1,4 +1,4 @@
-# 2026.12.21 — Unified SHA50 + ATR(50) Band-Flip Alert Engine (B2 in-app scheduler)
+# 2026.12.21  19.00 — Unified SHA50 + ATR(50) Band-Flip Alert Engine (B2 in-app scheduler)
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import json
