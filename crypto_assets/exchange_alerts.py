@@ -212,12 +212,7 @@ class AlertEngine:
 
         cols = list(ALERT_SCHEMA.keys())
         cols_sql = ", ".join(cols)
-        df_alerts = (
-            pl.DataFrame(alerts)
-            .with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at"))
-            .select(cols)
-            .cast(ALERT_SCHEMA))
-
+        df_alerts = (pl.DataFrame(alerts).with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at")).select(cols).cast(ALERT_SCHEMA))
         now_mono = time.monotonic()
         do_cleanup = (now_mono - self._last_cleanup_mono) >= 3600.0
 
@@ -280,7 +275,6 @@ class AlertEngine:
 
         prev_row, curr_row = rows[-2], rows[-1]
         prior_rows = rows[-(lookback + 1):-1] if lookback > 0 else []
-
         c_open = curr_row.get("open")
         c_high = curr_row.get("high")
         c_low = curr_row.get("low")
@@ -442,10 +436,7 @@ class AlertEngine:
                     df_sym.with_columns(
                         ts_expr.dt.epoch("s").alias("time"),
                         *[pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close", "volume", "bid", "ask", "turnover24h")],
-                    )
-                    .drop_nulls(subset=["time", "open", "high", "low", "close"])
-                    .sort("time")
-                    .unique(subset=["time"], keep="last", maintain_order=True))
+                    ).drop_nulls(subset=["time", "open", "high", "low", "close"]).sort("time").unique(subset=["time"], keep="last", maintain_order=True))
 
                 if base.height < min_bars:
                     continue
@@ -460,12 +451,8 @@ class AlertEngine:
                         pl.when(avg_vol_1h > 0).then(pl.col("volume") / avg_vol_1h).otherwise(None).alias("vol_ratio"),
                         pl.when(avg_vol_4h > 0).then(pl.col("volume") / avg_vol_4h).otherwise(None).alias("vol_ratio_4h"),
                         pl.when((pl.col("ask") + pl.col("bid")) > 0)
-                        .then(((pl.col("ask") - pl.col("bid")) / ((pl.col("ask") + pl.col("bid")) / 2.0)) * 10000.0)
-                        .otherwise(None)
-                        .alias("spread_bps"),
-                    )
-                    .tail(tail_n)
-                )
+                        .then(((pl.col("ask") - pl.col("bid")) / ((pl.col("ask") + pl.col("bid")) / 2.0)) * 10000.0).otherwise(None).alias("spread_bps"),
+                    ).tail(tail_n))
 
                 sig = self._evaluate_symbol_impulse(calc.to_dicts(), lookback)
                 if not sig:
@@ -546,61 +533,45 @@ class AlertEngine:
 
 BYBIT_CRYPTO_ALERT = AlertEngine(
     AlertConfig(
-        exchange="bybit",
-        exchange_label="BYBIT CRYPTO",
-        asset_type="crypto",
-        env_prefix="BYBIT_CRYPTO_",
+        exchange="bybit", exchange_label="BYBIT CRYPTO",
+        asset_type="crypto", env_prefix="BYBIT_CRYPTO_",
         default_webhook_url="http://n8n:5678/webhook/bybit-alert",
         pg_candles_table="bronze.bybit_candles",
         pg_alerts_table="bronze.bybit_alerts",
         duck_dst_table="pg.bronze.bybit_alerts",
         idx_prefix="idx_bybit_alerts",
-    ),
-    BYBIT_DATA,
-)
+    ), BYBIT_DATA)
 
 BYBIT_TRADFI_ALERT = AlertEngine(
     AlertConfig(
-        exchange="bybit",
-        exchange_label="BYBIT STOCK",
-        asset_type="tradfi",
-        env_prefix="BYBIT_TRADFI_",
+        exchange="bybit", exchange_label="BYBIT STOCK",
+        asset_type="tradfi", env_prefix="BYBIT_TRADFI_",
         default_webhook_url="http://n8n:5678/webhook/bybit-alert",
         pg_candles_table="bronze.bybit_candles",
         pg_alerts_table="bronze.bybit_alerts",
         duck_dst_table="pg.bronze.bybit_alerts",
         idx_prefix="idx_bybit_alerts",
-    ),
-    BYBIT_DATA,
-)
+    ), BYBIT_DATA)
 
 MEXC_CRYPTO_ALERT = AlertEngine(
     AlertConfig(
-        exchange="mexc",
-        exchange_label="MEXC CRYPTO",
-        asset_type="crypto",
-        env_prefix="MEXC_CRYPTO_",
+        exchange="mexc", exchange_label="MEXC CRYPTO",
+        asset_type="crypto", env_prefix="MEXC_CRYPTO_",
         default_webhook_url="http://n8n:5678/webhook/mexc-alert",
         pg_candles_table="bronze.mexc_candles",
         pg_alerts_table="bronze.mexc_alerts",
         duck_dst_table="pg.bronze.mexc_alerts",
         idx_prefix="idx_mexc_alerts",
-    ),
-    MEXC_DATA,
-)
+    ), MEXC_DATA)
 
 MEXC_TRADFI_ALERT = AlertEngine(
     AlertConfig(
-        exchange="mexc",
-        exchange_label="MEXC STOCK",
-        asset_type="tradfi",  # írd át 'stock'-ra, ha az SQL azt adja vissza!
-        env_prefix="MEXC_TRADFI_",
+        exchange="mexc", exchange_label="MEXC STOCK",
+        asset_type="tradfi", env_prefix="MEXC_TRADFI_",
         default_webhook_url="http://n8n:5678/webhook/mexc-alert",
         pg_candles_table="bronze.mexc_candles",
         pg_alerts_table="bronze.mexc_alerts",
         duck_dst_table="pg.bronze.mexc_alerts",
         idx_prefix="idx_mexc_alerts",
-    ),
-    MEXC_DATA,
-)
+    ), MEXC_DATA)
 
