@@ -1,27 +1,29 @@
-# 2026.12.21  10.00 — MEXC Linear (USDT-M Swap) 2-Client WS Bot (26 Crypto + 24 Stocks, M5, psycopg v3 + aiohttp alerts)
+# 2026.12.21 — MEXC Linear (USDT-M Swap) 2-Client WS Bot + Embedded SHA50 Alert Engine
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
-import json
+
 import asyncio
 import ctypes
 import gc
 import logging
+import math
 import random
 import resource
 import signal
-import threading
-from psycopg_pool import ConnectionPool
 import time
 import uuid
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import aiohttp
 import ccxt.pro as ccxtpro
 import psycopg
 from ccxt.base.errors import NetworkError
 from psycopg import errors as pg_errors
+from psycopg_pool import ConnectionPool
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 log = logging.getLogger("mexc_bot")
@@ -35,18 +37,36 @@ PG_DB   = os.getenv("DB_NAME", os.getenv("POSTGRES_DB", "n8n"))
 PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = os.getenv("DB_URL") or f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
-ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
-ALERT_EVAL_TOKEN = os.getenv("ALERT_EVAL_TOKEN", "Test_alert_1").strip()
 
 DATASET_NAME       = "bronze"
 CANDLES_TABLE      = "mexc_candles"
 SNAPSHOTS_TABLE    = "mexc_snapshots"
+ALERTS_TABLE       = "mexc_alerts"
 CANDLES_QT         = f"{DATASET_NAME}.{CANDLES_TABLE}"
 SNAPSHOTS_QT       = f"{DATASET_NAME}.{SNAPSHOTS_TABLE}"
+ALERTS_QT          = f"{DATASET_NAME}.{ALERTS_TABLE}"
 CANDLES_UQ_IDX     = "idx_mexc_candles_sym_ts"
 CANDLES_TS_IDX     = "idx_mexc_candles_ts"
 SNAPSHOTS_UQ_IDX   = "idx_mexc_snapshots_sym_ts"
 SNAPSHOTS_TS_IDX   = "idx_mexc_snapshots_ts"
+
+# Alert Engine (mexc_alert.py kompatibilis env változók)
+N8N_ALERT_WEBHOOK_URL  = os.getenv("N8N_ALERT_WEBHOOK_URL", "https://n8n.fastautosol.com/webhook/mexc-alert").strip()
+ALERT_MIN_BUFFER_PCT   = float(os.getenv("ALERT_MIN_BUFFER_PCT", "0.0015"))     # 0.15% min elszakadás
+ALERT_ATR_MULT         = float(os.getenv("ALERT_ATR_MULT", "0.35"))             # 0.35 * ATR(14)
+ALERT_MIN_VOL_RATIO    = float(os.getenv("ALERT_MIN_VOL_RATIO", "1.5"))         # min 1.5x 1h átlagvolumen
+ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "10.0"))       # max 10.0 bps spread
+ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "1500000"))  # min $1.5M 24h forgalom
+ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "1800"))           # 30 perc cooldown
+ALERT_FETCH_HOURS      = int(os.getenv("ALERT_FETCH_HOURS", "48"))              # warmup ablak (DB: max 60h)
+ALERT_RETENTION_DAYS   = int(os.getenv("ALERT_RETENTION_DAYS", "30"))           # 30 napos retention
+ALERT_SHA_LEN          = int(os.getenv("ALERT_SHA_LEN", "50"))                  # SHA50 periódus
+
+try:
+    TZ_BUDAPEST = ZoneInfo("Europe/Budapest")
+except Exception:
+    log.warning("[ALERT] Europe/Budapest tzdata not found; falling back to UTC")
+    TZ_BUDAPEST = UTC
 
 CRYPTO_SYMBOLS: list[str] = [
     "BTC/USDT", "HOME/USDT", "FRAX/USDT", "FILECOIN/USDT", "ZKSYNC/USDT", "PI/USDT", "TAKE/USDT", "SKYAI/USDT", "AVNT/USDT", "SYRUP/USDT",
@@ -64,9 +84,10 @@ STOCK_SYMBOLS: list[str] = [
 
 TIMEFRAME               = "5m"
 TF_SECONDS              = 300
+CANDLE_MINUTES          = TF_SECONDS // 60
 
 CRYPTO_UPSERT_INTERVAL  = 30
-CRYPTO_UPSERT_OFFSET    = 5         # :05, :20, :35, :50
+CRYPTO_UPSERT_OFFSET    = 5         # :05, :35
 STOCK_UPSERT_INTERVAL   = 60
 STOCK_UPSERT_OFFSET     = 15
 TICKER_INTERVAL         = 150
@@ -78,8 +99,8 @@ MEM_DIAG_INTERVAL       = 300
 
 CRYPTO_IDLE_TIMEOUT     = 75
 STOCK_IDLE_TIMEOUT      = None
-WS_MAX_AGE              = 120 #14400     # 4 óránként tiszta WS kliens csere (stock_ws-en is)
-WS_STOCK_MAX_AGE_OFFSET = 60 #600
+WS_MAX_AGE              = 14400
+WS_STOCK_MAX_AGE_OFFSET = 600
 SUB_SPACING_SEC         = 0.25
 REST_TIMEOUT_MS         = 30_000
 REST_RETRIES            = 3
@@ -103,6 +124,12 @@ SNAPSHOT_COLS = (
     "funding", "last_price", "mark_price", "_dlt_load_id", "_dlt_id",
 )
 SNAPSHOT_UPDATE_COLS = tuple(c for c in SNAPSHOT_COLS if c not in ("symbol", "timestamp"))
+
+ALERT_COLS = (
+    "uid", "created_at", "event", "symbol", "side", "timeframe", "bar_time",
+    "time_cet", "close", "sha_level", "buffer", "atr14", "vol_ratio",
+    "spread_bps", "turnover24h", "webhook_ok", "webhook_info", "message",
+)
 
 
 def _trim_memory() -> None:
@@ -132,6 +159,16 @@ def _safe_float(value, default: float | None = 0.0) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _to_finite_float(value) -> float | None:
+    if value is None:
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
 
 
 async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_RETRY_BASE, **kwargs):
@@ -178,6 +215,19 @@ class PersistentDB:
                 with self._pool.connection() as conn:
                     with conn.cursor() as cur:
                         cur.execute(sql, params) if params is not None else cur.execute(sql)
+                return
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                if attempt == 1:
+                    raise
+
+    def execute_many(self, sql: str, params_seq: list[tuple]) -> None:
+        if not params_seq:
+            return
+        for attempt in range(2):
+            try:
+                with self._pool.connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.executemany(sql, params_seq)
                 return
             except (psycopg.OperationalError, psycopg.InterfaceError):
                 if attempt == 1:
@@ -543,7 +593,6 @@ class DedicatedWsClient:
             pass
 
 
-# =============================================
 async def watch_symbol_loop(
     ws_mgr: DedicatedWsClient,
     symbol: str,
@@ -617,37 +666,380 @@ async def watch_symbol_loop(
             await asyncio.sleep(random.uniform(1.0, 2.5))
 
 
+# =========================
+# EMBEDDED SHA50 ALERT ENGINE (mexc_alert.py minta, pure Python + aiohttp)
+# =========================
+def _fmt_price(val: float) -> str:
+    av = abs(val)
+    if av >= 1000:
+        return f"{val:,.2f}"
+    if av >= 1:
+        return f"{val:.4f}"
+    if av >= 0.01:
+        return f"{val:.5f}"
+    return f"{val:.8f}"
 
-# =========================
-# ALERT PUSH (PERSISTENT AIOHTTP + LOCK)
-# =========================
-async def trigger_alert_safe(alert_holder: dict) -> None:
-    if not ALERT_EVAL_URL or alert_holder["lock"].locked():
+
+def _fmt_vol(val: float) -> str:
+    av = abs(val)
+    if av >= 1_000_000_000:
+        return f"${val / 1_000_000_000:.2f}B"
+    if av >= 1_000_000:
+        return f"${val / 1_000_000:.2f}M"
+    if av >= 1_000:
+        return f"${val / 1_000:.1f}K"
+    return f"${val:.0f}"
+
+
+def _ema(values: list[float], period: int) -> list[float]:
+    alpha = 2.0 / (period + 1.0)
+    out = [values[0]]
+    prev = values[0]
+    for v in values[1:]:
+        prev = alpha * v + (1.0 - alpha) * prev
+        out.append(prev)
+    return out
+
+
+def _add_smoothed_ha(
+    opens: list[float],
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    length: int = ALERT_SHA_LEN,
+) -> tuple[list[float], list[float]]:
+    """Double-smoothed Heikin-Ashi (EMA -> HA -> EMA)."""
+    eo = _ema(opens, length)
+    eh = _ema(highs, length)
+    el = _ema(lows, length)
+    ec = _ema(closes, length)
+
+    ha_close = [(eo[i] + eh[i] + el[i] + ec[i]) * 0.25 for i in range(len(closes))]
+    ha_open = [(eo[0] + ec[0]) * 0.5]
+    for i in range(1, len(closes)):
+        ha_open.append((ha_open[i - 1] + ha_close[i - 1]) * 0.5)
+
+    return _ema(ha_open, length), _ema(ha_close, length)
+
+
+def _load_recent_alert_cooldowns(db: PersistentDB) -> tuple[bool, list[tuple[str, str, int, float]]]:
+    try:
+        if not db.table_exists(ALERTS_QT):
+            return True, []
+        rows = db.fetchall(
+            f"""
+            SELECT symbol, side, bar_time, EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
+            FROM {ALERTS_QT}
+            ORDER BY uid DESC
+            LIMIT 50
+            """
+        )
+        out: list[tuple[str, str, int, float]] = []
+        for sym, side, bar_time, age_sec in rows:
+            if sym and side and bar_time is not None:
+                out.append((str(sym), str(side), int(bar_time), float(age_sec or 0.0)))
+        return True, out
+    except Exception as exc:
+        log.warning(f"[ALERTS HYDRATE ERROR] {type(exc).__name__}: {exc}")
+        return False, []
+
+
+def _save_alerts_to_pg(db: PersistentDB, alerts: list[dict]) -> None:
+    if not alerts:
+        return
+    try:
+        db.execute(f"CREATE SCHEMA IF NOT EXISTS {DATASET_NAME};")
+        db.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {ALERTS_QT} (
+                uid          BIGINT,
+                created_at   TIMESTAMPTZ,
+                event        TEXT,
+                symbol       TEXT,
+                side         TEXT,
+                timeframe    TEXT,
+                bar_time     BIGINT,
+                time_cet     TEXT,
+                close        DOUBLE PRECISION,
+                sha_level    DOUBLE PRECISION,
+                buffer       DOUBLE PRECISION,
+                atr14        DOUBLE PRECISION,
+                vol_ratio    DOUBLE PRECISION,
+                spread_bps   DOUBLE PRECISION,
+                turnover24h  DOUBLE PRECISION,
+                webhook_ok   BOOLEAN,
+                webhook_info TEXT,
+                message      TEXT
+            );
+            """
+        )
+        db.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_created_at ON {ALERTS_QT} (created_at DESC);")
+        db.execute(f"CREATE INDEX IF NOT EXISTS idx_mexc_alerts_symbol ON {ALERTS_QT} (symbol, created_at DESC);")
+
+        now_utc = datetime.now(UTC)
+        cols_sql = ", ".join(ALERT_COLS)
+        ph_sql = ", ".join(["%s"] * len(ALERT_COLS))
+        params_seq = [
+            tuple(now_utc if c == "created_at" else a.get(c) for c in ALERT_COLS)
+            for a in alerts
+        ]
+        db.execute_many(f"INSERT INTO {ALERTS_QT} ({cols_sql}) VALUES ({ph_sql});", params_seq)
+        db.execute(f"DELETE FROM {ALERTS_QT} WHERE created_at < %s;", (now_utc - timedelta(days=ALERT_RETENTION_DAYS),))
+    except Exception as exc:
+        log.warning(f"[ALERTS SAVE ERROR] {type(exc).__name__}: {exc}")
+
+
+def _evaluate_sha_breakout_candidates(db: PersistentDB, symbols: list[str]) -> list[dict]:
+    if not symbols:
+        return []
+
+    cutoff = datetime.now(UTC) - timedelta(hours=ALERT_FETCH_HOURS)
+    rows = db.fetchall(
+        f"""
+        SELECT symbol, timestamp, open, high, low, close, volume, bid, ask, turnover24h
+        FROM {CANDLES_QT}
+        WHERE asset_type = 'crypto' AND timestamp >= %s AND symbol = ANY(%s)
+        ORDER BY symbol, timestamp
+        """,
+        (cutoff, symbols),
+    )
+    if not rows:
+        return []
+
+    by_sym: dict[str, dict[int, tuple]] = {}
+    for sym, ts, o, h, l, c, v, bid, ask, turnover24h in rows:
+        if ts is None:
+            continue
+        ts_utc = ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
+        bar_time = int(ts_utc.timestamp())
+        fo, fh, fl, fc, fv = (
+            _to_finite_float(o),
+            _to_finite_float(h),
+            _to_finite_float(l),
+            _to_finite_float(c),
+            _to_finite_float(v),
+        )
+        if None in (fo, fh, fl, fc, fv):
+            continue
+        by_sym.setdefault(sym, {})[bar_time] = (
+            fo, fh, fl, fc, fv,
+            _to_finite_float(bid),
+            _to_finite_float(ask),
+            _to_finite_float(turnover24h),
+        )
+
+    candidates: list[dict] = []
+    alpha_atr = 1.0 / 14.0
+
+    for sym, bars_map in by_sym.items():
+        if len(bars_map) < 65:
+            continue
+
+        sorted_ts = sorted(bars_map.keys())
+        opens: list[float] = []
+        highs: list[float] = []
+        lows: list[float] = []
+        closes: list[float] = []
+        volumes: list[float] = []
+        for t in sorted_ts:
+            b = bars_map[t]
+            opens.append(b[0])
+            highs.append(b[1])
+            lows.append(b[2])
+            closes.append(b[3])
+            volumes.append(b[4])
+
+        curr_bid, curr_ask, turnover24h = bars_map[sorted_ts[-1]][5:8]
+        if turnover24h is None or curr_bid is None or curr_ask is None or (curr_ask + curr_bid) <= 0.0:
+            continue
+
+        spread_bps = ((curr_ask - curr_bid) / ((curr_ask + curr_bid) * 0.5)) * 10000.0
+        avg_vol_1h = sum(volumes[-13:-1]) / 12.0
+        if avg_vol_1h <= 0.0:
+            continue
+        vol_ratio = volumes[-1] / avg_vol_1h
+
+        if not (math.isfinite(vol_ratio) and math.isfinite(spread_bps)):
+            continue
+
+        # 1. Volumen- és mikrostruktúra-szűrő
+        if turnover24h < ALERT_MIN_TURNOVER_24H:
+            continue
+        if not (0.0 <= spread_bps <= ALERT_MAX_SPREAD_BPS):
+            continue
+        if vol_ratio < ALERT_MIN_VOL_RATIO:
+            continue
+
+        sha_open, sha_close = _add_smoothed_ha(opens, highs, lows, closes, ALERT_SHA_LEN)
+
+        # Wilder ATR(14) — Polars ewm_mean(alpha=1/14, adjust=False) megfelelője
+        atr = highs[0] - lows[0]
+        prev_atr = atr
+        for i in range(1, len(closes)):
+            prev_atr = atr
+            prev_c = closes[i - 1]
+            tr = max(highs[i] - lows[i], abs(highs[i] - prev_c), abs(lows[i] - prev_c))
+            atr = alpha_atr * tr + (1.0 - alpha_atr) * atr
+        curr_atr = atr
+
+        p_close, c_close = closes[-2], closes[-1]
+        p_sha_top = max(sha_open[-2], sha_close[-2])
+        p_sha_bot = min(sha_open[-2], sha_close[-2])
+        c_sha_top = max(sha_open[-1], sha_close[-1])
+        c_sha_bot = min(sha_open[-1], sha_close[-1])
+
+        p_buf = max(p_close * ALERT_MIN_BUFFER_PCT, prev_atr * ALERT_ATR_MULT)
+        c_buf = max(c_close * ALERT_MIN_BUFFER_PCT, curr_atr * ALERT_ATR_MULT)
+        p_upper, p_lower = p_sha_top + p_buf, p_sha_bot - p_buf
+        c_upper, c_lower = c_sha_top + c_buf, c_sha_bot - c_buf
+
+        if not all(math.isfinite(x) for x in (c_upper, p_upper, c_lower, p_lower, c_buf, curr_atr)):
+            continue
+
+        # 2. Sávhatár + Breakout Buffer & ATR áttörés
+        side: str | None = None
+        sha_ref = 0.0
+        if c_close > c_upper and p_close <= p_upper:
+            side = "LONG"
+            sha_ref = c_sha_top
+        elif c_close < c_lower and p_close >= p_lower:
+            side = "SHORT"
+            sha_ref = c_sha_bot
+
+        if not side:
+            continue
+
+        candidates.append({
+            "symbol": sym,
+            "side": side,
+            "bar_time": sorted_ts[-1],
+            "close": c_close,
+            "sha_ref": sha_ref,
+            "buffer": c_buf,
+            "atr14": curr_atr,
+            "vol_ratio": vol_ratio,
+            "spread_bps": spread_bps,
+            "turnover24h": turnover24h,
+        })
+
+    return candidates
+
+
+async def _post_n8n_webhook(session: aiohttp.ClientSession, payload: dict) -> tuple[bool, str]:
+    if not N8N_ALERT_WEBHOOK_URL:
+        return False, "N8N_ALERT_WEBHOOK_URL not configured"
+    try:
+        async with session.post(N8N_ALERT_WEBHOOK_URL, json=payload) as resp:
+            ok = 200 <= resp.status < 300
+            if not ok:
+                raw = await resp.text()
+                log.warning(f"[N8N WEBHOOK ERROR] {payload.get('symbol')}: HTTP {resp.status} {raw[:160]!r}")
+            return ok, f"HTTP {resp.status}"
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning(f"[N8N WEBHOOK ERROR] {payload.get('symbol')}: {type(exc).__name__}: {exc}")
+        return False, str(exc)
+
+
+async def trigger_alert_safe(db: PersistentDB, symbols: list[str], alert_holder: dict) -> None:
+    if alert_holder["lock"].locked():
         return
     async with alert_holder["lock"]:
-        session: aiohttp.ClientSession | None = alert_holder.get("session")
-        if session is None or session.closed:
-            session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8), connector=aiohttp.TCPConnector(limit=2))
-            alert_holder["session"] = session
         try:
-            async with session.post(ALERT_EVAL_URL, data=b"{}", headers={"Content-Type": "application/json"}) as resp:
-                raw = await resp.text()
-                if resp.status >= 400:
-                    log.warning(f"[ALERT] HTTP {resp.status}: {raw[:200]!r}")
-                    return
-                if not raw.strip():
-                    return
-                try:
-                    res = json.loads(raw)
-                except json.JSONDecodeError:
-                    log.warning(f"[ALERT] Non-JSON HTTP {resp.status} ({resp.headers.get('Content-Type')}): {raw[:200]!r}")
-                    return
-                if isinstance(res, dict) and res.get("triggered", 0) > 0:
-                    log.info(f"[ALERT] Triggered {res['triggered']} signal(s)")
+            sent_state: dict[tuple[str, str], dict] = alert_holder["sent_state"]
+            if not alert_holder["hydrated"]:
+                ok, hist_rows = await asyncio.to_thread(_load_recent_alert_cooldowns, db)
+                if ok:
+                    now_mono = time.monotonic()
+                    for sym, side, bar_time, age_sec in hist_rows:
+                        if 0.0 <= age_sec < ALERT_COOLDOWN_SEC:
+                            key = (sym, side)
+                            if key not in sent_state:
+                                sent_state[key] = {"bar_time": bar_time, "sent_mono": now_mono - age_sec}
+                    alert_holder["hydrated"] = True
+
+            candidates = await asyncio.to_thread(_evaluate_sha_breakout_candidates, db, list(symbols))
+            if not candidates:
+                return
+
+            session: aiohttp.ClientSession | None = alert_holder.get("session")
+            if session is None or session.closed:
+                session = aiohttp.ClientSession(
+                    timeout=aiohttp.ClientTimeout(total=6),
+                    connector=aiohttp.TCPConnector(limit=2),
+                )
+                alert_holder["session"] = session
+
+            now_mono = time.monotonic()
+            triggered_alerts: list[dict] = []
+
+            for c in candidates:
+                sym = c["symbol"]
+                side = c["side"]
+                bar_time = c["bar_time"]
+                key = (sym, side)
+
+                prev_sent = sent_state.get(key)
+                if prev_sent:
+                    if prev_sent["bar_time"] == bar_time:
+                        continue
+                    if (now_mono - prev_sent["sent_mono"]) < ALERT_COOLDOWN_SEC:
+                        continue
+                sent_state[key] = {"bar_time": bar_time, "sent_mono": now_mono}
+
+                bar_dt_cet = datetime.fromtimestamp(bar_time, tz=TZ_BUDAPEST).strftime("%Y-%m-%d %H:%M")
+                icon = "🟢" if side == "LONG" else "🔴"
+                c_close = c["close"]
+                sha_ref = c["sha_ref"]
+                buf_val = c["buffer"]
+                atr_val = c["atr14"]
+                vol_ratio = c["vol_ratio"]
+                spread_bps = c["spread_bps"]
+                turnover24h = c["turnover24h"]
+
+                tg_msg = (
+                    f"{icon} MEXC {CANDLE_MINUTES}m {side} ALERT | {sym}\n"
+                    f"Price: {_fmt_price(c_close)} (SHA50: {_fmt_price(sha_ref)} | Buf: {_fmt_price(buf_val)})\n"
+                    f"Vol Ratio: {vol_ratio:.2f}x | Spread: {spread_bps:.1f} bps | 24h Vol: {_fmt_vol(turnover24h)}\n"
+                    f"Time (CET): {bar_dt_cet}"
+                )
+
+                uid = int(time.time() * 1000) + len(triggered_alerts)
+                alert_obj = {
+                    "uid": uid,
+                    "event": "sha50_breakout",
+                    "symbol": sym,
+                    "side": side,
+                    "timeframe": f"{CANDLE_MINUTES}m",
+                    "bar_time": bar_time,
+                    "time_cet": bar_dt_cet,
+                    "close": round(float(c_close), 8),
+                    "sha_level": round(sha_ref, 8),
+                    "buffer": round(buf_val, 8),
+                    "atr14": round(atr_val, 8),
+                    "vol_ratio": round(float(vol_ratio), 2),
+                    "spread_bps": round(float(spread_bps), 2),
+                    "turnover24h": round(float(turnover24h), 2),
+                    "message": tg_msg,
+                }
+
+                webhook_ok, webhook_info = await _post_n8n_webhook(session, alert_obj)
+                alert_obj["webhook_ok"] = webhook_ok
+                alert_obj["webhook_info"] = webhook_info
+                triggered_alerts.append(alert_obj)
+
+                log.info(
+                    "[ALERT %s] %s @ %s (vol=%.2fx, spread=%.1fbps, n8n=%s)",
+                    side, sym, c_close, vol_ratio, spread_bps, webhook_info,
+                )
+
+            if triggered_alerts:
+                await asyncio.to_thread(_save_alerts_to_pg, db, triggered_alerts)
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log.warning(f"[ALERT] Evaluation push failed: {type(e).__name__}: {e}")
+            log.warning(f"[ALERT] Evaluation failed: {type(e).__name__}: {e}")
 
 
 # =========================
@@ -748,7 +1140,10 @@ async def candle_upsert_loop(
             log.debug(f"[DB {label}] Upserted {len(rows)} M5 bar(s) in {time.monotonic() - t0:.2f}s")
 
             if alert_holder is not None and not alert_holder["lock"].locked():
-                alert_holder["task"] = asyncio.create_task(trigger_alert_safe(alert_holder), name="alert-eval")
+                alert_holder["task"] = asyncio.create_task(
+                    trigger_alert_safe(db, symbols, alert_holder),
+                    name="alert-eval",
+                )
         except pg_errors.UndefinedTable:
             state.candles_schema_ready = False
             log.error(f"[DB {label}] Table {CANDLES_QT} missing — will re-bootstrap")
@@ -822,7 +1217,6 @@ async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
         await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET))
 
 
-# =======================================================================================
 async def mem_diag_loop(
     ex_rest: ccxtpro.mexc,
     crypto_ws: DedicatedWsClient,
@@ -853,7 +1247,6 @@ async def mem_diag_loop(
         )
 
 
-
 # =========================
 # MAIN ENTRYPOINT
 # =========================
@@ -880,7 +1273,13 @@ async def main() -> None:
     stock_ws = DedicatedWsClient(
         ex_rest, name="STOCK", idle_timeout=STOCK_IDLE_TIMEOUT, max_age=WS_MAX_AGE + WS_STOCK_MAX_AGE_OFFSET,
     )
-    alert_holder: dict = {"lock": asyncio.Lock(), "session": None, "task": None}
+    alert_holder: dict = {
+        "lock": asyncio.Lock(),
+        "session": None,
+        "task": None,
+        "hydrated": False,
+        "sent_state": {},
+    }
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -929,25 +1328,24 @@ async def main() -> None:
         ),
         asyncio.create_task(ticker_snapshot_loop(ex_rest, db), name="ticker-snapshot-loop"),
         asyncio.create_task(mem_diag_loop(ex_rest, crypto_ws, stock_ws, ws_tasks), name="mem-diag"),
-        *ws_tasks]
-
-    for sym in state.crypto_active:
-        tasks.append(asyncio.create_task(watch_symbol_loop(crypto_ws, sym, ex_rest, WS_CRYPTO_TIMEOUT), name=f"ws-crypto-{sym}"))
-    for sym in state.stock_active:
-        tasks.append(asyncio.create_task(watch_symbol_loop(stock_ws, sym, ex_rest, WS_STOCK_TIMEOUT), name=f"ws-stock-{sym}"))
+        *ws_tasks,
+    ]
 
     log.info(
         f"[READY] 2 WS clients | Crypto: {len(state.crypto_active)} ({CRYPTO_UPSERT_INTERVAL}s +{CRYPTO_UPSERT_OFFSET}s) | "
         f"Stocks: {len(state.stock_active)} ({STOCK_UPSERT_INTERVAL}s +{STOCK_UPSERT_OFFSET}s) | "
-        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s | Snap: {SNAPSHOT_INTERVAL}s"
+        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s | Snap: {SNAPSHOT_INTERVAL}s | "
+        f"Alert n8n: {'ON' if N8N_ALERT_WEBHOOK_URL else 'OFF'}"
     )
 
     try:
         await stop_event.wait()
     finally:
         log.info("[SHUTDOWN] Stopping tasks and closing connections...")
-        if alert_holder["task"] is not None:
-            alert_holder["task"].cancel()
+        alert_task = alert_holder["task"]
+        if alert_task is not None and not alert_task.done():
+            alert_task.cancel()
+            await asyncio.gather(alert_task, return_exceptions=True)
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
