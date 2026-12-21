@@ -26,8 +26,6 @@ services:
     environment:
       <<: *bot-env
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/crypto-alert}
-      # Csak akkor maradjon, ha a bybit-bot.py még hívja a /api/alerts/evaluate végpontot:
-      ALERT_EVAL_URL: ${ALERT_EVAL_URL:-https://crypto.fastautosol.com/api/alerts/evaluate}
     command: ["python", "bybit-bot.py"]
     mem_limit: 768m
     cpus: 0.5
