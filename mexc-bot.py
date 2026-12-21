@@ -669,26 +669,28 @@ async def watch_symbol_loop(
 # =========================
 # EMBEDDED SHA50 ALERT ENGINE (mexc_alert.py minta, pure Python + aiohttp)
 # =========================
-def _fmt_price(val: float) -> str:
-    av = abs(val)
-    if av >= 1000:
-        return f"{val:,.2f}"
-    if av >= 1:
-        return f"{val:.4f}"
-    if av >= 0.01:
-        return f"{val:.5f}"
-    return f"{val:.8f}"
+def _fmt_price(val: float | None) -> str:
+    if val is None or not math.isfinite(float(val)):
+        return "—"
+    v = float(val)
+    if v >= 1000:
+        return f"{v:,.2f}"
+    if v >= 1:
+        return f"{v:.4f}"
+    if v >= 0.01:
+        return f"{v:.6f}"
+    return f"{v:.8f}".rstrip("0").rstrip(".")
 
 
-def _fmt_vol(val: float) -> str:
-    av = abs(val)
-    if av >= 1_000_000_000:
-        return f"${val / 1_000_000_000:.2f}B"
-    if av >= 1_000_000:
-        return f"${val / 1_000_000:.2f}M"
-    if av >= 1_000:
-        return f"${val / 1_000:.1f}K"
-    return f"${val:.0f}"
+def _fmt_vol(val: float | None) -> str:
+    if val is None or not math.isfinite(float(val)) or float(val) <= 0:
+        return "—"
+    v = float(val)
+    if v >= 1_000_000_000:
+        return f"${v / 1_000_000_000:.2f}B"
+    if v >= 1_000_000:
+        return f"${v / 1_000_000:.1f}M"
+    return f"${v / 1_000:.0f}K"
 
 
 def _ema(values: list[float], period: int) -> list[float]:
