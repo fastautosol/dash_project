@@ -1,4 +1,4 @@
-# 2026.12.19 — MEXC Crypto Screener Page
+# 2026.12.21  19.00 — MEXC Crypto Screener Page
 import dash
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from crypto_assets.exchange_data import MAX_SPREAD_BPS, MEXC_DATA
 from crypto_assets.exchange_trading import MEXC_TRADING
 from crypto_assets.exchange_charts import ScreenerConfig, build_screener_page
-from crypto_assets.exchange_alerts import MEXC_ALERT
+from crypto_assets.exchange_alerts import MEXC_CRYPTO_ALERT
 
 router = APIRouter()
 
