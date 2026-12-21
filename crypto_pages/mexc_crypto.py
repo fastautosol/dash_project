@@ -53,8 +53,8 @@ CONFIG = ScreenerConfig(
     tp_max=15.0,
     fetch_grid_df=lambda: MEXC_DATA.fetch_screener_df(),
     make_position_filter=_make_position_filter,
-    get_recent_alerts=MEXC_ALERT.get_recent_alerts,
-    get_recent_alert_symbols=MEXC_ALERT.get_recent_alert_symbols,
+    get_recent_alerts=MEXC_CRYPTO_ALERT.get_recent_alerts,
+    get_recent_alert_symbols=MEXC_CRYPTO_ALERT.get_recent_alert_symbols,
 )
 
 dash.register_page(__name__, name="Mexc Crypto", order=2, assets_folder="crypto_assets")
