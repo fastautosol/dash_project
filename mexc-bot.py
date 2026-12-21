@@ -876,7 +876,9 @@ async def main() -> None:
     await asyncio.gather(*(backfill_symbol(ex_rest, sym) for sym in all_symbols))
 
     crypto_ws = DedicatedWsClient(ex_rest, name="CRYPTO", idle_timeout=CRYPTO_IDLE_TIMEOUT, max_age=WS_MAX_AGE)
-    stock_ws = DedicatedWsClient(ex_rest, name="STOCK", idle_timeout=STOCK_IDLE_TIMEOUT, max_age=WS_MAX_AGE)
+    stock_ws = DedicatedWsClient(
+        ex_rest, name="STOCK", idle_timeout=STOCK_IDLE_TIMEOUT, max_age=WS_MAX_AGE + WS_STOCK_MAX_AGE_OFFSET,
+    )
     alert_holder: dict = {"lock": asyncio.Lock(), "session": None, "task": None}
 
     stop_event = asyncio.Event()
@@ -886,6 +888,32 @@ async def main() -> None:
             loop.add_signal_handler(sig, stop_event.set)
         except NotImplementedError:
             pass
+
+    def _on_task_done(t: asyncio.Task) -> None:
+        if stop_event.is_set():
+            return
+        if t.cancelled():
+            log.error(f"[TASK] {t.get_name()} cancelled unexpectedly")
+        elif exc := t.exception():
+            log.error(f"[TASK] {t.get_name()} died: {type(exc).__name__}: {exc}")
+        else:
+            log.error(f"[TASK] {t.get_name()} exited unexpectedly")
+
+    ws_tasks: list[asyncio.Task] = []
+    for sym in state.crypto_active:
+        t = asyncio.create_task(
+            watch_symbol_loop(crypto_ws, sym, ex_rest, stop_event, WS_CRYPTO_TIMEOUT),
+            name=f"ws-crypto-{sym}",
+        )
+        t.add_done_callback(_on_task_done)
+        ws_tasks.append(t)
+    for sym in state.stock_active:
+        t = asyncio.create_task(
+            watch_symbol_loop(stock_ws, sym, ex_rest, stop_event, WS_STOCK_TIMEOUT),
+            name=f"ws-stock-{sym}",
+        )
+        t.add_done_callback(_on_task_done)
+        ws_tasks.append(t)
 
     tasks: list[asyncio.Task] = [
         asyncio.create_task(crypto_ws.watchdog_loop(), name="ws-crypto-watchdog"),
@@ -899,8 +927,8 @@ async def main() -> None:
             name="db-stock-upsert",
         ),
         asyncio.create_task(ticker_snapshot_loop(ex_rest, db), name="ticker-snapshot-loop"),
-        asyncio.create_task(mem_diag_loop(ex_rest, crypto_ws, stock_ws), name="mem-diag"),
-    ]
+        asyncio.create_task(mem_diag_loop(ex_rest, crypto_ws, stock_ws, ws_tasks), name="mem-diag"),
+        *ws_tasks]
 
     for sym in state.crypto_active:
         tasks.append(asyncio.create_task(watch_symbol_loop(crypto_ws, sym, ex_rest, WS_CRYPTO_TIMEOUT), name=f"ws-crypto-{sym}"))
