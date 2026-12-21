@@ -36,6 +36,7 @@ PG_USER = os.getenv("DB_USER", os.getenv("POSTGRES_USER", "sql_admin"))
 PG_PASS = os.getenv("DB_PASSWORD", os.getenv("POSTGRES_PASSWORD", "sql_pass"))
 DB_URL  = os.getenv("DB_URL") or f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{PG_PORT}/{PG_DB}"
 ALERT_EVAL_URL = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
+ALERT_EVAL_TOKEN = os.getenv("ALERT_EVAL_TOKEN", "Test_alert_1").strip()
 
 DATASET_NAME       = "bronze"
 CANDLES_TABLE      = "mexc_candles"
