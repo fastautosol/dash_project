@@ -710,18 +710,21 @@ def _add_smoothed_ha(
     closes: list[float],
     length: int = ALERT_SHA_LEN,
 ) -> tuple[list[float], list[float]]:
-    """Double-smoothed Heikin-Ashi (EMA -> HA -> EMA)."""
+    """Single-smoothed Heikin-Ashi (EMA OHLC -> HA), pontosan mint az exchange_data.py-ban."""
+    if not closes:
+        return [], []
     eo = _ema(opens, length)
     eh = _ema(highs, length)
     el = _ema(lows, length)
     ec = _ema(closes, length)
 
-    ha_close = [(eo[i] + eh[i] + el[i] + ec[i]) * 0.25 for i in range(len(closes))]
-    ha_open = [(eo[0] + ec[0]) * 0.5]
+    ha_close = [(eo[i] + eh[i] + el[i] + ec[i]) / 4.0 for i in range(len(closes))]
+    ha_open = [(eo[0] + ec[0]) / 2.0]
     for i in range(1, len(closes)):
-        ha_open.append((ha_open[i - 1] + ha_close[i - 1]) * 0.5)
+        ha_open.append((ha_open[i - 1] + ha_close[i - 1]) / 2.0)
 
-    return _ema(ha_open, length), _ema(ha_close, length)
+    return ha_open, ha_close
+
 
 
 def _load_recent_alert_cooldowns(db: PersistentDB) -> tuple[bool, list[tuple[str, str, int, float]]]:
