@@ -1235,7 +1235,7 @@ async def mem_diag_loop(ex_rest: ccxtpro.mexc, crypto_ws: DedicatedWsClient, sto
 
         ws_alive = sum(1 for t in ws_tasks if not t.done())
         log.info("[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d", 
-            cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()), ws_alive, len(ws_tasks)))
+            cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()), ws_alive, len(ws_tasks))
 
 
 # =========================
