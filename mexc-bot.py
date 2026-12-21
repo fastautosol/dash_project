@@ -507,7 +507,7 @@ async def refresh_tickers(ex_rest: ccxtpro.mexc) -> None:
             state.ticker_cache[sym] = _to_ticker_snapshot(ticker)
             updated += 1
     del raw_tickers
-    log.info(f"[TICKER] Refreshed 24h metrics & OI for {updated}/{len(active_all)} pairs")
+    #log.info(f"[TICKER] Refreshed 24h metrics & OI for {updated}/{len(active_all)} pairs")
 
 
 # =========================
