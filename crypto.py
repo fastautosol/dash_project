@@ -30,6 +30,11 @@ ALERT_MEXC_TRADEFI_INTERVAL_SEC = 60
 ALERT_BYBIT_CRYPTO_INTERVAL_SEC = 30
 ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
 
+N8N_ALERT_WEBHOOK_URL=http://n8n:5678/webhook/mexc-alert
+MEXC_N8N_ALERT_WEBHOOK_URL=http://n8n:5678/webhook/mexc-alert
+BYBIT_N8N_ALERT_WEBHOOK_URL=http://n8n:5678/webhook/bybit-alert
+BYBIT_TRADFI_N8N_ALERT_WEBHOOK_URL=http://n8n:5678/webhook/bybit-tradfi-alert
+
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 scheduler_log = logging.getLogger("alert_scheduler")
