@@ -605,12 +605,12 @@ class AlertEngine:
             self._eval_lock.release()
 
 
-BYBIT_ALERT = AlertEngine(
+BYBIT_CRYPTO_ALERT = AlertEngine(
     AlertConfig(
         exchange="bybit",
-        exchange_label="BYBIT",
+        exchange_label="BYBIT CRYPTO",
         asset_type="crypto",
-        env_prefix="BYBIT_",
+        env_prefix="BYBIT_CRYPTO_",
         default_webhook_url="http://n8n:5678/webhook/bybit-alert",
         pg_candles_table="bronze.bybit_candles",
         pg_alerts_table="bronze.bybit_alerts",
@@ -626,7 +626,7 @@ BYBIT_TRADFI_ALERT = AlertEngine(
         exchange_label="BYBIT STOCK",
         asset_type="tradfi",
         env_prefix="BYBIT_TRADFI_",
-        default_webhook_url="http://n8n:5678/webhook/bybit-tradfi-alert",
+        default_webhook_url="http://n8n:5678/webhook/bybit-alert",
         pg_candles_table="bronze.bybit_candles",
         pg_alerts_table="bronze.bybit_alerts",
         duck_dst_table="pg.bronze.bybit_alerts",
@@ -635,12 +635,12 @@ BYBIT_TRADFI_ALERT = AlertEngine(
     BYBIT_DATA,
 )
 
-MEXC_ALERT = AlertEngine(
+MEXC_CRYPTO_ALERT = AlertEngine(
     AlertConfig(
         exchange="mexc",
-        exchange_label="MEXC",
+        exchange_label="MEXC CRYPTO",
         asset_type="crypto",
-        env_prefix="",
+        env_prefix="MEXC_CRYPTO_",
         default_webhook_url="http://n8n:5678/webhook/mexc-alert",
         pg_candles_table="bronze.mexc_candles",
         pg_alerts_table="bronze.mexc_alerts",
@@ -649,3 +649,19 @@ MEXC_ALERT = AlertEngine(
     ),
     MEXC_DATA,
 )
+
+MEXC_TRADFI_ALERT = AlertEngine(
+    AlertConfig(
+        exchange="mexc",
+        exchange_label="MEXC STOCK",
+        asset_type="tradfi",  # írd át 'stock'-ra, ha az SQL azt adja vissza!
+        env_prefix="MEXC_TRADFI_",
+        default_webhook_url="http://n8n:5678/webhook/mexc-alert",
+        pg_candles_table="bronze.mexc_candles",
+        pg_alerts_table="bronze.mexc_alerts",
+        duck_dst_table="pg.bronze.mexc_alerts",
+        idx_prefix="idx_mexc_alerts",
+    ),
+    MEXC_DATA,
+)
+
