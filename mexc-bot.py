@@ -77,8 +77,8 @@ MEM_DIAG_INTERVAL       = 300
 
 CRYPTO_IDLE_TIMEOUT     = 75
 STOCK_IDLE_TIMEOUT      = None
-WS_MAX_AGE              = 14400     # 4 óránként tiszta WS kliens csere (stock_ws-en is)
-WS_STOCK_MAX_AGE_OFFSET = 600
+WS_MAX_AGE              = 120 #14400     # 4 óránként tiszta WS kliens csere (stock_ws-en is)
+WS_STOCK_MAX_AGE_OFFSET = 60 #600
 SUB_SPACING_SEC         = 0.25
 REST_TIMEOUT_MS         = 30_000
 REST_RETRIES            = 3
