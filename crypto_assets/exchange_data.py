@@ -1,4 +1,4 @@
-# 2026.12.21  14.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
+# 2026.12.21  15.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -176,6 +176,7 @@ def add_smoothed_ha(
     length: int = SHA_LEN,
     atr_len: int = SHA_ATR_LEN,
     atr_mult: float = SHA_ATR_MULT,
+    min_buffer_pct: float = 0.0,
 ) -> pl.DataFrame:
     """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
     clean = df.with_columns(
@@ -185,7 +186,8 @@ def add_smoothed_ha(
     if clean.height == 0:
         return clean.with_columns(
             *[pl.Series(name, [], dtype=pl.Float64) for name in (
-                "sha_open", "sha_high", "sha_low", "sha_close", "sha_band_bull", "sha_band_bear"
+                "sha_open", "sha_high", "sha_low", "sha_close",
+                "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear",
             )]
         )
 
@@ -210,7 +212,7 @@ def add_smoothed_ha(
     )
 
     ha_o, ha_h, ha_l, ha_c = [], [], [], []
-    band_bull, band_bear = [], []
+    buf_list, band_bull, band_bear = [], [], []
     trend = 0
 
     for i in range(len(c)):
@@ -226,12 +228,15 @@ def add_smoothed_ha(
         atr_i = atr_list[i]
         px = raw_c[i]
         if atr_i is None or px is None or math.isnan(atr_i) or math.isnan(px):
+            buf_list.append(None)
             band_bull.append(None)
             band_bear.append(None)
             continue
 
-        upper = hh + atr_mult * atr_i
-        lower = hl - atr_mult * atr_i
+        buf = max(px * min_buffer_pct, atr_mult * atr_i) if min_buffer_pct > 0.0 else atr_mult * atr_i
+        buf_list.append(buf)
+        upper = hh + buf
+        lower = hl - buf
 
         if trend == 0:
             trend = 1 if px >= hc else -1
@@ -248,12 +253,12 @@ def add_smoothed_ha(
         pl.Series("sha_high", ha_h, dtype=pl.Float64),
         pl.Series("sha_low", ha_l, dtype=pl.Float64),
         pl.Series("sha_close", ha_c, dtype=pl.Float64),
+        pl.Series("sha_atr", atr_list, dtype=pl.Float64),
+        pl.Series("sha_buffer", buf_list, dtype=pl.Float64),
         pl.Series("sha_band_bull", band_bull, dtype=pl.Float64),
         pl.Series("sha_band_bear", band_bear, dtype=pl.Float64),
     )
 
-
-_add_smoothed_ha = add_smoothed_ha
 
 
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
