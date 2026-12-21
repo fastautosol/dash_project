@@ -1,4 +1,4 @@
-# Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
+# 2026.12.21  14.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
 from __future__ import annotations
 
 from dataclasses import dataclass
