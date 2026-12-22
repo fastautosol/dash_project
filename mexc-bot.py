@@ -698,11 +698,9 @@ async def main() -> None:
     if await asyncio.to_thread(db.table_exists, CANDLES_QT):
         await asyncio.to_thread(db.ensure_indexes, DATASET_NAME, CANDLES_TABLE, CANDLES_UQ_IDX, CANDLES_TS_IDX)
         state.candles_schema_ready = True
-    if await asyncio.to_thread(db.table_exists, SNAPSHOTS_QT):
-        await asyncio.to_thread(db.ensure_indexes, DATASET_NAME, SNAPSHOTS_TABLE, SNAPSHOTS_UQ_IDX, SNAPSHOTS_TS_IDX)
-        state.snapshots_schema_ready = True
-    if state.candles_schema_ready and state.snapshots_schema_ready:
-        log.info("[INIT] Both tables ready (dlt skipped).")
+
+    if state.candles_schema_ready:
+        log.info(f"[INIT] Table {CANDLES_QT} ready (dlt skipped).")
 
     ex_rest = _create_mexc_client()
     await init_markets_and_symbols(ex_rest)
