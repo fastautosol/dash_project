@@ -1,4 +1,4 @@
-# 2026.12.22 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
+# 2026.12.22  15.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -49,7 +49,7 @@ BACKFILL_INTERVAL      = 300        # :50 (10 mp tiszta ablak :00-ig)
 BACKFILL_OFFSET_SEC    = 50
 
 MARKET_REFRESH_SEC     = 3600       # 1 óra
-CLEANUP_HOURS          = 30         # Megőrzött adatok hossza (óra)
+CLEANUP_HOURS          = 36         # Megőrzött adatok hossza (óra)
 MEM_DIAG_INTERVAL      = 300        # 5 perces memória-diagnosztika
 
 WS_MAX_AGE             = 7200       # 2 óránként WS kliens frissítés
