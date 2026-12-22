@@ -809,16 +809,7 @@ async def main() -> None:
     await asyncio.gather(*(backfill_symbol(ex_rest, sym) for sym in all_symbols))
 
     crypto_ws = DedicatedWsClient(ex_rest, name="CRYPTO", idle_timeout=CRYPTO_IDLE_TIMEOUT, max_age=WS_MAX_AGE)
-    stock_ws = DedicatedWsClient(
-        ex_rest, name="STOCK", idle_timeout=STOCK_IDLE_TIMEOUT, max_age=WS_MAX_AGE + WS_STOCK_MAX_AGE_OFFSET,
-    )
-    alert_holder: dict = {
-        "lock": asyncio.Lock(),
-        "session": None,
-        "task": None,
-        "hydrated": False,
-        "sent_state": {},
-    }
+    stock_ws = DedicatedWsClient(ex_rest, name="STOCK", idle_timeout=STOCK_IDLE_TIMEOUT, max_age=WS_MAX_AGE + WS_STOCK_MAX_AGE_OFFSET)
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
