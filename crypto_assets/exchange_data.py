@@ -27,6 +27,8 @@ SHA_ATR_LEN          = 50
 SHA_ATR_MULT         = 0.7
 SYMBOLS_CACHE_TTL    = float(os.getenv("SYMBOLS_CACHE_TTL", "60.0"))
 SYMBOLS_LOOKBACK_HRS = int(os.getenv("SYMBOLS_LOOKBACK_HRS", "24"))
+CLEANUP_HOURS        = int(os.getenv("CLEANUP_HOURS", "36"))
+
 
 _IND_COLS = [
     "sma50", "ema50",
