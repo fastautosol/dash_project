@@ -219,7 +219,7 @@ def main() -> None:
     pipeline.abort_packages()
     last_cleanup = 0.0
 
-    with httpx.Client(timeout=httpx.Timeout(20.0)) as client:
+    with httpx.Client(timeout=httpx.Timeout(15.0)) as client:
         while True:
             t0 = time.perf_counter()
             snap_ts = datetime.now(UTC).replace(second=0, microsecond=0)
@@ -236,7 +236,7 @@ def main() -> None:
                 log.error(f"[CYCLE] Error: {type(e).__name__}: {e}")
 
             now = time.time()
-            if now - last_cleanup >= 3600:
+            if now - last_cleanup >= 3600 * 3:
                 threshold = datetime.now(UTC) - timedelta(hours=CLEANUP_HOURS)
                 try:
                     with pipeline.sql_client() as sql_client:
