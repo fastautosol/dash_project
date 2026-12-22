@@ -1,4 +1,4 @@
-# 2026.12.22  17.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
+# 2026.12.22  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -16,17 +16,7 @@ from datetime import UTC, datetime, timedelta
 import ccxt.pro as ccxtpro
 from psycopg import errors as pg_errors
 
-from bybit_history import (
-    DATASET_NAME,
-    DB_URL,
-    TABLE_NAME,
-    TS_INDEX_NAME,
-    UQ_INDEX_NAME,
-    PersistentDB,
-    _trim_memory,
-    async_bybit_candles_backfill,
-    bootstrap_table_with_dlt,
-)
+from bybit_history import (DATASET_NAME, DB_URL, TABLE_NAME, TS_INDEX_NAME, UQ_INDEX_NAME, PersistentDB, _trim_memory, async_bybit_candles_backfill, bootstrap_table_with_dlt)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 log = logging.getLogger("bybit_bot")
@@ -58,10 +48,8 @@ UPSERT_CHUNK_SIZE      = 500        # 500 * 25 = 12 500 paraméter (< 65 535 PG 
 QUALIFIED_TABLE        = f"{DATASET_NAME}.{TABLE_NAME}"
 
 CANDLE_COLS = (
-    "symbol", "timestamp", "asset_type", "market_type", "max_leverage", "open", "high", "low", "close", "volume",
-    "mark_price", "index_price", "high_24h", "low_24h", "bid", "ask", "vwap",
-    "turnover24h", "prev_price_1h", "price_24h_pcnt", "funding", "oi", "oi_value", "_dlt_load_id", "_dlt_id",
-)
+    "symbol", "timestamp", "asset_type", "market_type", "max_leverage", "open", "high", "low", "close", "volume", "mark_price", "index_price", "high_24h", "low_24h", 
+    "bid", "ask", "vwap", "turnover24h", "prev_price_1h", "price_24h_pcnt", "funding", "oi", "oi_value", "_dlt_load_id", "_dlt_id")
 CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
 
 
@@ -149,8 +137,8 @@ def _extract_eligible_markets(markets: dict) -> dict[str, dict]:
             "bybit_id": m["id"],
             "asset_type": _classify_asset_type(info),
             "market_type": "linear",
-            "max_leverage": lev,
-        }
+            "max_leverage": lev}
+        
     return eligible
 
 
@@ -229,10 +217,7 @@ async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
     added = sorted(active_syms - current_syms)
     for i, sym in enumerate(added):
         meta = state.active_markets[sym]
-        state.ws_tasks[sym] = asyncio.create_task(
-            watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05),
-            name=f"ws-{sym}",
-        )
+        state.ws_tasks[sym] = asyncio.create_task(watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05), name=f"ws-{sym}")
 
 
 async def recycle_ws_client(ex_linear: ccxtpro.bybit, reason: str) -> ccxtpro.bybit:
@@ -328,10 +313,7 @@ async def refresh_ticker_loop(ex_holder: dict[str, ccxtpro.bybit]) -> None:
                 await sync_ws_tasks(ex_linear)
 
             cached = sum(len(c) for tfs in ex_linear.ohlcvs.values() for c in tfs.values())
-            log.debug(
-                "[TICKER] Active: %d | WS: %d | cached bars: %d | sync=%s",
-                len(state.active_markets), len(state.ws_tasks), cached, should_sync,
-            )
+            log.debug("[TICKER] Active: %d | WS: %d | cached bars: %d | sync=%s", len(state.active_markets), len(state.ws_tasks), cached, should_sync)
         except asyncio.CancelledError:
             raise
         except Exception as e:
