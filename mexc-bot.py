@@ -746,7 +746,7 @@ async def main() -> None:
         asyncio.create_task(stock_ws.watchdog_loop(), name="ws-stock-watchdog"),
         asyncio.create_task(candle_upsert_loop(db, state.crypto_active, CRYPTO_UPSERT_INTERVAL, "CRYPTO", offset_sec=CRYPTO_UPSERT_OFFSET), name="db-crypto-upsert"),
         asyncio.create_task(candle_upsert_loop(db, state.stock_active, STOCK_UPSERT_INTERVAL, "STOCK", offset_sec=STOCK_UPSERT_OFFSET), name="db-stock-upsert"),
-        asyncio.create_task(ticker_snapshot_loop(ex_rest, db), name="ticker-snapshot-loop"),
+        asyncio.create_task(ticker_and_cleanup_loop(ex_rest, db), name="ticker-cleanup-loop"),
         asyncio.create_task(mem_diag_loop(ex_rest, crypto_ws, stock_ws, ws_tasks), name="mem-diag"),
         *ws_tasks,
     ]
@@ -754,7 +754,7 @@ async def main() -> None:
     log.info(
         f"[READY] 2 WS clients | Crypto: {len(state.crypto_active)} ({CRYPTO_UPSERT_INTERVAL}s +{CRYPTO_UPSERT_OFFSET}s) | "
         f"Stocks: {len(state.stock_active)} ({STOCK_UPSERT_INTERVAL}s +{STOCK_UPSERT_OFFSET}s) | "
-        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s | Snap: {SNAPSHOT_INTERVAL}s | ")
+        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s")
 
     try:
         await stop_event.wait()
