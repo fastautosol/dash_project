@@ -7,6 +7,5 @@ requests
 SQLAlchemy
 psycopg[binary]
 psycopg-pool
-aiohttp 
 dlt[postgres]
 duckdb
