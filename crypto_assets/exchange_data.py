@@ -27,15 +27,8 @@ SHA_ATR_LEN          = 50
 SHA_ATR_MULT         = 0.7
 SYMBOLS_CACHE_TTL    = float(os.getenv("SYMBOLS_CACHE_TTL", "60.0"))
 SYMBOLS_LOOKBACK_HRS = int(os.getenv("SYMBOLS_LOOKBACK_HRS", "24"))
-CLEANUP_HOURS        = int(os.getenv("CLEANUP_HOURS", "36"))
 
-
-_IND_COLS = [
-    "sma50", "ema50",
-    "bb_upper", "bb_middle", "bb_lower",
-    "dc_upper", "dc_middle", "dc_lower",
-    "vwap", "sha_band_bull", "sha_band_bear",
-]
+_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap", "sha_band_bull", "sha_band_bear"]
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
 _DB_LOCK = threading.Lock()
