@@ -831,31 +831,19 @@ async def main() -> None:
 
     ws_tasks: list[asyncio.Task] = []
     for sym in state.crypto_active:
-        t = asyncio.create_task(
-            watch_symbol_loop(crypto_ws, sym, ex_rest, stop_event, WS_CRYPTO_TIMEOUT),
-            name=f"ws-crypto-{sym}",
-        )
+        t = asyncio.create_task(watch_symbol_loop(crypto_ws, sym, ex_rest, stop_event, WS_CRYPTO_TIMEOUT), name=f"ws-crypto-{sym}")
         t.add_done_callback(_on_task_done)
         ws_tasks.append(t)
     for sym in state.stock_active:
-        t = asyncio.create_task(
-            watch_symbol_loop(stock_ws, sym, ex_rest, stop_event, WS_STOCK_TIMEOUT),
-            name=f"ws-stock-{sym}",
-        )
+        t = asyncio.create_task(watch_symbol_loop(stock_ws, sym, ex_rest, stop_event, WS_STOCK_TIMEOUT), name=f"ws-stock-{sym}")
         t.add_done_callback(_on_task_done)
         ws_tasks.append(t)
 
     tasks: list[asyncio.Task] = [
         asyncio.create_task(crypto_ws.watchdog_loop(), name="ws-crypto-watchdog"),
         asyncio.create_task(stock_ws.watchdog_loop(), name="ws-stock-watchdog"),
-        asyncio.create_task(
-            candle_upsert_loop(db, state.crypto_active, CRYPTO_UPSERT_INTERVAL, "CRYPTO", alert_holder=alert_holder, offset_sec=CRYPTO_UPSERT_OFFSET),
-            name="db-crypto-upsert",
-        ),
-        asyncio.create_task(
-            candle_upsert_loop(db, state.stock_active, STOCK_UPSERT_INTERVAL, "STOCK", alert_holder=None, offset_sec=STOCK_UPSERT_OFFSET),
-            name="db-stock-upsert",
-        ),
+        asyncio.create_task(candle_upsert_loop(db, state.crypto_active, CRYPTO_UPSERT_INTERVAL, "CRYPTO", offset_sec=CRYPTO_UPSERT_OFFSET), name="db-crypto-upsert"),
+        asyncio.create_task(candle_upsert_loop(db, state.stock_active, STOCK_UPSERT_INTERVAL, "STOCK", offset_sec=STOCK_UPSERT_OFFSET), name="db-stock-upsert"),
         asyncio.create_task(ticker_snapshot_loop(ex_rest, db), name="ticker-snapshot-loop"),
         asyncio.create_task(mem_diag_loop(ex_rest, crypto_ws, stock_ws, ws_tasks), name="mem-diag"),
         *ws_tasks,
