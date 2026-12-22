@@ -1,4 +1,4 @@
-# 2026.12.22 17.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
+# 2026.12.22 19.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -37,13 +37,9 @@ DB_URL  = os.getenv("DB_URL") or f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{P
 
 DATASET_NAME       = "bronze"
 CANDLES_TABLE      = "mexc_candles"
-SNAPSHOTS_TABLE    = "mexc_snapshots"
 CANDLES_QT         = f"{DATASET_NAME}.{CANDLES_TABLE}"
-SNAPSHOTS_QT       = f"{DATASET_NAME}.{SNAPSHOTS_TABLE}"
 CANDLES_UQ_IDX     = "idx_mexc_candles_sym_ts"
 CANDLES_TS_IDX     = "idx_mexc_candles_ts"
-SNAPSHOTS_UQ_IDX   = "idx_mexc_snapshots_sym_ts"
-SNAPSHOTS_TS_IDX   = "idx_mexc_snapshots_ts"
 
 CRYPTO_SYMBOLS: list[str] = [
     "BTC/USDT", "HOME/USDT", "FRAX/USDT", "FILECOIN/USDT", "ZKSYNC/USDT", "PI/USDT", "BMT/USDT", "SKYAI/USDT", "AVNT/USDT", "SYRUP/USDT",
@@ -64,7 +60,6 @@ STOCK_UPSERT_INTERVAL   = 60
 STOCK_UPSERT_OFFSET     = 15
 TICKER_INTERVAL         = 150
 TICKER_OFFSET           = 25        # :25
-SNAPSHOT_INTERVAL       = 300
 CLEANUP_HOURS           = 36
 KEEP_BARS               = 30
 MEM_DIAG_INTERVAL       = 300
@@ -84,7 +79,7 @@ WS_MAX_BACKOFF          = 15
 BACKFILL_CONCURRENCY    = 3
 UPSERT_CHUNK_SIZE       = 500
 
-CANDLE_COLS = ("symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume", "bid", "ask", "vwap", "turnover24h", "price24hpcnt", "funding", "max_leverage", "contract_size", "_dlt_load_id", "_dlt_id")
+CANDLE_COLS = ("symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume", "bid", "ask", "vwap", "turnover24h", "price24hpcnt", "funding", "oi", "oi_value", "mark_price", "max_leverage", "contract_size", "_dlt_load_id", "_dlt_id")
 CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
 
 SNAPSHOT_COLS = ("symbol", "timestamp", "open_interest", "open_interest_usdt", "funding", "last_price", "mark_price", "_dlt_load_id", "_dlt_id")
@@ -300,10 +295,7 @@ class MarketState:
         self.crypto_active: list[str] = []
         self.stock_active: list[str] = []
         self.last_cleanup: float = time.time()
-        self.last_snap_bucket: int = -1
         self.candles_schema_ready: bool = False
-        self.snapshots_schema_ready: bool = False
-
 
 state = MarketState()
 backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
@@ -575,6 +567,10 @@ def _build_dirty_candle_rows(symbols: list[str]) -> tuple[list[dict], dict[str, 
         max_lev = state.leverage_map.get(sym, 0)
         c_size = state.contract_size_map.get(sym, 1.0)
         a_type = state.asset_type_map.get(sym, "crypto")
+        mark_price = tk.mark_price if tk else None
+        oi = (tk.oi * c_size) if (tk and tk.oi is not None) else None
+        oi_px = (tk.last_price or mark_price) if tk else None
+        oi_value = (oi * oi_px) if (oi is not None and oi_px is not None) else None
 
         sorted_ts = sorted(sym_bars.keys())
         latest_ts = sorted_ts[-1]
