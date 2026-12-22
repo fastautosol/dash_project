@@ -400,37 +400,12 @@ async def db_writer_loop(db: PersistentDB) -> None:
             try:
                 t0 = time.perf_counter()
                 if not state.schema_ready:
-                    inserted_by_dlt = await asyncio.to_thread(
-                        bootstrap_table_with_dlt,
-                        db,
-                        DATASET_NAME,
-                        TABLE_NAME,
-                        UQ_INDEX_NAME,
-                        TS_INDEX_NAME,
-                        records,
-                        "bybit_bot",
-                    )
+                    inserted_by_dlt = await asyncio.to_thread(bootstrap_table_with_dlt, db, DATASET_NAME, TABLE_NAME, UQ_INDEX_NAME, TS_INDEX_NAME, records, "bybit_bot")
                     state.schema_ready = True
                     if not inserted_by_dlt:
-                        await asyncio.to_thread(
-                            db.upsert_rows,
-                            QUALIFIED_TABLE,
-                            records,
-                            CANDLE_COLS,
-                            CANDLE_UPDATE_COLS,
-                            UPSERT_CHUNK_SIZE,
-                            "fast",
-                        )
+                        await asyncio.to_thread(db.upsert_rows, QUALIFIED_TABLE, records, CANDLE_COLS, CANDLE_UPDATE_COLS, UPSERT_CHUNK_SIZE, "fast")
                 else:
-                    await asyncio.to_thread(
-                        db.upsert_rows,
-                        QUALIFIED_TABLE,
-                        records,
-                        CANDLE_COLS,
-                        CANDLE_UPDATE_COLS,
-                        UPSERT_CHUNK_SIZE,
-                        "fast",
-                    )
+                    await asyncio.to_thread(db.upsert_rows, QUALIFIED_TABLE, records, CANDLE_COLS, CANDLE_UPDATE_COLS, UPSERT_CHUNK_SIZE, "fast")
 
                 for norm_sym, ts_ms, bar_sig in pending_marks:
                     f_map = state.flushed_bars.setdefault(norm_sym, {})
@@ -442,10 +417,7 @@ async def db_writer_loop(db: PersistentDB) -> None:
                 if include_stocks:
                     state.last_stock_bucket = stock_bucket
 
-                log.debug(
-                    "[DB] %d candles saved (%d pairs, stocks=%s, %.2fs)",
-                    len(records), len(state.active_markets), include_stocks, time.perf_counter() - t0,
-                )
+                log.debug("[DB] %d candles saved (%d pairs, stocks=%s, %.2fs)", len(records), len(state.active_markets), include_stocks, time.perf_counter() - t0)
             except pg_errors.UndefinedTable:
                 state.schema_ready = False
                 log.error("[DB] Table missing — will re-bootstrap on next cycle")
@@ -471,11 +443,7 @@ async def backfill_loop(db: PersistentDB) -> None:
 
     while True:
         try:
-            await async_bybit_candles_backfill(
-                markets=list(state.active_markets.values()),
-                schema_already_ready=state.schema_ready,
-                db=db,
-            )
+            await async_bybit_candles_backfill(markets=list(state.active_markets.values()), schema_already_ready=state.schema_ready, db=db)
             log.info("----- Bybit Backfill (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
         except asyncio.CancelledError:
             raise
