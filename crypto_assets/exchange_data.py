@@ -1,4 +1,4 @@
-# 2026.12.22  17.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
+# 2026.12.22  19.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -334,11 +334,6 @@ class ExchangeDataConfig:
     candles_table: str
     candle_minutes: int
     price_24h_col: str
-    oi_mode: str  # "inline" | "snapshot_table"
-    oi_snapshot_table: str | None = None
-    oi_snapshot_col: str = "open_interest_usdt"
-    oi_lag_15m: int = 0
-    oi_lag_1h: int = 0
     symbols_cache_ttl: float = SYMBOLS_CACHE_TTL
     symbols_lookback_hours: int = SYMBOLS_LOOKBACK_HRS
     price_24h_mult: float = 100.0
@@ -364,9 +359,8 @@ class ExchangeDataClient:
             return {}
 
         in_list = ", ".join(_sql_lit(s) for s in syms)
-        oi_select = ", oi, oi_value" if self.cfg.oi_mode == "inline" else ""
         candles_pl = _pg_pl(f"""
-            SELECT symbol, timestamp, open, high, low, close, volume{oi_select}
+            SELECT symbol, timestamp, open, high, low, close, volume, oi, oi_value
             FROM {self.cfg.candles_table}
             WHERE symbol IN ({in_list})
               AND timestamp >= LEAST(
@@ -399,11 +393,9 @@ class ExchangeDataClient:
                 return pl.DataFrame()
             in_list = ", ".join(_sql_lit(s) for s in explicit_syms)
             base_filter = f"AND symbol IN ({in_list})"
-            oi_sym_filter = f"AND symbol IN ({in_list})"
             where_clause = f"WHERE symbol IN ({in_list})"
         else:
             base_filter = f"AND asset_type = {_sql_lit(asset_type)}" if asset_type else ""
-            oi_sym_filter = ""
             extra_syms = _safe_symbols(include_symbols)
             if max_spread_bps is not None:
                 spread_cond = f"(spread_bps IS NOT NULL AND spread_bps < {float(max_spread_bps)})"
@@ -421,8 +413,8 @@ class ExchangeDataClient:
         p24 = self.cfg.price_24h_col
         p24_expr = (f"({p24} * {float(self.cfg.price_24h_mult)})" if self.cfg.price_24h_mult != 1.0 else p24)
 
-        if self.cfg.oi_mode == "inline":
-            sql = f"""
+
+        sql = f"""
                 WITH base AS (
                     SELECT symbol, asset_type, timestamp, close, volume, bid, ask,
                            turnover24h, {p24}, max_leverage,
@@ -461,64 +453,6 @@ class ExchangeDataClient:
                 )
                 SELECT * FROM latest {where_clause}
             """
-        else:
-            snap_tbl = self.cfg.oi_snapshot_table
-            snap_col = self.cfg.oi_snapshot_col
-            sql = f"""
-                WITH base AS (
-                    SELECT symbol, asset_type, timestamp, close, volume, bid, ask,
-                           turnover24h, {p24}, max_leverage
-                    FROM {self.cfg.candles_table}
-                    WHERE timestamp >= NOW() - INTERVAL '90 minutes'
-                      {base_filter}
-                ),
-                recent AS (
-                    SELECT *,
-                        LAG(close, {lag_15m}) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
-                        LAG(close, {lag_30m}) OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
-                        LAG(close, {lag_1h})  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
-                        volume / NULLIF(AVG(volume) OVER (
-                            PARTITION BY symbol ORDER BY timestamp
-                            ROWS BETWEEN {lag_1h} PRECEDING AND 1 PRECEDING
-                        ), 0) AS vol_ratio
-                    FROM base
-                ),
-                candles_latest AS (
-                    SELECT DISTINCT ON (symbol)
-                        symbol, timestamp, asset_type, max_leverage, close,
-                        CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
-                        CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
-                        CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                        {p24_expr} AS r24h, vol_ratio,
-                        CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
-                        turnover24h
-                    FROM recent
-                    WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-                    ORDER BY symbol, timestamp DESC
-                ),
-                oi_recent AS (
-                    SELECT symbol, timestamp, {snap_col} AS oi_usdt,
-                        LAG({snap_col}, {self.cfg.oi_lag_15m}) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
-                        LAG({snap_col}, {self.cfg.oi_lag_1h})  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h
-                    FROM {snap_tbl}
-                    WHERE timestamp >= NOW() - INTERVAL '90 minutes'
-                      {oi_sym_filter}
-                ),
-                oi_latest AS (
-                    SELECT DISTINCT ON (symbol) symbol, oi_usdt,
-                        CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
-                        CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
-                    FROM oi_recent
-                    WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-                    ORDER BY symbol, timestamp DESC
-                ),
-                latest AS (
-                    SELECT c.*, o.oi_usdt, o.oi_chg_15m, o.oi_chg_1h
-                    FROM candles_latest c
-                    LEFT JOIN oi_latest o USING (symbol)
-                )
-                SELECT * FROM latest {where_clause}
-            """
         return _pg_pl(sql)
 
     def fetch_symbols_by_asset_type(self, asset_type: str = "crypto") -> set[str]:
@@ -547,17 +481,11 @@ BYBIT_DATA = ExchangeDataClient(ExchangeDataConfig(
     candles_table="bronze.bybit_candles",
     candle_minutes=3,
     price_24h_col="price_24h_pcnt",
-    oi_mode="inline",
 ))
 
 MEXC_DATA = ExchangeDataClient(ExchangeDataConfig(
     candles_table="bronze.mexc_candles",
     candle_minutes=5,
     price_24h_col="price24hpcnt",
-    oi_mode="snapshot_table",
-    oi_snapshot_table="bronze.mexc_snapshots",
-    oi_snapshot_col="open_interest_usdt",
-    oi_lag_15m=3,
-    oi_lag_1h=12,
     price_24h_mult=1.0,
 ))
