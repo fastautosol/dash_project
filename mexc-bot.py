@@ -1,4 +1,4 @@
-# 2026.12.22 9.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
+# 2026.12.22 10.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -668,14 +668,7 @@ def _build_dirty_candle_rows(symbols: list[str]) -> tuple[list[dict], dict[str, 
     return rows, pending_flushed
 
 
-async def candle_upsert_loop(
-    db: PersistentDB,
-    symbols: list[str],
-    interval_sec: int,
-    label: str,
-    alert_holder: dict | None = None,
-    offset_sec: int = 0,
-) -> None:
+async def candle_upsert_loop(db: PersistentDB, symbols: list[str], interval_sec: int, label: str, offset_sec: int = 0) -> None:
     while True:
         await asyncio.sleep(_next_aligned_delay(interval_sec, offset_sec))
 
@@ -703,12 +696,7 @@ async def candle_upsert_loop(
                         del flushed[old_ts]
 
             log.debug(f"[DB {label}] Upserted {len(rows)} M5 bar(s) in {time.monotonic() - t0:.2f}s")
-
-            if alert_holder is not None and not alert_holder["lock"].locked():
-                alert_holder["task"] = asyncio.create_task(
-                    trigger_alert_safe(db, symbols, alert_holder),
-                    name="alert-eval",
-                )
+                
         except pg_errors.UndefinedTable:
             state.candles_schema_ready = False
             log.error(f"[DB {label}] Table {CANDLES_QT} missing — will re-bootstrap")
