@@ -131,16 +131,6 @@ def _safe_float(value, default: float | None = 0.0) -> float | None:
         return default
 
 
-def _to_finite_float(value) -> float | None:
-    if value is None:
-        return None
-    try:
-        f = float(value)
-    except (TypeError, ValueError):
-        return None
-    return f if math.isfinite(f) else None
-
-
 async def with_retry(fn, *args, retries: int = REST_RETRIES, base: float = REST_RETRY_BASE, **kwargs):
     for attempt in range(retries):
         try:
@@ -169,12 +159,7 @@ class PersistentDB:
             max_lifetime=3600.0,
             check=ConnectionPool.check_connection,
             open=True,
-            kwargs={
-                "autocommit": True,
-                "connect_timeout": 10,
-                "prepare_threshold": None,
-            },
-        )
+            kwargs={"autocommit": True, "connect_timeout": 10, "prepare_threshold": None})
 
     def close(self) -> None:
         self._pool.close(timeout=5.0)
@@ -190,18 +175,6 @@ class PersistentDB:
                 if attempt == 1:
                     raise
 
-    def execute_many(self, sql: str, params_seq: list[tuple]) -> None:
-        if not params_seq:
-            return
-        for attempt in range(2):
-            try:
-                with self._pool.connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.executemany(sql, params_seq)
-                return
-            except (psycopg.OperationalError, psycopg.InterfaceError):
-                if attempt == 1:
-                    raise
 
     def fetchall(self, sql: str, params: tuple | list | None = None) -> list[tuple]:
         for attempt in range(2):
