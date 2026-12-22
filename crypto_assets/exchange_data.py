@@ -1,4 +1,4 @@
-# 2026.12.21  15.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
+# 2026.12.22  16.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -346,6 +346,7 @@ class ExchangeDataConfig:
     oi_lag_1h: int = 0
     symbols_cache_ttl: float = SYMBOLS_CACHE_TTL
     symbols_lookback_hours: int = SYMBOLS_LOOKBACK_HRS
+    price_24h_mult: float = 100.0
 
     @property
     def timeframe(self) -> str:
@@ -423,6 +424,7 @@ class ExchangeDataClient:
         lag_30m = max(1, 30 // self.cfg.candle_minutes)
         lag_1h = max(1, 60 // self.cfg.candle_minutes)
         p24 = self.cfg.price_24h_col
+        p24_expr = (f"({p24} * {float(self.cfg.price_24h_mult)})" if self.cfg.price_24h_mult != 1.0 else p24)
 
         if self.cfg.oi_mode == "inline":
             sql = f"""
@@ -453,7 +455,7 @@ class ExchangeDataClient:
                         CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
                         CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
                         CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                        ({p24} * 100.0) AS r24h, vol_ratio,
+                        {p24_expr} AS r24h, vol_ratio,
                         CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
                         turnover24h, oi_usdt,
                         CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
@@ -492,7 +494,7 @@ class ExchangeDataClient:
                         CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
                         CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
                         CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                        ({p24} * 100.0) AS r24h, vol_ratio,
+                        {p24_expr} AS r24h, vol_ratio,
                         CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
                         turnover24h
                     FROM recent
@@ -560,6 +562,7 @@ MEXC_DATA = ExchangeDataClient(ExchangeDataConfig(
     oi_mode="snapshot_table",
     oi_snapshot_table="bronze.mexc_snapshots",
     oi_snapshot_col="open_interest_usdt",
-    oi_lag_15m=6,
-    oi_lag_1h=24,
+    oi_lag_15m=3,
+    oi_lag_1h=12,
+    price_24h_mult=1.0,
 ))
