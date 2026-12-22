@@ -1,13 +1,11 @@
-# 2026.12.15 12.00 — OKX Web3 DEX Hot-Token Collector (15m REST + dlt merge)
+# 2026.12.22 19.00 — OKX Web3 DEX Hot-Token Collector
 import base64
 import hashlib
 import hmac
-import json
 import logging
 import os
 import random
 import time
-import urllib.request
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 import dlt
@@ -23,7 +21,6 @@ log = logging.getLogger("okx_bot")
 # CONFIGURATION
 # =========================
 DB_URL          = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
-ALERT_EVAL_URL  = os.getenv("ALERT_EVAL_URL", "https://crypto.fastautosol.com/api/alerts/evaluate")
 
 OKX_API_KEY     = os.getenv("OKX_API_KEY", "")
 OKX_SECRET_KEY  = os.getenv("OKX_SECRET_KEY", "")
@@ -36,8 +33,8 @@ ENDPOINT_PATH   = "/api/v6/dex/market/token/hot-token"
 DATASET_NAME    = "bronze"
 TABLE_NAME      = "okx_dex_tokens"
 
-POLL_INTERVAL   = 1800       # 30 perc (mp)
-CLEANUP_HOURS   = 168       # 7 napos megőrzési ablak (óra)
+POLL_INTERVAL   = 1800   # 30 perc (mp)
+CLEANUP_HOURS   = 120    # 5 napos megőrzési ablak (óra)
 REST_RETRIES    = 3
 
 CHAINS: dict[str, dict] = {
@@ -51,9 +48,9 @@ HOT_TOKEN_PARAMS: dict[str, str] = {
     "rankingType":          "4",       # Trending
     "rankBy":               "2",       # Price change % (vagy "5" a volumen szerinti rendezéshez)
     "rankingTimeFrame":     "4",       # 24h
-    "marketCapMin":         "50000",   # $50k
+    "marketCapMin":         "100000",  # $100k
     "marketCapMax":         "1000000", # $1M
-    "liquidityMin":         "15000",   # Min. $15k likviditás (kiszűri a vékony $50k-s zajt)
+    "liquidityMin":         "50000",   # Min. $15k likviditás (kiszűri a vékony $50k-s zajt)
     "limit":                "100",
 }
 
@@ -207,24 +204,6 @@ def collect_all_chains(client: httpx.Client, cex_bases: set[str], snap_ts: datet
     return records
 
 
-def _push_alert_evaluation() -> None:
-    if not ALERT_EVAL_URL:
-        return
-    try:
-        req = urllib.request.Request(
-            ALERT_EVAL_URL,
-            data=json.dumps({}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            res = json.loads(resp.read().decode("utf-8"))
-            if res.get("triggered", 0) > 0:
-                log.info(f"[ALERT] Triggered {res['triggered']} signal(s)")
-    except Exception as e:
-        log.warning(f"[ALERT] Evaluation push failed: {e}")
-
-
 # =========================
 # MAIN LOOP
 # =========================
@@ -250,14 +229,9 @@ def main() -> None:
                 records = collect_all_chains(client, cex_bases, snap_ts)
 
                 if records:
-                    pipeline.run(
-                        records,
-                        table_name=TABLE_NAME,
-                        write_disposition="merge",
-                        primary_key=["chain_index", "token_address", "timestamp"],
-                    )
+                    pipeline.run(records, table_name=TABLE_NAME, write_disposition="merge", primary_key=["chain_index", "token_address", "timestamp"])
                     log.info(f"[DB] Upserted {len(records)} rows into {DATASET_NAME}.{TABLE_NAME} ({time.perf_counter() - t0:.2f}s)")
-                    _push_alert_evaluation()
+    
             except Exception as e:
                 log.error(f"[CYCLE] Error: {type(e).__name__}: {e}")
 
@@ -270,6 +244,7 @@ def main() -> None:
                         sql_client.execute_sql(f"CREATE INDEX IF NOT EXISTS idx_okx_dex_hot_ts ON {t_name} (timestamp)")
                         sql_client.execute_sql(f"DELETE FROM {t_name} WHERE timestamp < %s", (threshold,))
                     last_cleanup = now
+                    log.info(f"[CLEANUP] Deleted rows older than {CLEANUP_HOURS}h")
                 except Exception as e:
                     log.error(f"[CLEANUP] Failed: {e}")
 
