@@ -66,7 +66,7 @@ TICKER_INTERVAL         = 150
 TICKER_OFFSET           = 25        # :25
 SNAPSHOT_INTERVAL       = 300
 CLEANUP_HOURS           = 36
-KEEP_BARS               = 50
+KEEP_BARS               = 30
 MEM_DIAG_INTERVAL       = 300
 
 CRYPTO_IDLE_TIMEOUT     = 75
