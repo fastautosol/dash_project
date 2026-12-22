@@ -1,4 +1,4 @@
-# 2026.12.22 15.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
+# 2026.12.22 16.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -65,7 +65,7 @@ STOCK_UPSERT_OFFSET     = 15
 TICKER_INTERVAL         = 150
 TICKER_OFFSET           = 25        # :25
 SNAPSHOT_INTERVAL       = 300
-CLEANUP_HOURS           = 60
+CLEANUP_HOURS           = 36
 KEEP_BARS               = 50
 MEM_DIAG_INTERVAL       = 300
 
