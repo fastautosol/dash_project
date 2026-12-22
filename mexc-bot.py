@@ -1,4 +1,4 @@
-# 2026.12.21 19.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot + Embedded SHA50 Alert Engine
+# 2026.12.22 9.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -7,7 +7,6 @@ import asyncio
 import ctypes
 import gc
 import logging
-import math
 import random
 import resource
 import signal
@@ -16,9 +15,7 @@ import uuid
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
 
-import aiohttp
 import ccxt.pro as ccxtpro
 import psycopg
 from ccxt.base.errors import NetworkError
@@ -41,32 +38,12 @@ DB_URL  = os.getenv("DB_URL") or f"postgresql://{PG_USER}:{PG_PASS}@{PG_HOST}:{P
 DATASET_NAME       = "bronze"
 CANDLES_TABLE      = "mexc_candles"
 SNAPSHOTS_TABLE    = "mexc_snapshots"
-ALERTS_TABLE       = "mexc_alerts"
 CANDLES_QT         = f"{DATASET_NAME}.{CANDLES_TABLE}"
 SNAPSHOTS_QT       = f"{DATASET_NAME}.{SNAPSHOTS_TABLE}"
-ALERTS_QT          = f"{DATASET_NAME}.{ALERTS_TABLE}"
 CANDLES_UQ_IDX     = "idx_mexc_candles_sym_ts"
 CANDLES_TS_IDX     = "idx_mexc_candles_ts"
 SNAPSHOTS_UQ_IDX   = "idx_mexc_snapshots_sym_ts"
 SNAPSHOTS_TS_IDX   = "idx_mexc_snapshots_ts"
-
-# Alert Engine (mexc_alert.py kompatibilis env változók)
-N8N_ALERT_WEBHOOK_URL  = os.getenv("N8N_ALERT_WEBHOOK_URL", "https://n8n.fastautosol.com/webhook/mexc-alert").strip()
-ALERT_MIN_BUFFER_PCT   = float(os.getenv("ALERT_MIN_BUFFER_PCT", "0.0015"))     # 0.15% min elszakadás
-ALERT_ATR_MULT         = float(os.getenv("ALERT_ATR_MULT", "0.35"))             # 0.35 * ATR(14)
-ALERT_MIN_VOL_RATIO    = float(os.getenv("ALERT_MIN_VOL_RATIO", "1.5"))         # min 1.5x 1h átlagvolumen
-ALERT_MAX_SPREAD_BPS   = float(os.getenv("ALERT_MAX_SPREAD_BPS", "10.0"))       # max 10.0 bps spread
-ALERT_MIN_TURNOVER_24H = float(os.getenv("ALERT_MIN_TURNOVER_24H", "1500000"))  # min $1.5M 24h forgalom
-ALERT_COOLDOWN_SEC     = int(os.getenv("ALERT_COOLDOWN_SEC", "1800"))           # 30 perc cooldown
-ALERT_FETCH_HOURS      = int(os.getenv("ALERT_FETCH_HOURS", "25"))              # warmup ablak (DB: max 60h)
-ALERT_RETENTION_DAYS   = int(os.getenv("ALERT_RETENTION_DAYS", "30"))           # 30 napos retention
-ALERT_SHA_LEN          = int(os.getenv("ALERT_SHA_LEN", "50"))                  # SHA50 periódus
-
-try:
-    TZ_BUDAPEST = ZoneInfo("Europe/Budapest")
-except Exception:
-    log.warning("[ALERT] Europe/Budapest tzdata not found; falling back to UTC")
-    TZ_BUDAPEST = UTC
 
 CRYPTO_SYMBOLS: list[str] = [
     "BTC/USDT", "HOME/USDT", "FRAX/USDT", "FILECOIN/USDT", "ZKSYNC/USDT", "PI/USDT", "TAKE/USDT", "SKYAI/USDT", "AVNT/USDT", "SYRUP/USDT",
