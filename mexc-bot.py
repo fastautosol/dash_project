@@ -579,7 +579,8 @@ def _build_dirty_candle_rows(symbols: list[str]) -> tuple[list[dict], dict[str, 
             bar = sym_bars[ts_ms]
             o, h, l, c, v = float(bar[1]), float(bar[2]), float(bar[3]), float(bar[4]), float(bar[5])
             if ts_ms == latest_ts:
-                sig = (o, h, l, c, v, bid, ask, vwap, turnover24h, pct_24h, funding)
+                sig = (o, h, l, c, v, bid, ask, vwap, turnover24h, pct_24h, funding, oi, oi_value, mark_price)
+
             else:
                 sig = (o, h, l, c, v)
 
@@ -602,6 +603,9 @@ def _build_dirty_candle_rows(symbols: list[str]) -> tuple[list[dict], dict[str, 
                 "turnover24h": turnover24h,
                 "price24hpcnt": pct_24h,
                 "funding": funding,
+                "oi": oi,
+                "oi_value": oi_value,
+                "mark_price": mark_price,
                 "max_leverage": max_lev,
                 "contract_size": c_size,
             })
@@ -645,28 +649,12 @@ async def candle_upsert_loop(db: PersistentDB, symbols: list[str], interval_sec:
             log.error(f"[DB {label}] Candle upsert failed: {type(e).__name__}: {e}")
 
 
-def _write_snapshots_and_cleanup(db: PersistentDB, snap_rows: list[dict], do_cleanup: bool) -> None:
-    if snap_rows:
-        if not state.snapshots_schema_ready:
-            inserted_by_dlt = bootstrap_table_with_dlt(db, SNAPSHOTS_TABLE, SNAPSHOTS_UQ_IDX, SNAPSHOTS_TS_IDX, snap_rows)
-            state.snapshots_schema_ready = True
-            if not inserted_by_dlt:
-                db.upsert_rows(SNAPSHOTS_QT, snap_rows, SNAPSHOT_COLS, SNAPSHOT_UPDATE_COLS)
-        else:
-            try:
-                db.upsert_rows(SNAPSHOTS_QT, snap_rows, SNAPSHOT_COLS, SNAPSHOT_UPDATE_COLS)
-            except pg_errors.UndefinedTable:
-                state.snapshots_schema_ready = False
-                raise
-
-    if do_cleanup and state.candles_schema_ready:
-        threshold = datetime.now(UTC) - timedelta(hours=CLEANUP_HOURS)
-        db.execute(f"DELETE FROM {CANDLES_QT} WHERE timestamp < %s", (threshold,))
-        if state.snapshots_schema_ready:
-            db.execute(f"DELETE FROM {SNAPSHOTS_QT} WHERE timestamp < %s", (threshold,))
+def _cleanup_old_candles(db: PersistentDB) -> None:
+    threshold = datetime.now(UTC) - timedelta(hours=CLEANUP_HOURS)
+    db.execute(f"DELETE FROM {CANDLES_QT} WHERE timestamp < %s", (threshold,))
 
 
-async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
+async def ticker_and_cleanup_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
     first_run = True
     while True:
         try:
@@ -675,38 +663,13 @@ async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
             first_run = False
 
             now_ts = time.time()
-            snap_bucket = int(now_ts // SNAPSHOT_INTERVAL)
-            snap_rows: list[dict] = []
-
-            if snap_bucket != state.last_snap_bucket:
-                snap_ts = datetime.now(UTC).replace(second=0, microsecond=0)
-                for sym in state.crypto_active + state.stock_active:
-                    tk = state.ticker_cache.get(sym)
-                    if not tk:
-                        continue
-                    c_size = state.contract_size_map.get(sym, 1.0)
-                    oi_usdt = (tk.oi * c_size * tk.last_price) if (tk.oi is not None and tk.last_price is not None) else None
-                    snap_rows.append({
-                        "symbol": sym,
-                        "timestamp": snap_ts,
-                        "open_interest": tk.oi,
-                        "open_interest_usdt": oi_usdt,
-                        "funding": tk.funding,
-                        "last_price": tk.last_price,
-                        "mark_price": tk.mark_price,
-                    })
-
-            do_cleanup = (now_ts - state.last_cleanup) >= 3600 * 3
-            if snap_rows or do_cleanup:
-                await asyncio.to_thread(_write_snapshots_and_cleanup, db, snap_rows, do_cleanup)
-                if snap_rows:
-                    state.last_snap_bucket = snap_bucket
-                if do_cleanup:
-                    state.last_cleanup = now_ts
-                    log.info(f"[CLEANUP] Deleted rows older than {CLEANUP_HOURS}h")
-                    _trim_memory()
+            if state.candles_schema_ready and (now_ts - state.last_cleanup) >= 3600 * 3:
+                await asyncio.to_thread(_cleanup_old_candles, db)
+                state.last_cleanup = now_ts
+                log.info(f"[CLEANUP] Deleted rows older than {CLEANUP_HOURS}h")
+                _trim_memory()
         except Exception as e:
-            log.warning(f"[TICKER/SNAP] Cycle failed: {type(e).__name__}: {e}")
+            log.warning(f"[TICKER/CLEANUP] Cycle failed: {type(e).__name__}: {e}")
 
         await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET))
 
