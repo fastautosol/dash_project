@@ -25,7 +25,6 @@ services:
     stop_grace_period: 20s
     environment:
       <<: *bot-env
-      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/crypto-alert}
     command: ["python", "bybit-bot.py"]
     mem_limit: 768m
     cpus: 0.5
@@ -47,7 +46,6 @@ services:
     stop_grace_period: 20s
     environment:
       <<: *bot-env
-      N8N_ALERT_WEBHOOK_URL: ${N8N_ALERT_WEBHOOK_URL:-http://n8n:5678/webhook/mexc-alert}
     command: ["python", "mexc-bot.py"]
     mem_limit: 768m
     cpus: 0.5
