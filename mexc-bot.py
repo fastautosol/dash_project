@@ -1,4 +1,4 @@
-# 2026.12.22 10.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
+# 2026.12.22 14.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -51,11 +51,9 @@ CRYPTO_SYMBOLS: list[str] = [
     "MARSCOIN/USDT", "PENGU/USDT", "ZEN/USDT", "AIOT/USDT", "AIA/USDT", "BEAMX/USDT"]
 
 STOCK_SYMBOLS: list[str] = [
-    "XAU/USDT", "SILVER/USDT", "USOIL/USDT", "UKOIL/USDT", "SKHYNIXSTOCK/USDT",
-    "SNDKSTOCK/USDT", "MUSTOCK/USDT", "MSTRSTOCK/USDT", "US30/USDT", "CRWVSTOCK/USDT",
-    "SAMSUNGSTOCK/USDT", "SPCXSTOCK/USDT", "NBISSTOCK/USDT", "DELLSTOCK/USDT",
-    "COSTSTOCK/USDT", "ASMLSTOCK/USDT", "LLYSTOCK/USDT", "SPX500/USDT",
-    "NAS100/USDT", "ANTHROPIC/USDT", "MRVLSTOCK/USDT", "TSMSTOCK/USDT", "GESTOCK/USDT", "QQQSTOCK/USDT"]
+    "XAU/USDT", "SILVER/USDT", "USOIL/USDT", "UKOIL/USDT", "SKHYNIXSTOCK/USDT", "SNDKSTOCK/USDT", "MUSTOCK/USDT", "MSTRSTOCK/USDT", "US30/USDT", 
+    "CRWVSTOCK/USDT", "SAMSUNGSTOCK/USDT", "SPCXSTOCK/USDT", "NBISSTOCK/USDT", "DELLSTOCK/USDT", "COSTSTOCK/USDT", "ASMLSTOCK/USDT", "LLYSTOCK/USDT", 
+    "SPX500/USDT", "NAS100/USDT", "ANTHROPIC/USDT", "MRVLSTOCK/USDT", "TSMSTOCK/USDT", "GESTOCK/USDT", "QQQSTOCK/USDT"]
 
 TIMEFRAME               = "5m"
 TF_SECONDS              = 300
@@ -86,17 +84,10 @@ WS_MAX_BACKOFF          = 15
 BACKFILL_CONCURRENCY    = 3
 UPSERT_CHUNK_SIZE       = 500
 
-CANDLE_COLS = (
-    "symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume",
-    "bid", "ask", "vwap", "turnover24h", "price24hpcnt",
-    "funding", "max_leverage", "contract_size", "_dlt_load_id", "_dlt_id",
-)
+CANDLE_COLS = ("symbol", "asset_type", "timestamp", "open", "high", "low", "close", "volume", "bid", "ask", "vwap", "turnover24h", "price24hpcnt", "funding", "max_leverage", "contract_size", "_dlt_load_id", "_dlt_id")
 CANDLE_UPDATE_COLS = tuple(c for c in CANDLE_COLS if c not in ("symbol", "timestamp"))
 
-SNAPSHOT_COLS = (
-    "symbol", "timestamp", "open_interest", "open_interest_usdt",
-    "funding", "last_price", "mark_price", "_dlt_load_id", "_dlt_id",
-)
+SNAPSHOT_COLS = ("symbol", "timestamp", "open_interest", "open_interest_usdt", "funding", "last_price", "mark_price", "_dlt_load_id", "_dlt_id")
 SNAPSHOT_UPDATE_COLS = tuple(c for c in SNAPSHOT_COLS if c not in ("symbol", "timestamp"))
 
 
@@ -148,15 +139,8 @@ class PersistentDB:
     def __init__(self, db_url: str, min_size: int = 1, max_size: int = 2) -> None:
         self.db_url = db_url
         self._pool = ConnectionPool(
-            conninfo=db_url,
-            min_size=min_size,
-            max_size=max_size,
-            num_workers=1,
-            timeout=15.0,
-            max_idle=300.0,
-            max_lifetime=3600.0,
-            check=ConnectionPool.check_connection,
-            open=True,
+            conninfo=db_url, min_size=min_size, max_size=max_size, num_workers=1, timeout=15.0,
+            max_idle=300.0, max_lifetime=3600.0, check=ConnectionPool.check_connection, open=True,
             kwargs={"autocommit": True, "connect_timeout": 10, "prepare_threshold": None})
 
     def close(self) -> None:
@@ -192,27 +176,13 @@ class PersistentDB:
 
     def ensure_indexes(self, schema: str, table: str, uq_index: str, ts_index: str) -> None:
         qt = f"{schema}.{table}"
-        has_uq = self.fetchall(
-            "SELECT 1 FROM pg_indexes WHERE schemaname = %s AND tablename = %s AND indexname = %s",
-            (schema, table, uq_index),
-        )
+        has_uq = self.fetchall("SELECT 1 FROM pg_indexes WHERE schemaname = %s AND tablename = %s AND indexname = %s", (schema, table, uq_index))
         if not has_uq:
-            self.execute(
-                f"DELETE FROM {qt} a USING {qt} b "
-                f"WHERE a.ctid < b.ctid AND a.symbol = b.symbol AND a.timestamp = b.timestamp"
-            )
+            self.execute(f"DELETE FROM {qt} a USING {qt} b WHERE a.ctid < b.ctid AND a.symbol = b.symbol AND a.timestamp = b.timestamp")
             self.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {uq_index} ON {qt} (symbol, timestamp)")
         self.execute(f"CREATE INDEX IF NOT EXISTS {ts_index} ON {qt} (timestamp)")
 
-    def upsert_rows(
-        self,
-        qualified_table: str,
-        rows: list[dict],
-        cols: tuple[str, ...],
-        update_cols: tuple[str, ...],
-        chunk_size: int = UPSERT_CHUNK_SIZE,
-        load_id_prefix: str = "fast",
-    ) -> None:
+    def upsert_rows(self, qualified_table: str, rows: list[dict], cols: tuple[str, ...], update_cols: tuple[str, ...], chunk_size: int = UPSERT_CHUNK_SIZE, load_id_prefix: str = "fast") -> None:
         if not rows:
             return
         load_id = f"{load_id_prefix}_{int(time.time())}"
