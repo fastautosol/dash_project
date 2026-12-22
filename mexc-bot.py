@@ -852,32 +852,19 @@ async def main() -> None:
     log.info(
         f"[READY] 2 WS clients | Crypto: {len(state.crypto_active)} ({CRYPTO_UPSERT_INTERVAL}s +{CRYPTO_UPSERT_OFFSET}s) | "
         f"Stocks: {len(state.stock_active)} ({STOCK_UPSERT_INTERVAL}s +{STOCK_UPSERT_OFFSET}s) | "
-        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s | Snap: {SNAPSHOT_INTERVAL}s | "
-        f"Alert n8n: {'ON' if N8N_ALERT_WEBHOOK_URL else 'OFF'}"
-    )
+        f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s | Snap: {SNAPSHOT_INTERVAL}s | ")
 
     try:
         await stop_event.wait()
     finally:
         log.info("[SHUTDOWN] Stopping tasks and closing connections...")
-        alert_task = alert_holder["task"]
-        if alert_task is not None and not alert_task.done():
-            alert_task.cancel()
-            await asyncio.gather(alert_task, return_exceptions=True)
+      
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        if alert_holder["session"] is not None and not alert_holder["session"].closed:
-            await alert_holder["session"].close()
-        await asyncio.gather(
-            crypto_ws.close(),
-            stock_ws.close(),
-            asyncio.wait_for(ex_rest.close(), timeout=10.0),
-            return_exceptions=True,
-        )
+        await asyncio.gather(*tasks, return_exceptions=True)    
+        await asyncio.gather(crypto_ws.close(), stock_ws.close(), asyncio.wait_for(ex_rest.close(), timeout=10.0), return_exceptions=True)
         db.close()
         log.info("[SHUTDOWN] Clean exit.")
-
 
 if __name__ == "__main__":
     asyncio.run(main())
