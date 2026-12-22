@@ -61,7 +61,6 @@ STOCK_SYMBOLS: list[str] = [
 
 TIMEFRAME               = "5m"
 TF_SECONDS              = 300
-CANDLE_MINUTES          = TF_SECONDS // 60
 
 CRYPTO_UPSERT_INTERVAL  = 30
 CRYPTO_UPSERT_OFFSET    = 5         # :05, :35
@@ -101,12 +100,6 @@ SNAPSHOT_COLS = (
     "funding", "last_price", "mark_price", "_dlt_load_id", "_dlt_id",
 )
 SNAPSHOT_UPDATE_COLS = tuple(c for c in SNAPSHOT_COLS if c not in ("symbol", "timestamp"))
-
-ALERT_COLS = (
-    "uid", "created_at", "event", "symbol", "side", "timeframe", "bar_time",
-    "time_cet", "close", "sha_level", "buffer", "atr14", "vol_ratio",
-    "spread_bps", "turnover24h", "webhook_ok", "webhook_info", "message",
-)
 
 
 def _trim_memory() -> None:
