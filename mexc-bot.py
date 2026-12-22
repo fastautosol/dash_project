@@ -233,10 +233,7 @@ class PersistentDB:
                     else:
                         params.append(r.get(c))
 
-            sql = (
-                f"INSERT INTO {qualified_table} ({cols_sql}) VALUES {values_sql} "
-                f"ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}"
-            )
+            sql = (f"INSERT INTO {qualified_table} ({cols_sql}) VALUES {values_sql} ON CONFLICT (symbol, timestamp) DO UPDATE SET {update_sql}")
             for attempt in range(2):
                 try:
                     with self._pool.connection() as conn:
@@ -248,13 +245,7 @@ class PersistentDB:
                         raise
 
 
-def bootstrap_table_with_dlt(
-    db: PersistentDB,
-    table_name: str,
-    uq_index: str,
-    ts_index: str,
-    records: list[dict],
-) -> bool:
+def bootstrap_table_with_dlt(db: PersistentDB, table_name: str, uq_index: str, ts_index: str, records: list[dict]) -> bool:
     """True, ha a dlt beszúrta a sorokat; False, ha a tábla már létezett."""
     qualified = f"{DATASET_NAME}.{table_name}"
     if db.table_exists(qualified):
@@ -268,11 +259,7 @@ def bootstrap_table_with_dlt(
         LoadPackageAlreadyCompleted = ()
 
     logging.getLogger("dlt").setLevel(logging.WARNING)
-    pipeline = dlt.pipeline(
-        pipeline_name="mexc_bot",
-        destination=dlt.destinations.postgres(db.db_url),
-        dataset_name=DATASET_NAME,
-    )
+    pipeline = dlt.pipeline(pipeline_name="mexc_bot", destination=dlt.destinations.postgres(db.db_url), dataset_name=DATASET_NAME)
     try:
         if hasattr(pipeline, "abort_packages"):
             pipeline.abort_packages()
@@ -281,10 +268,7 @@ def bootstrap_table_with_dlt(
         try:
             pipeline.run(records, table_name=table_name, write_disposition="append")
         except Exception as exc:
-            is_stale = (
-                (LoadPackageAlreadyCompleted and isinstance(exc, LoadPackageAlreadyCompleted))
-                or "LoadPackageAlreadyCompleted" in str(exc)
-            )
+            is_stale = ((LoadPackageAlreadyCompleted and isinstance(exc, LoadPackageAlreadyCompleted)) or "LoadPackageAlreadyCompleted" in str(exc))
             if is_stale:
                 if hasattr(pipeline, "abort_packages"):
                     pipeline.abort_packages()
@@ -332,8 +316,7 @@ def _to_ticker_snapshot(t: dict) -> TickerSnapshot:
         funding=_safe_float(info.get("fundingRate"), None),
         last_price=_safe_float(t.get("last") or info.get("lastPrice"), None),
         mark_price=_safe_float(info.get("fairPrice"), None),
-        oi=_safe_float(info.get("holdVol"), None),
-    )
+        oi=_safe_float(info.get("holdVol"), None))
 
 
 class MarketState:
@@ -358,9 +341,7 @@ backfill_sem = asyncio.Semaphore(BACKFILL_CONCURRENCY)
 
 def _create_mexc_client(markets: dict | None = None) -> ccxtpro.mexc:
     client = ccxtpro.mexc({
-        "enableRateLimit": True,
-        "rateLimit": 150,
-        "timeout": REST_TIMEOUT_MS,
+        "enableRateLimit": True, "rateLimit": 150, "timeout": REST_TIMEOUT_MS,
         "streaming": {"keepAlive": 15000, "maxPingPongMisses": 3.0},
         "options": {"defaultType": "swap", "newUpdates": True, "OHLCVLimit": 10},
     })
@@ -534,13 +515,7 @@ class DedicatedWsClient:
             pass
 
 
-async def watch_symbol_loop(
-    ws_mgr: DedicatedWsClient,
-    symbol: str,
-    ex_rest: ccxtpro.mexc,
-    stop_event: asyncio.Event,
-    ws_timeout: int = WS_CRYPTO_TIMEOUT,
-) -> None:
+async def watch_symbol_loop(ws_mgr: DedicatedWsClient, symbol: str, ex_rest: ccxtpro.mexc, stop_event: asyncio.Event, ws_timeout: int = WS_CRYPTO_TIMEOUT) -> None:
     ws_symbol = to_linear(symbol)
     fails = 0
     needs_backfill = len(state.ohlcv.get(symbol, {})) < KEEP_BARS
@@ -755,14 +730,14 @@ async def ticker_snapshot_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> None:
                         "mark_price": tk.mark_price,
                     })
 
-            do_cleanup = (now_ts - state.last_cleanup) >= 3600
+            do_cleanup = (now_ts - state.last_cleanup) >= 3600 * 3
             if snap_rows or do_cleanup:
                 await asyncio.to_thread(_write_snapshots_and_cleanup, db, snap_rows, do_cleanup)
                 if snap_rows:
                     state.last_snap_bucket = snap_bucket
                 if do_cleanup:
                     state.last_cleanup = now_ts
-                    log.info(f"[CLEANUP] Purged rows older than {CLEANUP_HOURS}h")
+                    log.info(f"[CLEANUP] Deleted rows older than {CLEANUP_HOURS}h")
                     _trim_memory()
         except Exception as e:
             log.warning(f"[TICKER/SNAP] Cycle failed: {type(e).__name__}: {e}")
