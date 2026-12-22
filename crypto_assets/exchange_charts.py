@@ -1,4 +1,4 @@
-# 2026.12.20 12.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.22 19.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -9,17 +9,7 @@ from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, 
 import dash_bootstrap_components as dbc
 import polars as pl
 
-from crypto_assets.exchange_data import (
-    ExchangeDataClient,
-    TZ_BUDAPEST,
-    calc_active_tpsl_pct,
-    calc_pos_margin,
-    fmt_price,
-    fmt_spread,
-    fmt_usdt,
-    fmt_vol,
-    is_valid_num,
-)
+from crypto_assets.exchange_data import (ExchangeDataClient, TZ_BUDAPEST, calc_active_tpsl_pct, calc_pos_margin, fmt_price, fmt_spread, fmt_usdt, fmt_vol, is_valid_num)
 from crypto_assets.exchange_trading import TradingEngine
 
 CARD_STYLE = {
@@ -81,7 +71,7 @@ BASE_SORT_OPTIONS = [
     {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
 ]
 
-CARD_LIMIT_OPTIONS = [{"label": f"{n} charts", "value": n} for n in [6, 9, 12, 15, 18, 21]]
+CARD_LIMIT_OPTIONS = [{"label": f"{n} charts", "value": n} for n in [9, 12, 15, 18, 21, 24]]
 
 
 @dataclass(frozen=True)
@@ -125,10 +115,7 @@ class ScreenerConfig:
 def _extract_open_symbols(active_levels: dict | None) -> list[str]:
     if not isinstance(active_levels, dict):
         return []
-    return sorted(
-        sym for sym, val in active_levels.items()
-        if not str(sym).startswith("_") and isinstance(val, dict)
-    )
+    return sorted(sym for sym, val in active_levels.items() if not str(sym).startswith("_") and isinstance(val, dict))
 
 
 def _parse_pct_input(raw_val, default_pct: float = 0.01, allow_negative: bool = False) -> float:
@@ -174,11 +161,7 @@ def build_screener_page(cfg: ScreenerConfig):
     leverage_values = list(cfg.leverage_values)
     leverage_options = [{"label": f"{lev}x", "value": lev} for lev in leverage_values]
 
-    sort_options = (
-        [{"label": "Recent Trading Alerts", "value": "recent_alerts"}] + BASE_SORT_OPTIONS
-        if has_alerts
-        else list(BASE_SORT_OPTIONS)
-    )
+    sort_options = ([{"label": "Recent Trading Alerts", "value": "recent_alerts"}] + BASE_SORT_OPTIONS if has_alerts else list(BASE_SORT_OPTIONS))
     sort_columns = {opt["value"].split(":")[0] for opt in sort_options}
 
     # --- Formatters ---
@@ -249,85 +232,30 @@ def build_screener_page(cfg: ScreenerConfig):
             )
         else:
             trade_footer = html.Div(
-                [
-                    dbc.Select(
-                        id=pid("lev-select", sym),
-                        options=leverage_options,
-                        value=default_lev,
-                        size="sm",
-                        style={**TRADE_INPUT_STYLE, "width": "55px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"},
-                    ),
-                    dbc.Input(
-                        id=pid("qty-input", sym),
-                        type="text",
-                        inputMode="decimal",
-                        value=cfg.default_qty,
-                        placeholder="Size",
-                        size="sm",
-                        style={**TRADE_INPUT_STYLE, "minWidth": "55px", "height": "30px", "padding": "0 5px", "flex": "1"},
-                    ),
-                    dbc.Input(
-                        id=pid("sl-pct-input", sym),
-                        type="number",
-                        value=sl_val,
-                        min=cfg.sl_min,
-                        max=cfg.sl_max,
-                        step=0.5,
-                        debounce=True,
-                        placeholder="SL%",
-                        className="tpsl-input",
-                        style={
-                            **TRADE_INPUT_STYLE,
-                            "fontSize": "0.70rem",
-                            "width": "55px",
-                            "height": "25px",
-                            "padding": "0 5px",
-                            "zoom": "1.2",
-                            "flexShrink": "0",
-                            "borderColor": "#5c2b2e",
-                        },
-                    ),
-                    dbc.Input(
-                        id=pid("tp-pct-input", sym),
-                        type="number",
-                        value=tp_val,
-                        min=cfg.tp_min,
-                        max=cfg.tp_max,
-                        step=1,
-                        debounce=True,
-                        placeholder="TP%",
-                        style={
-                            **TRADE_INPUT_STYLE,
-                            "fontSize": "0.70rem",
-                            "width": "45px",
-                            "height": "25px",
-                            "padding": "0 2px 0 5px",
-                            "zoom": "1.2",
-                            "flexShrink": "0",
-                            "borderColor": "#1f4e38",
-                        },
-                    ),
-                    dbc.Button(
-                        "LONG",
-                        id=pid("long-btn", sym),
-                        color="success",
-                        size="sm",
-                        n_clicks=0,
-                        className="fw-bold",
-                        style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"},
-                    ),
-                    dbc.Button(
-                        "SHORT",
-                        id=pid("short-btn", sym),
-                        color="danger",
-                        size="sm",
-                        n_clicks=0,
-                        className="fw-bold",
-                        style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"},
-                    ),
-                ],
-                className="d-flex align-items-center gap-1 mt-2 pt-2",
-                style={"borderTop": "1px solid #23272f"},
+            [
+                dbc.Select(
+                    id=pid("lev-select", sym), options=leverage_options, value=default_lev, size="sm",
+                    style={**TRADE_INPUT_STYLE, "width": "65px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"},
+                ),
+                dbc.Input(
+                    id=pid("qty-input", sym), type="text", inputMode="decimal", value=cfg.default_qty, placeholder="Size", size="sm",
+                    style={**TRADE_INPUT_STYLE, "minWidth": "50px", "height": "30px", "padding": "0 5px", "flex": "1"},
+                ),
+                dbc.Input(
+                    id=pid("sl-pct-input", sym), type="number", value=sl_val, min=cfg.sl_min, max=cfg.sl_max, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
+                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "55px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
+                ),
+                dbc.Input(
+                    id=pid("tp-pct-input", sym), type="number", value=tp_val, min=cfg.tp_min,  max=cfg.tp_max, step=1, debounce=True, placeholder="TP%", className="tpsl-input",
+                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "45px", "height": "25px", "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#1f4e38"},
+                ),
+                dbc.Button("LONG", id=pid("long-btn", sym), color="success", size="sm", n_clicks=0, className="fw-bold",
+                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"},
+                ),
+                dbc.Button("SHORT", id=pid("short-btn", sym), color="danger", size="sm", n_clicks=0, className="fw-bold",
+                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"},
+                ),
+            ], className="d-flex align-items-center gap-1 mt-2 pt-2", style={"borderTop": "1px solid #23272f"},
             )
 
         return dbc.Col(
