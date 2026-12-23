@@ -61,10 +61,13 @@ BYBIT_SPOT_TICKER_24H_URL = "https://api.bybit.com/v5/market/tickers?category=sp
 BYBIT_SPOT_KLINES_URL     = "https://api.bybit.com/v5/market/kline"
 
 # Kizárt delisted / inaktív / elhanyagolható MEXC Spot coinok
-IGNORED_MEXC_ASSETS = {
-    "VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1", "POGAI1",
-    "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH", "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE",
+IGNORED_ASSETS = {
+    # MEXC
+    "VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1", "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH", "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE",
+    # Bybit
+    "AFG", "BDXN", "BLAST", "COA", "CUDIS", "EAT", "EGO", "ELIZAOS", "EPT", "FRAG", "GALAXIS", "GST", "HFT", "KASTA", "LADYS", "MBOX", "MYRIA", "NEIRO", "NRN", "PAAL", "PIRATE", "PIXFI", "POKT", "ROOT", "SOLO", "TAC", "TAI", "TOKEN", "UXLINK",
 }
+
 
 PANEL_STYLE = {
     "backgroundColor": "#111317",
