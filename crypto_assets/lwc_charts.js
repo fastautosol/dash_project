@@ -5,43 +5,21 @@
     const MAX_UNUSED_BAND_SERIES = 4;
 
     const fmtCrosshairTime = new Intl.DateTimeFormat("sv-SE", {
-        timeZone: TZ_BUDAPEST,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-    });
+        timeZone: TZ_BUDAPEST, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 
     const fmtTickTime = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST,
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-    });
+        timeZone: TZ_BUDAPEST, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 
     const fmtTickDate = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST,
-        day: "2-digit",
-        month: "2-digit",
-    });
+        timeZone: TZ_BUDAPEST, day: "2-digit", month: "2-digit"});
 
     const fmtTickMonth = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST,
-        month: "2-digit",
-        year: "2-digit",
-    });
+        timeZone: TZ_BUDAPEST, month: "2-digit", year: "2-digit"});
 
     const fmtTickYear = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST,
-        year: "numeric",
-    });
+        timeZone: TZ_BUDAPEST, year: "numeric"});
 
-    const BAND_COLORS = {
-        bull: "rgba(34, 197, 94, 0.75)",
-        bear: "rgba(239, 68, 68, 0.75)",
-    };
+    const BAND_COLORS = {bull:"rgba(34, 197, 94, 0.75)", bear:"rgba(239, 68, 68, 0.75)"};
 
     const BASE_LINE_OPTS = {
         lineWidth: 1,
@@ -71,19 +49,13 @@
         else if (last > 0 && last < 0.01) precision = 6;
         else if (last > 0 && last < 1) precision = 5;
         else if (last > 0 && last < 100) precision = 4;
-        return {
-            type: "price",
-            precision,
-            minMove: Number((10 ** -precision).toFixed(precision)),
-        };
+        return {type: "price", precision, minMove: Number((10 ** -precision).toFixed(precision))};
     }
 
     function extractLinePoints(rows, key) {
         const out = [];
         for (const r of rows) {
-            if (isValidNum(r[key])) {
-                out.push({ time: r.time, value: Number(r[key]) });
-            }
+            if (isValidNum(r[key])) {out.push({ time: r.time, value: Number(r[key]) });}
         }
         return out;
     }
@@ -97,16 +69,10 @@
             const hasBear = isValidNum(r.sha_band_bear);
 
             if (hasBull) {
-                if (!cur || cur.side !== "bull") {
-                    cur = { side: "bull", points: [] };
-                    segments.push(cur);
-                }
+                if (!cur || cur.side !== "bull") {cur = { side: "bull", points: [] }; segments.push(cur);}
                 cur.points.push({ time: r.time, value: Number(r.sha_band_bull) });
             } else if (hasBear) {
-                if (!cur || cur.side !== "bear") {
-                    cur = { side: "bear", points: [] };
-                    segments.push(cur);
-                }
+                if (!cur || cur.side !== "bear") {cur = { side: "bear", points: [] }; segments.push(cur);}
                 cur.points.push({ time: r.time, value: Number(r.sha_band_bear) });
             } else {
                 cur = null;
@@ -126,18 +92,9 @@
             let entry = state.shaBandPool[i];
 
             if (!entry) {
-                const series = state.chart.addSeries(LWC.LineSeries, {
-                    ...BASE_LINE_OPTS,
-                    color,
-                    ...(state.priceFormat ? { priceFormat: state.priceFormat } : {}),
-                });
-                entry = { series, color };
-                state.shaBandPool.push(entry);
-            } else if (entry.color !== color) {
-                entry.series.applyOptions({ color });
-                entry.color = color;
-            }
-
+                const series = state.chart.addSeries(LWC.LineSeries, {...BASE_LINE_OPTS, color, ...(state.priceFormat ? { priceFormat: state.priceFormat } : {}),});
+                entry = { series, color }; state.shaBandPool.push(entry);
+            } else if (entry.color !== color) {entry.series.applyOptions({ color }); entry.color = color;}
             entry.series.setData(seg.points);
         }
 
@@ -149,9 +106,7 @@
             } catch (_) {}
         }
 
-        for (let i = segments.length; i < state.shaBandPool.length; i++) {
-            state.shaBandPool[i].series.setData([]);
-        }
+        for (let i = segments.length; i < state.shaBandPool.length; i++) {state.shaBandPool[i].series.setData([]);}
     }
 
     function applyPositionLines(state, levelObj) {
