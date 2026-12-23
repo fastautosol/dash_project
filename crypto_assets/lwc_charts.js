@@ -343,29 +343,45 @@
         if (state.lastPrecision === priceFormat.precision) return;
         state.candleSeries.applyOptions({ priceFormat });
         state.shaSeries.applyOptions({ priceFormat });
-        for (const series of Object.values(state.seriesMap)) {series.applyOptions({ priceFormat });}
-        for (const entry of state.shaBandPool) {entry.series.applyOptions({ priceFormat });}
+        for (const series of Object.values(state.seriesMap)) {
+            series.applyOptions({ priceFormat });
+        }
+        for (const entry of state.shaBandPool) {
+            entry.series.applyOptions({ priceFormat });
+        }
         state.lastPrecision = priceFormat.precision;
         state.priceFormat = priceFormat;
     }
-    
-    window.Crypto_Charts = (prefix, payload, indicators, levels = {}) => {
-        if (!window.LightweightCharts || !payload?.charts || !prefix) {return window.dash_clientside?.no_update;}
+
+    function renderCharts(domPrefix, regPrefix, payload, indicators, levels) {
+        if (!window.LightweightCharts || !payload || !payload.charts) {
+            return window.dash_clientside?.no_update;
+        }
 
         const chartsData = payload.charts;
         const activeIndicators = new Set(indicators || []);
         const levelMap = levels || {};
 
         for (const [key, state] of chartRegistry.entries()) {
-            if (!state.container?.isConnected || (state.prefix === prefix && !Object.hasOwn(chartsData, state.sym))) {destroyChart(key);}}
+            if (
+                !state.container?.isConnected ||
+                (state.prefix === regPrefix && !Object.hasOwn(chartsData, state.sym))
+            ) {
+                destroyChart(key);
+            }
+        }
 
         for (const [sym, data] of Object.entries(chartsData)) {
-            const container = document.getElementById(`chart-${prefix}-${sym.replaceAll("/", "-")}`);
+            const safeSym = sym.replaceAll("/", "-");
+            const domId = domPrefix ? `chart-${domPrefix}-${safeSym}` : `chart-${safeSym}`;
+            const container = document.getElementById(domId);
             if (!container) continue;
 
-            const regKey = `${prefix}:${sym}`;
+            const regKey = `${regPrefix}:${sym}`;
             let state = chartRegistry.get(regKey);
-            if (!state || state.container !== container) {state = createChartInstance(regKey, prefix, sym, container);}
+            if (!state || state.container !== container) {
+                state = createChartInstance(regKey, regPrefix, sym, container);
+            }
 
             const candles = data.candles || [];
             const indRows = data.indicators || [];
@@ -393,12 +409,17 @@
 
             applyPositionLines(state, levelMap[sym]);
 
-            if (!state.initializedFit && candles.length > 0) {state.chart.timeScale().scrollToRealTime(); state.initializedFit = true;}
+            if (!state.initializedFit && candles.length > 0) {
+                state.chart.timeScale().scrollToRealTime();
+                state.initializedFit = true;
+            }
         }
 
         return Date.now();
-    };
-})();
+    }
 
+    window.Crypto_Charts = (prefix, payload, indicators, levels = {}) =>
+        renderCharts(prefix, prefix || "default", payload, indicators, levels);
     
 })();
+
