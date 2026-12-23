@@ -197,39 +197,17 @@
         const chart = LWC.createChart(container, {
             width: container.clientWidth || 320,
             height: container.clientHeight || 170,
-            layout: {
-                background: { color: "#111317" },
-                textColor: "#9ca3af",
-                fontSize: 11,
-                fontFamily: "monospace",
-            },
-            localization: {
-                locale: "hu-HU",
-                timeFormatter: (time) => fmtCrosshairTime.format(toBudapestDate(time)),
-            },
-            grid: {
-                vertLines: { color: "#1c2028" },
-                horzLines: { color: "#1c2028" },
-            },
-            rightPriceScale: {
-                borderColor: "#23272f",
-                scaleMargins: { top: 0.12, bottom: 0.12 },
-            },
-            timeScale: {
-                borderColor: "#23272f",
-                timeVisible: true,
-                secondsVisible: false,
-                barSpacing: 3,
-                minBarSpacing: 1,
-                rightOffset: 2,
+            layout: {background: { color: "#111317" }, textColor: "#9ca3af", fontSize: 11, fontFamily: "monospace"},
+            localization: {locale: "hu-HU", timeFormatter: (time) => fmtCrosshairTime.format(toBudapestDate(time))},
+            grid: {vertLines: { color: "#1c2028" }, horzLines: { color: "#1c2028" }},
+            rightPriceScale: {borderColor: "#23272f", scaleMargins: { top: 0.12, bottom: 0.12 }},
+            timeScale: {borderColor: "#23272f", timeVisible: true, secondsVisible: false, barSpacing: 3, minBarSpacing: 1, rightOffset: 2,
                 tickMarkFormatter: (time, tickMarkType) => {
                     const d = toBudapestDate(time);
                     if (tickMarkType === 0) return fmtTickYear.format(d);
                     if (tickMarkType === 1) return fmtTickMonth.format(d);
                     if (tickMarkType === 2) return fmtTickDate.format(d);
-                    return fmtTickTime.format(d);
-                },
-            },
+                    return fmtTickTime.format(d);}},
             crosshair: { mode: 1 },
         });
 
@@ -268,28 +246,12 @@
         const resizeObserver = new ResizeObserver((entries) => {
             for (const entry of entries) {
                 const { width, height } = entry.contentRect;
-                if (width > 0 && height > 0) {
-                    chart.applyOptions({ width: Math.floor(width), height: Math.floor(height) });
-                }
+                if (width > 0 && height > 0) {chart.applyOptions({ width: Math.floor(width), height: Math.floor(height) });}
             }
         });
         resizeObserver.observe(container);
 
-        const state = {
-            prefix: regPrefix,
-            sym,
-            container,
-            chart,
-            candleSeries,
-            shaSeries,
-            seriesMap,
-            shaBandPool: [],
-            priceLines: [],
-            resizeObserver,
-            initializedFit: false,
-            lastPrecision: null,
-            priceFormat: null,
-        };
+        const state = {prefix: regPrefix, sym, container, chart, candleSeries, shaSeries, seriesMap, shaBandPool: [], priceLines: [], resizeObserver, initializedFit: false, lastPrecision: null, priceFormat: null};
         chartRegistry.set(regKey, state);
         return state;
     }
