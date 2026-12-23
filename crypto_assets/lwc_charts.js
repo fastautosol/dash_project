@@ -298,12 +298,8 @@
         if (state.lastPrecision === priceFormat.precision) return;
         state.candleSeries.applyOptions({ priceFormat });
         state.shaSeries.applyOptions({ priceFormat });
-        for (const series of Object.values(state.seriesMap)) {
-            series.applyOptions({ priceFormat });
-        }
-        for (const entry of state.shaBandPool) {
-            entry.series.applyOptions({ priceFormat });
-        }
+        for (const series of Object.values(state.seriesMap)) {series.applyOptions({ priceFormat });}
+        for (const entry of state.shaBandPool) {entry.series.applyOptions({ priceFormat });}
         state.lastPrecision = priceFormat.precision;
         state.priceFormat = priceFormat;
     }
@@ -317,14 +313,7 @@
         const activeIndicators = new Set(indicators || []);
         const levelMap = levels || {};
 
-        for (const [key, state] of chartRegistry.entries()) {
-            if (
-                !state.container?.isConnected ||
-                (state.prefix === prefix && !Object.hasOwn(chartsData, state.sym))
-            ) {
-                destroyChart(key);
-            }
-        }
+        for (const [key, state] of chartRegistry.entries()) {if (!state.container?.isConnected || (state.prefix === prefix && !Object.hasOwn(chartsData, state.sym))) {destroyChart(key);}}
 
         for (const [sym, data] of Object.entries(chartsData)) {
             const container = document.getElementById(`chart-${prefix}-${sym.replaceAll("/", "-")}`);
@@ -332,9 +321,7 @@
 
             const regKey = `${prefix}:${sym}`;
             let state = chartRegistry.get(regKey);
-            if (!state || state.container !== container) {
-                state = createChartInstance(regKey, prefix, sym, container);
-            }
+            if (!state || state.container !== container) {state = createChartInstance(regKey, prefix, sym, container);}
 
             const candles = data.candles || [];
             const indRows = data.indicators || [];
@@ -362,10 +349,7 @@
 
             applyPositionLines(state, levelMap[sym]);
 
-            if (!state.initializedFit && candles.length > 0) {
-                state.chart.timeScale().scrollToRealTime();
-                state.initializedFit = true;
-            }
+            if (!state.initializedFit && candles.length > 0) {state.chart.timeScale().scrollToRealTime(); state.initializedFit = true;}
         }
 
         return Date.now();
