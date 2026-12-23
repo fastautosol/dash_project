@@ -1,4 +1,5 @@
 // 2026.12.18 19.00 — Unified TradingView Lightweight Charts Renderer (Europe/Budapest TZ)
+// 2026.12.23 — Unified TradingView Lightweight Charts v5.4+ Renderer (Europe/Budapest TZ)
 (() => {
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
@@ -47,6 +48,8 @@
         lastValueVisible: false,
         priceLineVisible: false,
         crosshairMarkerVisible: false,
+        // Opcionális v5.4.0 Fritsch-Carlson görbítés (alapból egyenes marad):
+        // lineType: window.LightweightCharts?.LineType?.Curved ?? 0,
     };
 
     function toBudapestDate(time) {
@@ -61,23 +64,13 @@
         return val !== null && val !== undefined && val !== "" && Number.isFinite(Number(val));
     }
 
-    const addCandles = (chart, opts) =>
-        typeof chart.addCandlestickSeries === "function"
-            ? chart.addCandlestickSeries(opts)
-            : chart.addSeries(window.LightweightCharts.CandlestickSeries, opts);
-
-    const addLine = (chart, opts) =>
-        typeof chart.addLineSeries === "function"
-            ? chart.addLineSeries(opts)
-            : chart.addSeries(window.LightweightCharts.LineSeries, opts);
-
     function getPriceFormat(candles) {
         const last = candles && candles.length ? Number(candles[candles.length - 1].close) : 1;
         let precision = 2;
         if (last > 0 && last < 0.0001) precision = 8;
         else if (last > 0 && last < 0.01) precision = 6;
-        else if (last < 1) precision = 5;
-        else if (last < 100) precision = 4;
+        else if (last > 0 && last < 1) precision = 5;
+        else if (last > 0 && last < 100) precision = 4;
         return {
             type: "price",
             precision,
@@ -95,53 +88,33 @@
         return out;
     }
 
-    function extractBandSegments(rows) {
-        const segments = [];
-        let cur = null;
+    // 2 fix LineSeries whitespace törésekkel — nincs korlátlan pool és nincs átlós összekötés
+    function extractSplitBandData(rows) {
+        const bull = [];
+        const bear = [];
+        let hasBull = false;
+        let hasBear = false;
 
         for (const r of rows) {
-            const hasBull = isValidNum(r.sha_band_bull);
-            const hasBear = isValidNum(r.sha_band_bear);
-
-            if (hasBull) {
-                if (!cur || cur.side !== "bull") {
-                    cur = { side: "bull", points: [] };
-                    segments.push(cur);
-                }
-                cur.points.push({ time: r.time, value: Number(r.sha_band_bull) });
-            } else if (hasBear) {
-                if (!cur || cur.side !== "bear") {
-                    cur = { side: "bear", points: [] };
-                    segments.push(cur);
-                }
-                cur.points.push({ time: r.time, value: Number(r.sha_band_bear) });
+            const t = r.time;
+            if (isValidNum(r.sha_band_bull)) {
+                bull.push({ time: t, value: Number(r.sha_band_bull) });
+                bear.push({ time: t });
+                hasBull = true;
+            } else if (isValidNum(r.sha_band_bear)) {
+                bull.push({ time: t });
+                bear.push({ time: t, value: Number(r.sha_band_bear) });
+                hasBear = true;
             } else {
-                cur = null;
+                bull.push({ time: t });
+                bear.push({ time: t });
             }
         }
 
-        // 1 pontos szegmensből a LineSeries nem rajzol szakaszt
-        return segments.filter((s) => s.points.length >= 2);
-    }
-
-    function applyShaBands(state, indRows, showSha) {
-        const segments = showSha ? extractBandSegments(indRows) : [];
-
-        for (let i = 0; i < segments.length; i++) {
-            const seg = segments[i];
-            let series = state.shaBandPool[i];
-            if (!series) {
-                series = addLine(state.chart, { ...BASE_LINE_OPTS, color: BAND_COLORS[seg.side] });
-                state.shaBandPool.push(series);
-            } else {
-                series.applyOptions({ color: BAND_COLORS[seg.side] });
-            }
-            series.setData(seg.points);
-        }
-
-        for (let i = segments.length; i < state.shaBandPool.length; i++) {
-            state.shaBandPool[i].setData([]);
-        }
+        return {
+            bull: hasBull ? bull : [],
+            bear: hasBear ? bear : [],
+        };
     }
 
     function applyPositionLines(state, levelObj) {
@@ -170,6 +143,7 @@
                     lineStyle: LineStyle.Dashed,
                     axisLabelVisible: true,
                     title: "TP",
+                    hitTestTolerance: 3,
                 })
             );
         }
@@ -192,6 +166,7 @@
                     axisLabelVisible: true,
                     title: isBe ? "BE" : "SL",
                     axisLabelTextColor: isBe ? "#0b1220" : "#ffffff",
+                    hitTestTolerance: 3,
                 })
             );
         }
@@ -205,6 +180,8 @@
                     lineStyle: LineStyle.Dotted,
                     axisLabelVisible: true,
                     title: sideUpper || "ENTRY",
+                    axisLabelTextColor: "#0b1220",
+                    hitTestTolerance: 3,
                 })
             );
         }
@@ -224,7 +201,8 @@
         destroyChart(regKey);
         container.innerHTML = "";
 
-        const chart = window.LightweightCharts.createChart(container, {
+        const LWC = window.LightweightCharts;
+        const chart = LWC.createChart(container, {
             width: container.clientWidth || 320,
             height: container.clientHeight || 170,
             layout: {
@@ -263,7 +241,7 @@
             crosshair: { mode: 1 },
         });
 
-        const shaSeries = addCandles(chart, {
+        const shaSeries = chart.addSeries(LWC.CandlestickSeries, {
             upColor: "orange",
             downColor: "purple",
             borderUpColor: "orange",
@@ -274,7 +252,7 @@
             priceLineVisible: false,
         });
 
-        const candleSeries = addCandles(chart, {
+        const candleSeries = chart.addSeries(LWC.CandlestickSeries, {
             upColor: "#198754",
             downColor: "#dc3545",
             borderUpColor: "#198754",
@@ -284,16 +262,19 @@
         });
 
         const seriesMap = {
-            ema50: addLine(chart, { ...BASE_LINE_OPTS, color: "#f59e0b" }),
-            sma50: addLine(chart, { ...BASE_LINE_OPTS, color: "#3b82f6" }),
-            vwap: addLine(chart, { ...BASE_LINE_OPTS, color: "#a855f7", lineWidth: 2 }),
-            bb_upper: addLine(chart, { ...BASE_LINE_OPTS, color: "rgba(56, 189, 248, 0.55)" }),
-            bb_middle: addLine(chart, { ...BASE_LINE_OPTS, color: "rgba(56, 189, 248, 0.30)" }),
-            bb_lower: addLine(chart, { ...BASE_LINE_OPTS, color: "rgba(56, 189, 248, 0.55)" }),
-            dc_upper: addLine(chart, { ...BASE_LINE_OPTS, color: "rgba(244, 114, 182, 0.55)" }),
-            dc_middle: addLine(chart, { ...BASE_LINE_OPTS, color: "rgba(244, 114, 182, 0.30)" }),
-            dc_lower: addLine(chart, { ...BASE_LINE_OPTS, color: "rgba(244, 114, 182, 0.55)" }),
+            ema50: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "#f59e0b" }),
+            sma50: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "#3b82f6" }),
+            vwap: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "#a855f7", lineWidth: 2 }),
+            bb_upper: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "rgba(56, 189, 248, 0.55)" }),
+            bb_middle: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "rgba(56, 189, 248, 0.30)" }),
+            bb_lower: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "rgba(56, 189, 248, 0.55)" }),
+            dc_upper: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "rgba(244, 114, 182, 0.55)" }),
+            dc_middle: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "rgba(244, 114, 182, 0.30)" }),
+            dc_lower: chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: "rgba(244, 114, 182, 0.55)" }),
         };
+
+        const shaBandBull = chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: BAND_COLORS.bull });
+        const shaBandBear = chart.addSeries(LWC.LineSeries, { ...BASE_LINE_OPTS, color: BAND_COLORS.bear });
 
         const resizeObserver = new ResizeObserver((entries) => {
             for (const entry of entries) {
@@ -313,27 +294,43 @@
             candleSeries,
             shaSeries,
             seriesMap,
-            shaBandPool: [],
+            shaBandBull,
+            shaBandBear,
             priceLines: [],
             resizeObserver,
             initializedFit: false,
+            lastPrecision: null,
         };
         chartRegistry.set(regKey, state);
         return state;
     }
 
+    function applyPriceFormatIfChanged(state, priceFormat) {
+        if (state.lastPrecision === priceFormat.precision) return;
+        state.candleSeries.applyOptions({ priceFormat });
+        state.shaSeries.applyOptions({ priceFormat });
+        state.shaBandBull.applyOptions({ priceFormat });
+        state.shaBandBear.applyOptions({ priceFormat });
+        for (const series of Object.values(state.seriesMap)) {
+            series.applyOptions({ priceFormat });
+        }
+        state.lastPrecision = priceFormat.precision;
+    }
+
     function renderCharts(domPrefix, regPrefix, payload, indicators, levels) {
         if (!window.LightweightCharts || !payload || !payload.charts) {
-            return window.dash_clientside.no_update;
+            return window.dash_clientside?.no_update;
         }
 
         const chartsData = payload.charts;
         const activeIndicators = new Set(indicators || []);
         const levelMap = levels || {};
 
-        // Oldalváltáskor (lecsatolt DOM) és rácsból kikerült szimbólumoknál takarítás
-        for (const [key, state] of Array.from(chartRegistry.entries())) {
-            if (!state.container?.isConnected || (state.prefix === regPrefix && !chartsData[state.sym])) {
+        for (const [key, state] of chartRegistry.entries()) {
+            if (
+                !state.container?.isConnected ||
+                (state.prefix === regPrefix && !Object.hasOwn(chartsData, state.sym))
+            ) {
                 destroyChart(key);
             }
         }
@@ -352,15 +349,20 @@
 
             const candles = data.candles || [];
             const indRows = data.indicators || [];
-            const priceFormat = getPriceFormat(candles);
+            applyPriceFormatIfChanged(state, getPriceFormat(candles));
 
-            state.candleSeries.applyOptions({ priceFormat });
             state.candleSeries.setData(candles);
 
             const showSha = activeIndicators.has("sha50");
-            state.shaSeries.applyOptions({ priceFormat });
             state.shaSeries.setData(showSha ? (data.sha50 || []) : []);
-            applyShaBands(state, indRows, showSha);
+            if (showSha) {
+                const { bull, bear } = extractSplitBandData(indRows);
+                state.shaBandBull.setData(bull);
+                state.shaBandBear.setData(bear);
+            } else {
+                state.shaBandBull.setData([]);
+                state.shaBandBear.setData([]);
+            }
 
             state.seriesMap.ema50.setData(activeIndicators.has("ema50") ? extractLinePoints(indRows, "ema50") : []);
             state.seriesMap.sma50.setData(activeIndicators.has("sma50") ? extractLinePoints(indRows, "sma50") : []);
@@ -387,11 +389,9 @@
         return Date.now();
     }
 
-    // Új, prefixelt fő belépési pont (pl. "by-cr", "by-st", "mx-cr", "mx-st")
     window.Crypto_Charts = (prefix, payload, indicators, levels = {}) =>
         renderCharts(prefix, prefix || "default", payload, indicators, levels);
 
-    // Átmeneti kompatibilitás a még át nem állított oldalakhoz
     window.Bybit_Charts = (payload, indicators, levels = {}) =>
         renderCharts("", "bybit-legacy", payload, indicators, levels);
     window.MEXC_Charts = (payload, indicators, levels = {}) =>
