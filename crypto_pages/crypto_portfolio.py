@@ -60,13 +60,9 @@ MEXC_SPOT_KLINES_URL      = "https://api.mexc.com/api/v3/klines"
 BYBIT_SPOT_TICKER_24H_URL = "https://api.bybit.com/v5/market/tickers?category=spot"
 BYBIT_SPOT_KLINES_URL     = "https://api.bybit.com/v5/market/kline"
 
-# Kizárt delisted / inaktív / elhanyagolható MEXC Spot coinok
-IGNORED_ASSETS = {
-    # MEXC
-    "VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1", "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH", "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE",
-    # Bybit
-    "AFG", "BDXN", "BLAST", "COA", "CUDIS", "EAT", "EGO", "ELIZAOS", "EPT", "FRAG", "GALAXIS", "GST", "HFT", "KASTA", "LADYS", "MBOX", "MYRIA", "NEIRO", "NRN", "PAAL", "PIRATE", "PIXFI", "POKT", "ROOT", "SOLO", "TAC", "TAI", "TOKEN", "UXLINK",
-}
+# Kizárt delisted / inaktív / elhanyagolható Bybit/MEXC Spot coinok
+IGNORED_MEXC_ASSETS = {"VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1", "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH", "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE"}
+IGNORED_BYBIT_ASSETS = {"AFG", "BDXN", "BLAST", "COA", "CUDIS", "EAT", "EGO", "ELIZAOS", "EPT", "FRAG", "GALAXIS", "GST", "HFT", "KASTA", "LADYS", "MBOX", "MYRIA", "NEIRO", "NRN", "PAAL", "PIRATE", "PIXFI", "POKT", "ROOT", "SOLO", "TAC", "TAI", "TOKEN", "UXLINK"}
 
 
 PANEL_STYLE = {
@@ -695,9 +691,10 @@ def _compute_portfolio_view(force_api: bool = False) -> tuple[go.Figure, dict, l
     full_idx = pd.date_range(start=chart_start, end=chart_end, freq="5min", tz="UTC")
 
     exchanges_cfg = [
-        ("Bybit", _fetch_bybit_holdings, BYBIT_CANDLES_TABLE, set(), _fetch_bybit_bulk_tickers, _BYBIT_LOCK, _BYBIT_KLINES_CACHE, _fetch_single_bybit_kline_24h),
+        ("Bybit", _fetch_bybit_holdings, BYBIT_CANDLES_TABLE, IGNORED_BYBIT_ASSETS, _fetch_bybit_bulk_tickers, _BYBIT_LOCK, _BYBIT_KLINES_CACHE, _fetch_single_bybit_kline_24h),
         ("Mexc",  _fetch_mexc_holdings,  MEXC_CANDLES_TABLE,  IGNORED_MEXC_ASSETS, _fetch_mexc_bulk_tickers,  _MEXC_LOCK,  _MEXC_KLINES_CACHE,  _fetch_single_mexc_kline_24h),
     ]
+
 
     total_series = pd.Series(0.0, index=full_idx, dtype=float)
     rows_data: list[dict] = []
