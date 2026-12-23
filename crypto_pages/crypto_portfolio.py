@@ -1,4 +1,4 @@
-# 2026.12.23  12.00 — Bybit/Mexc Spot Portfolio Dash Subpage (24h Curve: DB candles + Spot 5m Klines Fallback)
+# 2026.12.23  14.00 — Bybit/Mexc Spot Portfolio Dash Subpage (24h Curve: DB candles + Spot 5m Klines Fallback)
 import os
 import json
 import time
@@ -133,14 +133,8 @@ def _fetch_mexc_holdings(force: bool = False) -> tuple[dict[str, float], str | N
 
     now = time.monotonic()
     with _MEXC_LOCK:
-        if (
-            not force
-            and _MEXC_BALANCE_CACHE["ts"] > 0
-            and (now - _MEXC_BALANCE_CACHE["ts"]) < BALANCE_CACHE_TTL
-            and _MEXC_BALANCE_CACHE["error"] is None
-        ):
+        if (not force and _MEXC_BALANCE_CACHE["ts"] > 0 and (now - _MEXC_BALANCE_CACHE["ts"]) < BALANCE_CACHE_TTL and _MEXC_BALANCE_CACHE["error"] is None):
             return dict(_MEXC_BALANCE_CACHE["holdings"]), None
-
         try:
             ex = _get_mexc_client()
             bal = ex.fetch_balance({"type": "spot"})
@@ -167,76 +161,36 @@ def _fetch_mexc_holdings(force: bool = False) -> tuple[dict[str, float], str | N
 
 
 def _fetch_bybit_holdings(force: bool = False) -> tuple[dict[str, float], str | None]:
-    """Bybit UNIFIED (csak walletBalance, futures unrealisedPnl nélkül) + FUND coinonként összeadva."""
+    """Bybit UNIFIED walletBalance lekérése (futures unrealisedPnl nélkül), 60 mp-es cache-sel."""
     if not (BYBIT_API_KEY and BYBIT_SECRET_KEY):
         return {}, "Hiányzó BYBIT_API_KEY vagy BYBIT_API_SECRET környezeti változó."
 
     now = time.monotonic()
     with _BYBIT_LOCK:
-        if (
-            not force
-            and _BYBIT_BALANCE_CACHE["ts"] > 0
-            and (now - _BYBIT_BALANCE_CACHE["ts"]) < BALANCE_CACHE_TTL
-            and _BYBIT_BALANCE_CACHE["error"] is None
-        ):
+        if (not force and _BYBIT_BALANCE_CACHE["ts"] > 0 and (now - _BYBIT_BALANCE_CACHE["ts"]) < BALANCE_CACHE_TTL and _BYBIT_BALANCE_CACHE["error"] is None):
             return dict(_BYBIT_BALANCE_CACHE["holdings"]), None
-
-        ex = _get_bybit_client()
-        holdings: dict[str, float] = {}
-        errors: list[str] = []
-        ok_wallets = 0
-
-        # 1) UNIFIED walletBalance (equity / unrealisedPnl nélkül); Classic fallback csak ha UNIFIED nem támogatott
         try:
+            ex = _get_bybit_client()
             resp_uni = ex.private_get_v5_account_wallet_balance({"accountType": "UNIFIED"})
+            holdings: dict[str, float] = {}
             for acct in ((resp_uni.get("result") or {}).get("list") or []):
                 for item in (acct.get("coin") or []):
                     coin = str(item.get("coin") or "").upper()
                     amt = _to_float(item.get("walletBalance"))
                     if coin and amt > 0:
                         holdings[coin] = holdings.get(coin, 0.0) + amt
-            ok_wallets += 1
-        except Exception as e:
-            msg = str(e).lower()
-            if "10001" in msg or "unified" in msg:
-                try:
-                    resp_spot = ex.private_get_v5_asset_transfer_query_account_coins_balance({"accountType": "SPOT"})
-                    for item in ((resp_spot.get("result") or {}).get("balance") or []):
-                        coin = str(item.get("coin") or "").upper()
-                        amt = _to_float(item.get("walletBalance"))
-                        if coin and amt > 0:
-                            holdings[coin] = holdings.get(coin, 0.0) + amt
-                    ok_wallets += 1
-                except Exception as e2:
-                    errors.append(f"Bybit SPOT: {type(e2).__name__}: {e2}")
-            else:
-                errors.append(f"Bybit UNIFIED: {type(e).__name__}: {e}")
 
-        # 2) FUND (Funding) tárca walletBalance
-        try:
-            resp_fund = ex.private_get_v5_asset_transfer_query_account_coins_balance({"accountType": "FUND"})
-            for item in ((resp_fund.get("result") or {}).get("balance") or []):
-                coin = str(item.get("coin") or "").upper()
-                amt = _to_float(item.get("walletBalance"))
-                if coin and amt > 0:
-                    holdings[coin] = holdings.get(coin, 0.0) + amt
-            ok_wallets += 1
-        except Exception as e:
-            errors.append(f"Bybit FUND: {type(e).__name__}: {e}")
-
-        err_msg = " | ".join(errors) if errors else None
-        if err_msg:
-            log.warning(err_msg)
-
-        if ok_wallets > 0:
             _BYBIT_BALANCE_CACHE["ts"] = time.monotonic()
             _BYBIT_BALANCE_CACHE["holdings"] = holdings
-            _BYBIT_BALANCE_CACHE["error"] = err_msg
-            return dict(holdings), err_msg
+            _BYBIT_BALANCE_CACHE["error"] = None
+            return dict(holdings), None
+        except Exception as e:
+            err_msg = f"Bybit UNIFIED: {type(e).__name__}: {e}"
+            log.warning(err_msg)
+            if _BYBIT_BALANCE_CACHE["holdings"]:
+                return dict(_BYBIT_BALANCE_CACHE["holdings"]), err_msg
+            return {}, err_msg
 
-        if _BYBIT_BALANCE_CACHE["holdings"]:
-            return dict(_BYBIT_BALANCE_CACHE["holdings"]), err_msg
-        return {}, err_msg
 
 
 def _fetch_mexc_bulk_tickers(force: bool = False) -> dict[str, tuple[float | None, float | None]]:
