@@ -460,7 +460,7 @@ async def db_writer_loop(db: PersistentDB) -> None:
         elif include_stocks:
             state.last_stock_bucket = stock_bucket
 
-        if state.schema_ready and (now - state.last_cleanup >= 3600):
+        if state.schema_ready and (now - state.last_cleanup >= 3600 * 3):
             threshold = now_utc - timedelta(hours=CLEANUP_HOURS)
             try:
                 await asyncio.to_thread(db.execute, f"DELETE FROM {QUALIFIED_TABLE} WHERE timestamp < %s", (threshold,))
