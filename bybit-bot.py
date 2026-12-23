@@ -101,7 +101,7 @@ class TickerSnapshot:
     oi: float | None
     oi_value: float | None
 
-
+# =============================================================================================
 def _to_ticker_snapshot(tk: dict) -> TickerSnapshot:
     info = tk.get("info") or {}
     return TickerSnapshot(
@@ -120,7 +120,7 @@ def _to_ticker_snapshot(tk: dict) -> TickerSnapshot:
         oi_value=_f(info.get("openInterestValue")),
     )
 
-
+# =============================================================================================
 def _extract_eligible_markets(markets: dict) -> dict[str, dict]:
     eligible: dict[str, dict] = {}
     for ccxt_sym, m in markets.items():
@@ -166,10 +166,14 @@ state = MarketState()
 
 
 # ==================================================
+WS_RETRY_SEC = 5
 class _WsErrorBatcher:
-    def __init__(self, window_sec: float = 1.5) -> None:
+    def __init__(self, window_sec: float = 1.5, cooldown_sec: float = 30.0) -> None:
         self.window_sec = window_sec
+        self.cooldown_sec = cooldown_sec
         self._buckets: dict[str, dict[str, None]] = {}
+        self._last_logged: dict[str, float] = {}
+        self._suppressed: dict[str, int] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
 
     def report(self, norm_sym: str, err: Exception) -> None:
@@ -184,19 +188,29 @@ class _WsErrorBatcher:
             self._flush_handle = None
         if not self._buckets:
             return
+        now = time.monotonic()
         buckets, self._buckets = self._buckets, {}
         for msg, sym_map in buckets.items():
+            last = self._last_logged.get(msg)
+            if last is not None and (now - last) < self.cooldown_sec:
+                self._suppressed[msg] = self._suppressed.get(msg, 0) + 1
+                continue
+            sup = self._suppressed.pop(msg, 0) if (last is not None and (now - last) <= self.cooldown_sec * 2) else 0
+            if len(self._last_logged) > 100:
+                cutoff = now - self.cooldown_sec * 2
+                self._last_logged = {k: v for k, v in self._last_logged.items() if v >= cutoff}
+                self._suppressed = {k: v for k, v in self._suppressed.items() if k in self._last_logged}
+            self._last_logged[msg] = now
             syms = list(sym_map)
+            sup_note = f" [skipped={sup}x]" if sup else ""
             if len(syms) == 1:
-                log.warning("[WS] %s error: %s — reconnecting in 5s", syms[0], msg)
+                log.warning("[WS] %s error: %s%s — reconnecting in %ds", syms[0], msg, sup_note, WS_RETRY_SEC)
             else:
                 sample = ", ".join(syms[:3])
                 extra = f", +{len(syms) - 3}" if len(syms) > 3 else ""
-                log.warning("[WS] %d symbols error (%s%s): %s — reconnecting in 5s", len(syms), sample, extra, msg)
+                log.warning("[WS] %d symbols error (%s%s): %s%s — reconnecting in %ds", len(syms), sample, extra, msg, sup_note, WS_RETRY_SEC)
 
-ws_err_batcher = _WsErrorBatcher(window_sec=1.5)
-
-
+ws_err_batcher = _WsErrorBatcher(window_sec=1.5, cooldown_sec=30.0)
 
 # =========================
 # WEBSOCKET — OHLCV WATCHER
@@ -222,9 +236,9 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.bybit, norm_sym: str, ws_symbol: 
             if norm_sym not in state.active_markets:
                 break
             ws_err_batcher.report(norm_sym, e)
-            await asyncio.sleep(5)
+            await asyncio.sleep(WS_RETRY_SEC)
 
-
+# =============================================================================================
 async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
     active_syms = set(state.active_markets.keys())
     current_syms = set(state.ws_tasks.keys())
@@ -253,7 +267,7 @@ async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
         meta = state.active_markets[sym]
         state.ws_tasks[sym] = asyncio.create_task(watch_ohlcv_symbol(ex_linear, sym, meta["ccxt_symbol"], start_delay=i * 0.05), name=f"ws-{sym}")
 
-
+# =============================================================================================
 async def recycle_ws_client(ex_linear: ccxtpro.bybit, reason: str) -> ccxtpro.bybit:
     log.info("[WS] Recycling Bybit WS client (%s)...", reason)
     old_tasks = list(state.ws_tasks.values())
@@ -471,6 +485,7 @@ async def db_writer_loop(db: PersistentDB) -> None:
             state.last_cleanup = now
 
 
+# =============================================================================================
 async def backfill_loop(db: PersistentDB) -> None:
     while not (state.schema_ready and state.active_markets):
         await asyncio.sleep(2)
@@ -487,6 +502,7 @@ async def backfill_loop(db: PersistentDB) -> None:
         await asyncio.sleep(_next_aligned_delay(BACKFILL_INTERVAL, BACKFILL_OFFSET_SEC))
 
 
+# =============================================================================================
 async def mem_diag_loop(ex_holder: dict[str, ccxtpro.bybit]) -> None:
     while True:
         await asyncio.sleep(MEM_DIAG_INTERVAL)
@@ -503,8 +519,7 @@ async def mem_diag_loop(ex_holder: dict[str, ccxtpro.bybit]) -> None:
         log.info(
             "[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d clients=%d subs=%d ex_ohlcvs=%d ex_tickers=%d cache=%d",
             cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()),
-            len(clients), subs, len(getattr(ex, "ohlcvs", {})), len(getattr(ex, "tickers", {})), len(state.ticker_cache),
-        )
+            len(clients), subs, len(getattr(ex, "ohlcvs", {})), len(getattr(ex, "tickers", {})), len(state.ticker_cache))
 
 
 # =========================
@@ -559,6 +574,7 @@ async def main() -> bool:
         log.info("[SHUTDOWN] All connections closed.")
 
 
+# =============================================================================================
 async def run_forever() -> None:
     backoff = 5
     while True:
