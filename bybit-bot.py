@@ -161,11 +161,9 @@ class MarketState:
         self.last_cleanup: float = 0.0
         self.schema_ready: bool = False
 
-
 state = MarketState()
 
-
-# ==================================================
+# =============================================================================================
 WS_RETRY_SEC = 5
 class _WsErrorBatcher:
     def __init__(self, window_sec: float = 1.5, cooldown_sec: float = 30.0) -> None:
