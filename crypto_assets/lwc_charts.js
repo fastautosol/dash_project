@@ -1,24 +1,14 @@
 // 2026.12.23  19.00 — Unified TradingView Lightweight Charts v5.4 Renderer (Europe/Budapest TZ)
 (() => {
+    
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
     const MAX_UNUSED_BAND_SERIES = 4;
-
-    const fmtCrosshairTime = new Intl.DateTimeFormat("sv-SE", {
-        timeZone: TZ_BUDAPEST, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
-
-    const fmtTickTime = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
-
-    const fmtTickDate = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST, day: "2-digit", month: "2-digit"});
-
-    const fmtTickMonth = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST, month: "2-digit", year: "2-digit"});
-
-    const fmtTickYear = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TZ_BUDAPEST, year: "numeric"});
-
+    const fmtCrosshairTime = new Intl.DateTimeFormat("sv-SE", {timeZone: TZ_BUDAPEST, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+    const fmtTickTime = new Intl.DateTimeFormat("en-GB", {timeZone: TZ_BUDAPEST, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+    const fmtTickDate = new Intl.DateTimeFormat("en-GB", {timeZone: TZ_BUDAPEST, day: "2-digit", month: "2-digit"});
+    const fmtTickMonth = new Intl.DateTimeFormat("en-GB", {timeZone: TZ_BUDAPEST, month: "2-digit", year: "2-digit"});
+    const fmtTickYear = new Intl.DateTimeFormat("en-GB", {timeZone: TZ_BUDAPEST, year: "numeric"});
     const BAND_COLORS = {bull:"rgba(34, 197, 94, 0.75)", bear:"rgba(239, 68, 68, 0.75)"};
 
     const BASE_LINE_OPTS = {
@@ -54,9 +44,7 @@
 
     function extractLinePoints(rows, key) {
         const out = [];
-        for (const r of rows) {
-            if (isValidNum(r[key])) {out.push({ time: r.time, value: Number(r[key]) });}
-        }
+        for (const r of rows) {if (isValidNum(r[key])) {out.push({ time: r.time, value: Number(r[key]) });}}
         return out;
     }
 
@@ -74,11 +62,8 @@
             } else if (hasBear) {
                 if (!cur || cur.side !== "bear") {cur = { side: "bear", points: [] }; segments.push(cur);}
                 cur.points.push({ time: r.time, value: Number(r.sha_band_bear) });
-            } else {
-                cur = null;
-            }
+            } else {cur = null;}
         }
-
         return segments.filter((s) => s.points.length >= 2);
     }
 
@@ -101,8 +86,7 @@
         const trimLimit = segments.length + MAX_UNUSED_BAND_SERIES;
         while (state.shaBandPool.length > trimLimit) {
             const removed = state.shaBandPool.pop();
-            try {
-                state.chart.removeSeries(removed.series);
+            try { state.chart.removeSeries(removed.series);
             } catch (_) {}
         }
 
@@ -113,8 +97,7 @@
         if (!state || !state.candleSeries) return;
 
         for (const line of state.priceLines) {
-            try {
-                state.candleSeries.removePriceLine(line);
+            try {state.candleSeries.removePriceLine(line);
             } catch (_) {}
         }
         state.priceLines = [];
@@ -129,14 +112,7 @@
         if (isValidNum(levelObj.tp) && Number(levelObj.tp) > 0) {
             state.priceLines.push(
                 state.candleSeries.createPriceLine({
-                    price: Number(levelObj.tp),
-                    color: "#22c55e",
-                    lineWidth: 1,
-                    lineStyle: LineStyle.Dashed,
-                    axisLabelVisible: true,
-                    title: "TP",
-                    hitTestTolerance: 3,
-                })
+                    price: Number(levelObj.tp), color: "#22c55e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP", hitTestTolerance: 3})
             );
         }
 
@@ -144,37 +120,20 @@
         if (isValidNum(levelObj.sl) && slPx > 0) {
             const isLong = sideUpper === "LONG";
             const isShort = sideUpper === "SHORT";
-            const isBe =
-                hasEntry &&
-                ((isLong && slPx >= entryPx * (1 - 1e-4)) ||
-                 (isShort && slPx <= entryPx * (1 + 1e-4)));
+            const isBe = hasEntry && ((isLong && slPx >= entryPx * (1 - 1e-4)) || (isShort && slPx <= entryPx * (1 + 1e-4)));
 
             state.priceLines.push(
                 state.candleSeries.createPriceLine({
-                    price: slPx,
-                    color: isBe ? "#38bdf8" : "#ef4444",
-                    lineWidth: 1,
-                    lineStyle: LineStyle.Dashed,
-                    axisLabelVisible: true,
-                    title: isBe ? "BE" : "SL",
-                    axisLabelTextColor: isBe ? "#0b1220" : "#ffffff",
-                    hitTestTolerance: 3,
-                })
+                    price: slPx, color: isBe ? "#38bdf8" : "#ef4444", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true,
+                    title: isBe ? "BE" : "SL", axisLabelTextColor: isBe ? "#0b1220" : "#ffffff", hitTestTolerance: 3})
             );
         }
 
         if (hasEntry) {
             state.priceLines.push(
                 state.candleSeries.createPriceLine({
-                    price: entryPx,
-                    color: "#38bdf8",
-                    lineWidth: 1,
-                    lineStyle: LineStyle.Dotted,
-                    axisLabelVisible: true,
-                    title: sideUpper || "ENTRY",
-                    axisLabelTextColor: "#0b1220",
-                    hitTestTolerance: 3,
-                })
+                    price: entryPx, color: "#38bdf8", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, 
+                    title: sideUpper || "ENTRY", axisLabelTextColor: "#0b1220", hitTestTolerance: 3})
             );
         }
     }
@@ -182,9 +141,7 @@
     function destroyChart(regKey) {
         const old = chartRegistry.get(regKey);
         if (!old) return;
-        try {
-            old.resizeObserver?.disconnect();
-            old.chart?.remove();
+        try {old.resizeObserver?.disconnect(); old.chart?.remove();
         } catch (_) {}
         chartRegistry.delete(regKey);
     }
