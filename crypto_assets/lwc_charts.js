@@ -1,5 +1,4 @@
-// 2026.12.18 19.00 — Unified TradingView Lightweight Charts Renderer (Europe/Budapest TZ)
-// 2026.12.23 — Unified TradingView Lightweight Charts v5.4+ Renderer (Europe/Budapest TZ)
+// 2026.12.23 — Unified TradingView Lightweight Charts v5.4 Renderer (Europe/Budapest TZ)
 (() => {
     const chartRegistry = new Map();
     const TZ_BUDAPEST = "Europe/Budapest";
