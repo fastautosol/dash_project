@@ -1,4 +1,4 @@
-# 2026.12.22  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
+# 2026.12.23  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -165,6 +165,39 @@ class MarketState:
 state = MarketState()
 
 
+# ==================================================
+class _WsErrorBatcher:
+    def __init__(self, window_sec: float = 1.5) -> None:
+        self.window_sec = window_sec
+        self._buckets: dict[str, dict[str, None]] = {}
+        self._flush_handle: asyncio.TimerHandle | None = None
+
+    def report(self, norm_sym: str, err: Exception) -> None:
+        msg = str(err).strip() or type(err).__name__
+        self._buckets.setdefault(msg, {})[norm_sym] = None
+        if self._flush_handle is None:
+            self._flush_handle = asyncio.get_running_loop().call_later(self.window_sec, self.flush)
+
+    def flush(self) -> None:
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
+        if not self._buckets:
+            return
+        buckets, self._buckets = self._buckets, {}
+        for msg, sym_map in buckets.items():
+            syms = list(sym_map)
+            if len(syms) == 1:
+                log.warning("[WS] %s error: %s — reconnecting in 5s", syms[0], msg)
+            else:
+                sample = ", ".join(syms[:3])
+                extra = f", +{len(syms) - 3}" if len(syms) > 3 else ""
+                log.warning("[WS] %d symbols error (%s%s): %s — reconnecting in 5s", len(syms), sample, extra, msg)
+
+ws_err_batcher = _WsErrorBatcher(window_sec=1.5)
+
+
+
 # =========================
 # WEBSOCKET — OHLCV WATCHER
 # =========================
@@ -184,11 +217,12 @@ async def watch_ohlcv_symbol(exchange: ccxtpro.bybit, norm_sym: str, ws_symbol: 
                         del sym_bars[old_ts]
         except asyncio.CancelledError:
             break
+
         except Exception as e:
             if norm_sym not in state.active_markets:
                 break
-            log.warning("[WS] %s error: %s — reconnecting in 3s", norm_sym, e)
-            await asyncio.sleep(3)
+            ws_err_batcher.report(norm_sym, e)
+            await asyncio.sleep(5)
 
 
 async def sync_ws_tasks(ex_linear: ccxtpro.bybit) -> None:
@@ -513,11 +547,13 @@ async def main() -> bool:
             if exc:
                 raise exc
         return False
+        
     finally:
         stop_task.cancel()
         for t in list(state.ws_tasks.values()) + tasks:
-            t.cancel()
+            t.cancel()           
         await asyncio.gather(*tasks, stop_task, return_exceptions=True)
+        ws_err_batcher.flush()
         await asyncio.gather(asyncio.wait_for(ex_holder["client"].close(), timeout=10.0), return_exceptions=True)
         db.close()
         log.info("[SHUTDOWN] All connections closed.")
