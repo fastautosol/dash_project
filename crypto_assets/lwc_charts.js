@@ -353,8 +353,8 @@
         state.priceFormat = priceFormat;
     }
 
-    function renderCharts(domPrefix, regPrefix, payload, indicators, levels) {
-        if (!window.LightweightCharts || !payload || !payload.charts) {
+    window.Crypto_Charts = (prefix, payload, indicators, levels = {}) => {
+        if (!window.LightweightCharts || !payload?.charts || !prefix) {
             return window.dash_clientside?.no_update;
         }
 
@@ -365,22 +365,20 @@
         for (const [key, state] of chartRegistry.entries()) {
             if (
                 !state.container?.isConnected ||
-                (state.prefix === regPrefix && !Object.hasOwn(chartsData, state.sym))
+                (state.prefix === prefix && !Object.hasOwn(chartsData, state.sym))
             ) {
                 destroyChart(key);
             }
         }
 
         for (const [sym, data] of Object.entries(chartsData)) {
-            const safeSym = sym.replaceAll("/", "-");
-            const domId = domPrefix ? `chart-${domPrefix}-${safeSym}` : `chart-${safeSym}`;
-            const container = document.getElementById(domId);
+            const container = document.getElementById(`chart-${prefix}-${sym.replaceAll("/", "-")}`);
             if (!container) continue;
 
-            const regKey = `${regPrefix}:${sym}`;
+            const regKey = `${prefix}:${sym}`;
             let state = chartRegistry.get(regKey);
             if (!state || state.container !== container) {
-                state = createChartInstance(regKey, regPrefix, sym, container);
+                state = createChartInstance(regKey, prefix, sym, container);
             }
 
             const candles = data.candles || [];
@@ -416,10 +414,6 @@
         }
 
         return Date.now();
-    }
-
-    window.Crypto_Charts = (prefix, payload, indicators, levels = {}) =>
-        renderCharts(prefix, prefix || "default", payload, indicators, levels);
+    };
     
 })();
-
