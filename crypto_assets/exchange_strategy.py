@@ -345,8 +345,10 @@ def eval_sha50_band_flip(df: pl.DataFrame, spec: StrategySpec, candle_minutes: i
     long_cond = (pl.col("sha_band_bear").shift(1).is_finite() & bull_now & bands_ok & (pl.col("close") > pl.col("open")) & _no_recent_expr(bull_now, lookback) & build_filter_expr(spec.filters, "LONG"))
     short_cond = (pl.col("sha_band_bull").shift(1).is_finite() & bear_now & bands_ok & (pl.col("close") < pl.col("open")) & _no_recent_expr(bear_now, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
-    annotated = calc.with_columns(pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side"))
-    .with_columns(pl.when(pl.col("side") == "LONG").then(pl.col("sha_high")).otherwise(pl.col("sha_low")).alias("trigger_level"))
+    annotated = calc.with_columns(
+        pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side")
+    ).with_columns(
+        pl.when(pl.col("side") == "LONG").then(pl.col("sha_high")).otherwise(pl.col("sha_low")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
@@ -385,8 +387,10 @@ def eval_donchian_breakout(df: pl.DataFrame, spec: StrategySpec, candle_minutes:
     long_cond = (pl.col("dc_brk_upper").is_finite() & prev_upper.is_finite() & above & (prev_close <= prev_upper) & (pl.col("close") > pl.col("open")) & _no_recent_expr(above, lookback) & build_filter_expr(spec.filters, "LONG"))
     short_cond = (pl.col("dc_brk_lower").is_finite() & prev_lower.is_finite() & below & (prev_close >= prev_lower) & (pl.col("close") < pl.col("open")) & _no_recent_expr(below, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
-    annotated = calc.with_columns(pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side"))
-    .with_columns(pl.when(pl.col("side") == "LONG").then(pl.col("dc_brk_upper")).otherwise(pl.col("dc_brk_lower")).alias("trigger_level"))
+    annotated = calc.with_columns(
+        pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side")
+    ).with_columns(
+        pl.when(pl.col("side") == "LONG").then(pl.col("dc_brk_upper")).otherwise(pl.col("dc_brk_lower")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
@@ -427,8 +431,10 @@ def eval_bb_reversion(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int,
     long_cond = (pl.col("bb_lower").is_finite() & width_ok & reclaim_long & (pl.col("close") > pl.col("open")) & _no_recent_expr(reclaim_long, lookback) & build_filter_expr(spec.filters, "LONG"))
     short_cond = (pl.col("bb_upper").is_finite() & width_ok & reclaim_short & (pl.col("close") < pl.col("open")) & _no_recent_expr(reclaim_short, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
-    annotated = calc.with_columns(pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side"))
-    .with_columns(pl.when(pl.col("side") == "LONG").then(pl.col("bb_lower")).otherwise(pl.col("bb_upper")).alias("trigger_level"))
+    annotated = calc.with_columns(
+        pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side")
+    ).with_columns(
+        pl.when(pl.col("side") == "LONG").then(pl.col("bb_lower")).otherwise(pl.col("bb_upper")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
