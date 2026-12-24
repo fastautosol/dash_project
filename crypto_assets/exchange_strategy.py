@@ -104,6 +104,7 @@ def _collect_signals(sig_df: pl.DataFrame, spec: StrategySpec, meta_fn: Callable
 
 
 # ---------- Stratégiák ----------
+# ===================================================================================================================
 def _sha50_min_bars(spec: StrategySpec, candle_minutes: int) -> int:
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
     vol_win_4h = max(1, 240 // candle_minutes)
@@ -249,6 +250,7 @@ def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Call
     return f"BB{meta.get('bb_len', BB_LEN)}: {price_fmt(trigger_level)} | W: {w_str}"
 
 
+# ===================================================================================================================
 # ---------- Registry, kiértékelő és üzenetformázó ----------
 STRATEGIES: dict[str, StrategySpec] = {
     "sha50_band_flip": StrategySpec(id="sha50_band_flip", label="IMPULSE",
