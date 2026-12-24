@@ -1,4 +1,4 @@
-# 2026.12.22  19.00 - Egységes adatmotor (DuckDB -> Postgres), formázás és Polars indikátorok (Bybit + MEXC)
+# 2026.12.24  12.00 - Egységes adatmotor (DuckDB -> Postgres) és formázás (indikátorok: exchange_strategy.py)
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,9 +8,10 @@ import re
 import threading
 import time
 from zoneinfo import ZoneInfo
-
 import duckdb
 import polars as pl
+
+from crypto_assets.exchange_strategy import (CHART_IND_COLS, SHA_ATR_LEN, SHA_ATR_MULT, SHA_LEN, add_chart_indicators, add_smoothed_ha, normalize_ohlcv)
 
 DB_HOST = os.getenv("DB_HOST", os.getenv("POSTGRES_HOST", "postgresql"))
 DB_PORT = os.getenv("DB_PORT", os.getenv("POSTGRES_PORT", "5432"))
@@ -22,17 +23,24 @@ TZ_BUDAPEST          = ZoneInfo("Europe/Budapest")
 MAX_CANDLES          = 150
 WARMUP_CANDLES       = 150
 MAX_SPREAD_BPS       = 10.0
-SHA_LEN              = 50
-SHA_ATR_LEN          = 50
-SHA_ATR_MULT         = 0.7
 SYMBOLS_CACHE_TTL    = float(os.getenv("SYMBOLS_CACHE_TTL", "60.0"))
 SYMBOLS_LOOKBACK_HRS = int(os.getenv("SYMBOLS_LOOKBACK_HRS", "24"))
 
-_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap", "sha_band_bull", "sha_band_bear"]
+_IND_COLS = CHART_IND_COLS
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.:/\-]+$")
 
 _DB_LOCK = threading.Lock()
 _duck_conn: duckdb.DuckDBPyConnection | None = None
+
+__all__ = [
+    "BYBIT_DATA", "MEXC_DATA", "ExchangeDataClient", "ExchangeDataConfig",
+    "SHA_LEN", "SHA_ATR_LEN", "SHA_ATR_MULT", "TZ_BUDAPEST",
+    "MAX_CANDLES", "WARMUP_CANDLES", "MAX_SPREAD_BPS",
+    "_get_duck_conn", "_pg_pl", "_safe_symbols", "_sql_lit",
+    "add_smoothed_ha", "calc_active_tpsl_pct", "calc_pos_margin",
+    "fmt_price", "fmt_spread", "fmt_usdt", "fmt_vol",
+    "is_valid_num", "is_valid_symbol", "process_symbol_candles_polars",
+]
 
 
 def _sql_lit(value) -> str:
@@ -166,147 +174,17 @@ def _empty_candles_payload() -> dict:
     return {"candles": [], "indicators": [], "sha50": [], "oi": []}
 
 
-def add_smoothed_ha(
-    df: pl.DataFrame,
-    length: int = SHA_LEN,
-    atr_len: int = SHA_ATR_LEN,
-    atr_mult: float = SHA_ATR_MULT,
-    min_buffer_pct: float = 0.0,
-) -> pl.DataFrame:
-    """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
-    clean = df.with_columns(
-        [pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close")]
-    ).drop_nulls(subset=["open", "high", "low", "close"])
-
-    if clean.height == 0:
-        return clean.with_columns(
-            *[pl.Series(name, [], dtype=pl.Float64) for name in (
-                "sha_open", "sha_high", "sha_low", "sha_close",
-                "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear",
-            )]
-        )
-
-    sm = clean.select(
-        *[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")]
-    )
-    o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
-    raw_c = clean["close"].to_list()
-
-    prev_close = pl.col("close").shift(1)
-    atr_list = (
-        clean.select(
-            pl.max_horizontal(
-                pl.col("high") - pl.col("low"),
-                (pl.col("high") - prev_close).abs(),
-                (pl.col("low") - prev_close).abs(),
-            )
-            .ewm_mean(alpha=1.0 / atr_len, adjust=False)
-            .alias("atr")
-        )["atr"]
-        .to_list()
-    )
-
-    ha_o, ha_h, ha_l, ha_c = [], [], [], []
-    buf_list, band_bull, band_bear = [], [], []
-    trend = 0
-
-    for i in range(len(c)):
-        hc = (o[i] + h[i] + l[i] + c[i]) / 4.0
-        ho = (o[i] + c[i]) / 2.0 if i == 0 else (ha_o[-1] + ha_c[-1]) / 2.0
-        hh = max(h[i], ho, hc)
-        hl = min(l[i], ho, hc)
-        ha_o.append(ho)
-        ha_h.append(hh)
-        ha_l.append(hl)
-        ha_c.append(hc)
-
-        atr_i = atr_list[i]
-        px = raw_c[i]
-        if atr_i is None or px is None or math.isnan(atr_i) or math.isnan(px):
-            buf_list.append(None)
-            band_bull.append(None)
-            band_bear.append(None)
-            continue
-
-        buf = max(px * min_buffer_pct, atr_mult * atr_i) if min_buffer_pct > 0.0 else atr_mult * atr_i
-        buf_list.append(buf)
-        upper = hh + buf
-        lower = hl - buf
-
-        if trend == 0:
-            trend = 1 if px >= hc else -1
-        elif trend == -1 and px > upper:
-            trend = 1
-        elif trend == 1 and px < lower:
-            trend = -1
-
-        band_bull.append(lower if trend == 1 else None)
-        band_bear.append(upper if trend == -1 else None)
-
-    return clean.with_columns(
-        pl.Series("sha_open", ha_o, dtype=pl.Float64),
-        pl.Series("sha_high", ha_h, dtype=pl.Float64),
-        pl.Series("sha_low", ha_l, dtype=pl.Float64),
-        pl.Series("sha_close", ha_c, dtype=pl.Float64),
-        pl.Series("sha_atr", atr_list, dtype=pl.Float64),
-        pl.Series("sha_buffer", buf_list, dtype=pl.Float64),
-        pl.Series("sha_band_bull", band_bull, dtype=pl.Float64),
-        pl.Series("sha_band_bear", band_bear, dtype=pl.Float64),
-    )
-
-
-
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if df_symbol_pl.height == 0:
         return _empty_candles_payload()
 
-    ts_utc = pl.col("timestamp")
-    if df_symbol_pl.schema["timestamp"].time_zone is None:
-        ts_utc = ts_utc.dt.replace_time_zone("UTC")
-    else:
-        ts_utc = ts_utc.dt.convert_time_zone("UTC")
-
     has_oi = "oi" in df_symbol_pl.columns and "oi_value" in df_symbol_pl.columns
-    cast_cols = ["open", "high", "low", "close", "volume"]
-    if has_oi:
-        cast_cols.extend(["oi", "oi_value"])
-
-    base = (
-        df_symbol_pl.with_columns(
-            ts_utc.dt.epoch("s").alias("time"),
-            ts_utc.dt.date().alias("day"),
-            *[pl.col(c).cast(pl.Float64).fill_nan(None) for c in cast_cols],
-        )
-        .drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-    )
+    base = normalize_ohlcv(df_symbol_pl)
     if base.height == 0:
         return _empty_candles_payload()
 
-    base = add_smoothed_ha(base)
-
-    typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
-    cum_vol_day = pl.col("volume").cum_sum().over("day")
-
     processed = (
-        base.with_columns(
-            pl.col("close").rolling_mean(window_size=50).alias("sma50"),
-            pl.col("close").ewm_mean(span=50, adjust=False).alias("ema50"),
-            pl.col("close").rolling_std(window_size=50, ddof=0).alias("bb_std"),
-            pl.col("high").rolling_max(window_size=50).alias("dc_upper"),
-            pl.col("low").rolling_min(window_size=50).alias("dc_lower"),
-            pl.when(cum_vol_day > 0)
-            .then(typical_x_vol.cum_sum().over("day") / cum_vol_day)
-            .otherwise(None)
-            .alias("vwap"),
-        )
-        .with_columns(
-            pl.col("sma50").alias("bb_middle"),
-            (pl.col("sma50") + 2 * pl.col("bb_std")).alias("bb_upper"),
-            (pl.col("sma50") - 2 * pl.col("bb_std")).alias("bb_lower"),
-            ((pl.col("dc_upper") + pl.col("dc_lower")) / 2.0).alias("dc_middle"),
-        )
+        add_chart_indicators(base)
         .with_columns(pl.col(_IND_COLS).fill_nan(None))
         .tail(MAX_CANDLES)
     )
@@ -411,48 +289,47 @@ class ExchangeDataClient:
         lag_30m = max(1, 30 // self.cfg.candle_minutes)
         lag_1h = max(1, 60 // self.cfg.candle_minutes)
         p24 = self.cfg.price_24h_col
-        p24_expr = (f"({p24} * {float(self.cfg.price_24h_mult)})" if self.cfg.price_24h_mult != 1.0 else p24)
-
+        p24_expr = f"({p24} * {float(self.cfg.price_24h_mult)})" if self.cfg.price_24h_mult != 1.0 else p24
 
         sql = f"""
-                WITH base AS (
-                    SELECT symbol, asset_type, timestamp, close, volume, bid, ask,
-                           turnover24h, {p24}, max_leverage,
-                           COALESCE(oi_value, oi * COALESCE(mark_price, close)) AS oi_usdt
-                    FROM {self.cfg.candles_table}
-                    WHERE timestamp >= NOW() - INTERVAL '90 minutes'
-                      {base_filter}
-                ),
-                recent AS (
-                    SELECT *,
-                        LAG(close, {lag_15m})  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
-                        LAG(close, {lag_30m})  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
-                        LAG(close, {lag_1h})   OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
-                        LAG(oi_usdt, {lag_15m}) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
-                        LAG(oi_usdt, {lag_1h})  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,
-                        volume / NULLIF(AVG(volume) OVER (
-                            PARTITION BY symbol ORDER BY timestamp
-                            ROWS BETWEEN {lag_1h} PRECEDING AND 1 PRECEDING
-                        ), 0) AS vol_ratio
-                    FROM base
-                ),
-                latest AS (
-                    SELECT DISTINCT ON (symbol)
-                        symbol, timestamp, asset_type, max_leverage, close,
-                        CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
-                        CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
-                        CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
-                        {p24_expr} AS r24h, vol_ratio,
-                        CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
-                        turnover24h, oi_usdt,
-                        CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
-                        CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
-                    FROM recent
-                    WHERE timestamp >= NOW() - INTERVAL '30 minutes'
-                    ORDER BY symbol, timestamp DESC
-                )
-                SELECT * FROM latest {where_clause}
-            """
+            WITH base AS (
+                SELECT symbol, asset_type, timestamp, close, volume, bid, ask,
+                       turnover24h, {p24}, max_leverage,
+                       COALESCE(oi_value, oi * COALESCE(mark_price, close)) AS oi_usdt
+                FROM {self.cfg.candles_table}
+                WHERE timestamp >= NOW() - INTERVAL '90 minutes'
+                  {base_filter}
+            ),
+            recent AS (
+                SELECT *,
+                    LAG(close, {lag_15m})  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_15m,
+                    LAG(close, {lag_30m})  OVER (PARTITION BY symbol ORDER BY timestamp) AS close_30m,
+                    LAG(close, {lag_1h})   OVER (PARTITION BY symbol ORDER BY timestamp) AS close_1h,
+                    LAG(oi_usdt, {lag_15m}) OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_15m,
+                    LAG(oi_usdt, {lag_1h})  OVER (PARTITION BY symbol ORDER BY timestamp) AS oi_1h,
+                    volume / NULLIF(AVG(volume) OVER (
+                        PARTITION BY symbol ORDER BY timestamp
+                        ROWS BETWEEN {lag_1h} PRECEDING AND 1 PRECEDING
+                    ), 0) AS vol_ratio
+                FROM base
+            ),
+            latest AS (
+                SELECT DISTINCT ON (symbol)
+                    symbol, timestamp, asset_type, max_leverage, close,
+                    CASE WHEN close_15m > 0 THEN ((close - close_15m) / close_15m) * 100.0 ELSE NULL END AS r15,
+                    CASE WHEN close_30m > 0 THEN ((close - close_30m) / close_30m) * 100.0 ELSE NULL END AS r30,
+                    CASE WHEN close_1h  > 0 THEN ((close - close_1h)  / close_1h)  * 100.0 ELSE NULL END AS r1h,
+                    {p24_expr} AS r24h, vol_ratio,
+                    CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps,
+                    turnover24h, oi_usdt,
+                    CASE WHEN oi_15m > 0 THEN ((oi_usdt - oi_15m) / oi_15m) * 100.0 ELSE NULL END AS oi_chg_15m,
+                    CASE WHEN oi_1h  > 0 THEN ((oi_usdt - oi_1h)  / oi_1h)  * 100.0 ELSE NULL END AS oi_chg_1h
+                FROM recent
+                WHERE timestamp >= NOW() - INTERVAL '30 minutes'
+                ORDER BY symbol, timestamp DESC
+            )
+            SELECT * FROM latest {where_clause}
+        """
         return _pg_pl(sql)
 
     def fetch_symbols_by_asset_type(self, asset_type: str = "crypto") -> set[str]:
@@ -489,3 +366,6 @@ MEXC_DATA = ExchangeDataClient(ExchangeDataConfig(
     price_24h_col="price24hpcnt",
     price_24h_mult=1.0,
 ))
+
+
+
