@@ -427,35 +427,12 @@ def eval_bb_reversion(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int,
     long_cond = (pl.col("bb_lower").is_finite() & width_ok & reclaim_long & (pl.col("close") > pl.col("open")) & _no_recent_expr(reclaim_long, lookback) & build_filter_expr(spec.filters, "LONG"))
     short_cond = (pl.col("bb_upper").is_finite() & width_ok & reclaim_short & (pl.col("close") < pl.col("open")) & _no_recent_expr(reclaim_short, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
-    annotated = calc.with_columns(
-        pl.when(long_cond)
-        .then(pl.lit("LONG"))
-        .when(short_cond)
-        .then(pl.lit("SHORT"))
-        .otherwise(None)
-        .alias("side")
-    ).with_columns(
-        pl.when(pl.col("side") == "LONG")
-        .then(pl.col("bb_lower"))
-        .otherwise(pl.col("bb_upper"))
-        .alias("trigger_level")
-    )
+    annotated = calc.with_columns(pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side"))
+    .with_columns(pl.when(pl.col("side") == "LONG").then(pl.col("bb_lower")).otherwise(pl.col("bb_upper")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(
-        sig_df,
-        spec,
-        lambda r: {
-            "bb_len": bb_len,
-            "bb_std": bb_std,
-            "atr_len": atr_len,
-            "atr": _opt_float(r.get("atr")),
-            "bb_middle": _opt_float(r.get("bb_middle")),
-            "bb_width": _opt_float(r.get("bb_width")),
-            "bb_pct_b": _opt_float(r.get("bb_pct_b")),
-        },
-    )
+    return _collect_signals(sig_df, spec, lambda r: {"bb_len": bb_len, "bb_std": bb_std, "atr_len": atr_len, "atr": _opt_float(r.get("atr")), "bb_middle": _opt_float(r.get("bb_middle")), "bb_width": _opt_float(r.get("bb_width")) "bb_pct_b": _opt_float(r.get("bb_pct_b"))})
 
 
 def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
@@ -464,88 +441,25 @@ def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Call
     return f"BB{meta.get('bb_len', BB_LEN)}: {price_fmt(trigger_level)} | W: {w_str}"
 
 
-# --- Registry, kiértékelő és üzenetformázó ---
+# ----- Registry, kiértékelő és üzenetformázó -----
 STRATEGIES: dict[str, StrategySpec] = {
-    "sha50_band_flip": StrategySpec(
-        id="sha50_band_flip",
-        label="IMPULSE",
-        params={
-            "sha_len": SHA_LEN,
-            "atr_len": SHA_ATR_LEN,
-            "atr_mult": SHA_ATR_MULT,
-            "min_buffer_pct": SHA_MIN_BUFFER_PCT,
-            "ema_len": EMA_LEN,
-        },
-        filters=FilterConfig(
-            min_turnover_24h=1_500_000.0,
-            max_spread_bps=10.0,
-            max_stale_minutes=15,
-            min_vol_ratio_1h=2.5,
-            min_vol_ratio_4h=2.0,
-            min_body_atr=0.85,
-            min_body_ratio=0.55,
-            min_clv=0.70,
-            require_ema50=True,
-            clean_lookback=4,
-        ),
-        min_bars_fn=_sha50_min_bars,
-        evaluator=eval_sha50_band_flip,
-        cooldown_sec=1800,
-        opposite_cooldown_sec=900,
-        format_extra=_format_sha50_extra,
+    "sha50_band_flip": StrategySpec(id="sha50_band_flip",label="IMPULSE",
+        params={"sha_len": SHA_LEN, "atr_len": SHA_ATR_LEN, "atr_mult": SHA_ATR_MULT, "min_buffer_pct": SHA_MIN_BUFFER_PCT, "ema_len": EMA_LEN},
+        filters=FilterConfig(min_turnover_24h=1_500_000.0, max_spread_bps=10.0, max_stale_minutes=15, min_vol_ratio_1h=2.5, min_vol_ratio_4h=2.0,
+            min_body_atr=0.85, min_body_ratio=0.55, min_clv=0.70, require_ema50=True, clean_lookback=4),
+        min_bars_fn=_sha50_min_bars, evaluator=eval_sha50_band_flip, cooldown_sec=1800, opposite_cooldown_sec=900, format_extra=_format_sha50_extra,
     ),
-    "donchian_breakout": StrategySpec(
-        id="donchian_breakout",
-        label="DONCHIAN",
-        params={
-            "dc_len": DC_LEN,
-            "atr_len": SHA_ATR_LEN,
-            "ema_len": EMA_LEN,
-        },
-        filters=FilterConfig(
-            min_turnover_24h=1_500_000.0,
-            max_spread_bps=10.0,
-            max_stale_minutes=15,
-            min_vol_ratio_1h=1.8,
-            min_vol_ratio_4h=1.5,
-            min_body_atr=0.60,
-            min_body_ratio=0.50,
-            min_clv=0.65,
-            require_ema50=True,
-            clean_lookback=4,
-        ),
-        min_bars_fn=_donchian_min_bars,
-        evaluator=eval_donchian_breakout,
-        cooldown_sec=1800,
-        opposite_cooldown_sec=900,
-        format_extra=_format_donchian_extra,
+    "donchian_breakout": StrategySpec(id="donchian_breakout", label="DONCHIAN",
+        params={"dc_len": DC_LEN, "atr_len": SHA_ATR_LEN, "ema_len": EMA_LEN},
+        filters=FilterConfig(min_turnover_24h=1_500_000.0, max_spread_bps=10.0, max_stale_minutes=15, min_vol_ratio_1h=1.8, min_vol_ratio_4h=1.5,
+            min_body_atr=0.60, min_body_ratio=0.50, min_clv=0.65, require_ema50=True, clean_lookback=4),
+        min_bars_fn=_donchian_min_bars, evaluator=eval_donchian_breakout, cooldown_sec=1800, opposite_cooldown_sec=900, format_extra=_format_donchian_extra,
     ),
-    "bb_reversion": StrategySpec(
-        id="bb_reversion",
-        label="BB REV",
-        params={
-            "bb_len": BB_LEN,
-            "bb_std": BB_STD,
-            "atr_len": SHA_ATR_LEN,
-            "min_bb_width": 0.01,
-        },
-        filters=FilterConfig(
-            min_turnover_24h=1_500_000.0,
-            max_spread_bps=10.0,
-            max_stale_minutes=15,
-            min_vol_ratio_1h=None,
-            min_vol_ratio_4h=None,
-            min_body_atr=None,
-            min_body_ratio=0.40,
-            min_clv=None,
-            require_ema50=False,
-            clean_lookback=0,
-        ),
-        min_bars_fn=_bb_min_bars,
-        evaluator=eval_bb_reversion,
-        cooldown_sec=1800,
-        opposite_cooldown_sec=900,
-        format_extra=_format_bb_extra,
+    "bb_reversion": StrategySpec(id="bb_reversion", label="BB REV",
+        params={"bb_len": BB_LEN, "bb_std": BB_STD, "atr_len": SHA_ATR_LEN, "min_bb_width": 0.01},
+        filters=FilterConfig(min_turnover_24h=1_500_000.0, max_spread_bps=10.0, max_stale_minutes=15, min_vol_ratio_1h=None, min_vol_ratio_4h=None,
+            min_body_atr=None, min_body_ratio=0.40, min_clv=None, require_ema50=False, clean_lookback=0),
+        min_bars_fn=_bb_min_bars, evaluator=eval_bb_reversion, cooldown_sec=1800, opposite_cooldown_sec=900, format_extra=_format_bb_extra,
     ),
 }
 
@@ -559,12 +473,7 @@ def resolve_strategies(strategy_ids: tuple[str, ...] | list[str]) -> list[Strate
     return resolved
 
 
-def evaluate_strategies(
-    df_norm: pl.DataFrame,
-    specs: list[StrategySpec],
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def evaluate_strategies(df_norm: pl.DataFrame, specs: list[StrategySpec], candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     """Normalizált OHLCV DataFrame-en lefuttatja a megadott stratégiákat (live + offline paritás)."""
     signals: list[dict[str, Any]] = []
     for spec in specs:
@@ -574,26 +483,15 @@ def evaluate_strategies(
     return signals
 
 
-def format_signal_message(
-    sig: dict[str, Any],
-    spec: StrategySpec,
-    exchange_label: str,
-    symbol: str,
-    timeframe: str,
-    time_cet: str,
-    price_fmt: Callable[[float | None], str] = lambda v: _fmt_opt(v, ".4f"),
-    vol_fmt: Callable[[float | None], str] = lambda v: _fmt_opt(v, ".0f"),
-) -> str:
+def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_label: str, symbol: str, timeframe: str, time_cet: str,
+    price_fmt: Callable[[float | None], str] = lambda v: _fmt_opt(v, ".4f"), vol_fmt: Callable[[float | None], str] = lambda v: _fmt_opt(v, ".0f")) -> str:
+        
     side = sig["side"]
     icon = "🟢" if side == "LONG" else "🔴"
     meta = sig.get("meta") or {}
     atr_len = meta.get("atr_len", SHA_ATR_LEN)
 
-    extra = (
-        spec.format_extra(sig["trigger_level"], meta, price_fmt)
-        if spec.format_extra
-        else f"Ref: {price_fmt(sig['trigger_level'])}"
-    )
+    extra = (spec.format_extra(sig["trigger_level"], meta, price_fmt) if spec.format_extra else f"Ref: {price_fmt(sig['trigger_level'])}")
 
     return (
         f"{icon} {exchange_label} {timeframe} {side} {spec.label} | {symbol}\n"
