@@ -1,4 +1,4 @@
-# 2026.12.24 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
+# 2026.12.240 18.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -82,36 +82,23 @@ def _apply_sha_env_overrides(spec: StrategySpec, env_prefix: str) -> StrategySpe
     """Megőrzi a korábbi {prefix}ALERT_* env változók támogatását a sha50_band_flip-re."""
     p = env_prefix
     params = dict(spec.params)
-    for env_key, param_key, caster in (
-        (f"{p}ALERT_ATR_LEN", "atr_len", _env_int),
-        (f"{p}ALERT_ATR_MULT", "atr_mult", _env_float),
-        (f"{p}ALERT_MIN_BUFFER_PCT", "min_buffer_pct", _env_float),
-    ):
+    for env_key, param_key, caster in ((f"{p}ALERT_ATR_LEN", "atr_len", _env_int), (f"{p}ALERT_ATR_MULT", "atr_mult", _env_float), (f"{p}ALERT_MIN_BUFFER_PCT", "min_buffer_pct", _env_float)):
         val = caster(env_key)
         if val is not None:
             params[param_key] = val
 
     flt_updates: dict = {}
     for env_key, field_name, caster in (
-        (f"{p}ALERT_MIN_VOL_RATIO", "min_vol_ratio_1h", _env_float),
-        (f"{p}ALERT_MIN_VOL_RATIO_4H", "min_vol_ratio_4h", _env_float),
-        (f"{p}ALERT_MAX_SPREAD_BPS", "max_spread_bps", _env_float),
-        (f"{p}ALERT_MIN_TURNOVER_24H", "min_turnover_24h", _env_float),
-        (f"{p}ALERT_MAX_STALE_MINUTES", "max_stale_minutes", _env_int),
-        (f"{p}ALERT_MIN_BODY_ATR", "min_body_atr", _env_float),
-        (f"{p}ALERT_MIN_BODY_RATIO", "min_body_ratio", _env_float),
-        (f"{p}ALERT_MIN_CLV", "min_clv", _env_float),
-        (f"{p}ALERT_CLEAN_LOOKBACK", "clean_lookback", _env_int),
-        (f"{p}ALERT_REQUIRE_EMA50", "require_ema50", _env_bool),
-    ):
+        (f"{p}ALERT_MIN_VOL_RATIO", "min_vol_ratio_1h", _env_float),(f"{p}ALERT_MIN_VOL_RATIO_4H", "min_vol_ratio_4h", _env_float),
+        (f"{p}ALERT_MAX_SPREAD_BPS", "max_spread_bps", _env_float),(f"{p}ALERT_MIN_TURNOVER_24H", "min_turnover_24h", _env_float),
+        (f"{p}ALERT_MAX_STALE_MINUTES", "max_stale_minutes", _env_int), (f"{p}ALERT_MIN_BODY_ATR", "min_body_atr", _env_float),
+        (f"{p}ALERT_MIN_BODY_RATIO", "min_body_ratio", _env_float), (f"{p}ALERT_MIN_CLV", "min_clv", _env_float),
+        (f"{p}ALERT_CLEAN_LOOKBACK", "clean_lookback", _env_int), (f"{p}ALERT_REQUIRE_EMA50", "require_ema50", _env_bool)):
         val = caster(env_key)
         if val is not None:
             flt_updates[field_name] = val
 
-    spec_updates: dict = {
-        "params": params,
-        "filters": replace(spec.filters, **flt_updates) if flt_updates else spec.filters,
-    }
+    spec_updates: dict = {"params": params, "filters": replace(spec.filters, **flt_updates) if flt_updates else spec.filters}
     cd = _env_int(f"{p}ALERT_COOLDOWN_SEC")
     opp_cd = _env_int(f"{p}ALERT_OPPOSITE_COOLDOWN_SEC")
     if cd is not None:
@@ -300,12 +287,7 @@ class AlertEngine:
 
         cols = list(ALERT_SCHEMA.keys())
         cols_sql = ", ".join(cols)
-        df_alerts = (
-            pl.DataFrame(alerts)
-            .with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at"))
-            .select(cols)
-            .cast(ALERT_SCHEMA)
-        )
+        df_alerts = (pl.DataFrame(alerts).with_columns(pl.lit(datetime.now(UTC)).cast(pl.Datetime("us", "UTC")).alias("created_at")).select(cols).cast(ALERT_SCHEMA))
         now_mono = time.monotonic()
         do_cleanup = (now_mono - self._last_cleanup_mono) >= 3600.0
 
@@ -325,12 +307,7 @@ class AlertEngine:
             return False, f"{self.webhook_env_key} not configured"
         try:
             body = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(
-                self.webhook_url,
-                data=body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
+            req = urllib.request.Request(self.webhook_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return 200 <= resp.status < 300, f"HTTP {resp.status}"
         except Exception as exc:
@@ -350,11 +327,7 @@ class AlertEngine:
         hrs = max(1, int(lookback_hours if lookback_hours is not None else self.recent_hours))
 
         try:
-            df = _pg_pl(
-                f"SELECT symbol FROM {self.cfg.pg_alerts_table} "
-                f"WHERE created_at >= NOW() - INTERVAL '{hrs} hours' {self._asset_sql_filter()} "
-                f"GROUP BY symbol ORDER BY MAX(uid) DESC LIMIT {lim}"
-            )
+            df = _pg_pl(f"SELECT symbol FROM {self.cfg.pg_alerts_table} WHERE created_at >= NOW() - INTERVAL '{hrs} hours' {self._asset_sql_filter()} GROUP BY symbol ORDER BY MAX(uid) DESC LIMIT {lim}")
             return [s for s in df["symbol"].to_list() if s] if df.height > 0 else []
         except Exception:
             with self._lock:
@@ -380,12 +353,7 @@ class AlertEngine:
             "min_vol_ratio_1h": min(vols_1h) if all(v is not None for v in vols_1h) else None,
         }
 
-    def _fetch_candidate_symbols(
-        self,
-        active_specs: list[StrategySpec],
-        candle_minutes: int,
-        symbols: list[str] | None,
-    ) -> list[str]:
+    def _fetch_candidate_symbols(self, active_specs: list[StrategySpec], candle_minutes: int, symbols: list[str] | None) -> list[str]:
         bounds = self._build_prefilter_bounds(active_specs)
         vol_window_1h = max(1, 60 // candle_minutes)
         stale_max = int(bounds["max_stale_minutes"] or 0)
@@ -404,17 +372,10 @@ class AlertEngine:
         if bounds["min_turnover_24h"] is not None:
             where_parts.append(f"turnover24h >= {float(bounds['min_turnover_24h'])}")
         if bounds["max_spread_bps"] is not None:
-            select_extras.append(
-                "CASE WHEN (ask + bid) > 0 "
-                "THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps"
-            )
+            select_extras.append("CASE WHEN (ask + bid) > 0 THEN ((ask - bid) / ((ask + bid) / 2.0)) * 10000.0 ELSE NULL END AS spread_bps")
             where_parts.append(f"spread_bps BETWEEN 0.0 AND {float(bounds['max_spread_bps'])}")
         if bounds["min_vol_ratio_1h"] is not None:
-            select_extras.append(
-                f"volume / NULLIF(AVG(volume) OVER ("
-                f"PARTITION BY symbol ORDER BY timestamp "
-                f"ROWS BETWEEN {vol_window_1h} PRECEDING AND 1 PRECEDING), 0) AS vol_ratio"
-            )
+            select_extras.append(f"volume / NULLIF(AVG(volume) OVER (PARTITION BY symbol ORDER BY timestamp ROWS BETWEEN {vol_window_1h} PRECEDING AND 1 PRECEDING), 0) AS vol_ratio")
             where_parts.append(f"vol_ratio >= {float(bounds['min_vol_ratio_1h'])}")
 
         extras_sql = (",\n                        " + ",\n                        ".join(select_extras)) if select_extras else ""
@@ -423,13 +384,9 @@ class AlertEngine:
 
         df_cand = _pg_pl(f"""
             WITH recent AS (
-                SELECT symbol, timestamp, turnover24h,
-                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY timestamp DESC) AS rn{extras_sql}
+                SELECT symbol, timestamp, turnover24h, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY timestamp DESC) AS rn{extras_sql}
                 FROM {self.cfg.pg_candles_table}
-                WHERE asset_type = {asset_lit}
-                  AND timestamp >= NOW() - INTERVAL '{prefilter_minutes} minutes'
-                  {sym_filter}
-            )
+                WHERE asset_type = {asset_lit} AND timestamp >= NOW() - INTERVAL '{prefilter_minutes} minutes' {sym_filter})
             SELECT symbol
             FROM recent
             WHERE {where_sql}
@@ -438,11 +395,7 @@ class AlertEngine:
             return []
         return _safe_symbols(df_cand["symbol"].to_list())
 
-    def evaluate_alerts(
-        self,
-        symbols: list[str] | None = None,
-        strategy_ids: list[str] | tuple[str, ...] | None = None,
-    ) -> dict:
+    def evaluate_alerts(self, symbols: list[str] | None = None, strategy_ids: list[str] | tuple[str, ...] | None = None) -> dict:
         """Two-step SQL pre-filter + intra-bar multi-strategy evaluation."""
         active_specs = self._resolve_active_specs(strategy_ids)
         if not active_specs:
@@ -541,16 +494,7 @@ class AlertEngine:
 
                     bar_dt_cet = datetime.fromtimestamp(bar_time, tz=TZ_BUDAPEST).strftime("%Y-%m-%d %H:%M")
                     meta = sig.get("meta") or {}
-                    tg_msg = format_signal_message(
-                        sig=sig,
-                        spec=spec,
-                        exchange_label=self.cfg.exchange_label,
-                        symbol=sym,
-                        timeframe=timeframe,
-                        time_cet=bar_dt_cet,
-                        price_fmt=fmt_price,
-                        vol_fmt=fmt_vol,
-                    )
+                    tg_msg = format_signal_message(sig=sig, spec=spec, exchange_label=self.cfg.exchange_label, symbol=sym, timeframe=timeframe, time_cet=bar_dt_cet, price_fmt=fmt_price, vol_fmt=fmt_vol)
 
                     pending_alerts.append({
                         "uid": _next_uid(),
@@ -592,29 +536,13 @@ class AlertEngine:
 
             self.log.info(
                 "[ALERT %s/%s] %s @ %s (ref=%s, body_atr=%s, vol1h=%s, vol4h=%s, spread=%s, n8n=%s)",
-                alert_obj["event"],
-                alert_obj["side"],
-                alert_obj["symbol"],
-                alert_obj["close"],
-                alert_obj["trigger_level"],
-                alert_obj["body_atr"],
-                alert_obj["vol_ratio"],
-                alert_obj["vol_ratio_4h"],
-                alert_obj["spread_bps"],
-                webhook_info,
-            )
+                alert_obj["event"], alert_obj["side"], alert_obj["symbol"], alert_obj["close"], alert_obj["trigger_level"],
+                alert_obj["body_atr"], alert_obj["vol_ratio"], alert_obj["vol_ratio_4h"], alert_obj["spread_bps"], webhook_info)
 
         if pending_alerts:
             self._save_alerts_to_pg(pending_alerts)
 
-        return {
-            "ok": True,
-            "strategies": [s.id for s in active_specs],
-            "evaluated": evaluated_count,
-            "candidates": cand_count,
-            "triggered": len(pending_alerts),
-            "alerts": pending_alerts,
-        }
+        return {"ok": True, "strategies": [s.id for s in active_specs], "evaluated": evaluated_count, "candidates": cand_count, "triggered": len(pending_alerts), "alerts": pending_alerts}
 
     def evaluate_sha_breakout_alerts(self, symbols: list[str] | None = None) -> dict:
         """Visszamenőleges alias a meglévő scheduler hívásokhoz."""
