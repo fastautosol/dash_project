@@ -1,6 +1,5 @@
 # 2026.12.24  18.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
 from __future__ import annotations
-
 from dataclasses import dataclass
 import math
 import os
@@ -267,8 +266,7 @@ def add_bollinger(df: pl.DataFrame, length: int = BB_LEN, std_mult: float = BB_S
             std.alias("bb_std"))
         .with_columns(
             pl.when(pl.col("bb_middle") > 0).then((pl.col("bb_upper") - pl.col("bb_lower")) / pl.col("bb_middle")).otherwise(None).alias("bb_width"),
-            pl.when((pl.col("bb_upper") - pl.col("bb_lower")) > 0).then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b"))
-    )
+            pl.when((pl.col("bb_upper") - pl.col("bb_lower")) > 0).then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b")))
 
 
 def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, prefix: str = "dc") -> pl.DataFrame:
@@ -278,32 +276,16 @@ def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, pr
     return (
         df.with_columns(
             high_src.rolling_max(window_size=length).alias(f"{prefix}_upper"),
-            low_src.rolling_min(window_size=length).alias(f"{prefix}_lower"),
-        )
-        .with_columns(
-            ((pl.col(f"{prefix}_upper") + pl.col(f"{prefix}_lower")) / 2.0).alias(f"{prefix}_middle")
-        )
-    )
+            low_src.rolling_min(window_size=length).alias(f"{prefix}_lower"))
+        .with_columns(((pl.col(f"{prefix}_upper") + pl.col(f"{prefix}_lower")) / 2.0).alias(f"{prefix}_middle")))
 
 
 def add_vwap(df: pl.DataFrame) -> pl.DataFrame:
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
     cum_vol_day = pl.col("volume").cum_sum().over("day")
-    return df.with_columns(
-        pl.when(cum_vol_day > 0)
-        .then(typical_x_vol.cum_sum().over("day") / cum_vol_day)
-        .otherwise(None)
-        .alias("vwap")
-    )
+    return df.with_columns(pl.when(cum_vol_day > 0).then(typical_x_vol.cum_sum().over("day") / cum_vol_day).otherwise(None).alias("vwap"))
 
-
-def add_smoothed_ha(
-    df: pl.DataFrame,
-    length: int = SHA_LEN,
-    atr_len: int = SHA_ATR_LEN,
-    atr_mult: float = SHA_ATR_MULT,
-    min_buffer_pct: float = SHA_MIN_BUFFER_PCT,
-) -> pl.DataFrame:
+def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_ATR_LEN, atr_mult: float = SHA_ATR_MULT, min_buffer_pct: float = SHA_MIN_BUFFER_PCT) -> pl.DataFrame:
     """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
     clean = df.with_columns(
         [pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close")]
@@ -376,12 +358,7 @@ def add_smoothed_ha(
     )
 
 
-def add_bar_metrics(
-    df: pl.DataFrame,
-    candle_minutes: int,
-    atr_col: str = "sha_atr",
-    atr_len: int = SHA_ATR_LEN,
-) -> pl.DataFrame:
+def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_atr", atr_len: int = SHA_ATR_LEN) -> pl.DataFrame:
     """Gyertya-, volumen- és likviditási mutatók; hiányzó opcionális oszlopokat None-ként pótol."""
     vol_win_1h = max(1, 60 // candle_minutes)
     vol_win_4h = max(1, 240 // candle_minutes)
@@ -444,13 +421,7 @@ def add_bar_metrics(
 
 def add_chart_indicators(df: pl.DataFrame) -> pl.DataFrame:
     """Egységes indikátor-készlet a Dash chartokhoz (drift-mentes paraméterekkel)."""
-    out = add_smoothed_ha(
-        df,
-        length=SHA_LEN,
-        atr_len=SHA_ATR_LEN,
-        atr_mult=SHA_ATR_MULT,
-        min_buffer_pct=SHA_MIN_BUFFER_PCT,
-    )
+    out = add_smoothed_ha(df, length=SHA_LEN, atr_len=SHA_ATR_LEN, atr_mult=SHA_ATR_MULT, min_buffer_pct=SHA_MIN_BUFFER_PCT)
     out = add_sma(out, length=SMA_LEN, out_col="sma50")
     out = add_ema(out, length=EMA_LEN, out_col="ema50")
     out = add_bollinger(out, length=BB_LEN, std_mult=BB_STD)
@@ -459,10 +430,9 @@ def add_chart_indicators(df: pl.DataFrame) -> pl.DataFrame:
     return out
 
 
-# --- Chart payload és adatlekérő kliens ---
+# ----- Chart payload és adatlekérő kliens -----
 def _empty_candles_payload() -> dict:
     return {"candles": [], "indicators": [], "sha50": [], "oi": []}
-
 
 def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if df_symbol_pl.height == 0:
@@ -473,11 +443,7 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
     if base.height == 0:
         return _empty_candles_payload()
 
-    processed = (
-        add_chart_indicators(base)
-        .with_columns(pl.col(_IND_COLS).fill_nan(None))
-        .tail(MAX_CANDLES)
-    )
+    processed = (add_chart_indicators(base).with_columns(pl.col(_IND_COLS).fill_nan(None)).tail(MAX_CANDLES))
 
     candles = processed.select(["time", "open", "high", "low", "close"]).to_dicts()
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
@@ -540,21 +506,10 @@ class ExchangeDataClient:
 
         parts = candles_pl.partition_by("symbol", as_dict=True) if candles_pl.height > 0 else {}
         return {
-            sym: (
-                process_symbol_candles_polars(parts[(sym,)])
-                if (sym,) in parts
-                else _empty_candles_payload()
-            )
-            for sym in syms
+            sym: (process_symbol_candles_polars(parts[(sym,)]) if (sym,) in parts else _empty_candles_payload()) for sym in syms
         }
 
-    def fetch_screener_df(
-        self,
-        asset_type: str | None = "crypto",
-        max_spread_bps: float | None = MAX_SPREAD_BPS,
-        symbols: list[str] | tuple[str, ...] | None = None,
-        include_symbols: list[str] | tuple[str, ...] | None = None,
-    ) -> pl.DataFrame:
+    def fetch_screener_df(self, asset_type: str | None = "crypto", max_spread_bps: float | None = MAX_SPREAD_BPS, symbols: list[str] | tuple[str, ...] | None = None, include_symbols: list[str] | tuple[str, ...] | None = None) -> pl.DataFrame:
         explicit_syms = _safe_symbols(symbols) if symbols is not None else None
         if explicit_syms is not None:
             if not explicit_syms:
@@ -583,8 +538,7 @@ class ExchangeDataClient:
 
         sql = f"""
             WITH base AS (
-                SELECT symbol, asset_type, timestamp, close, volume, bid, ask,
-                       turnover24h, {p24}, max_leverage,
+                SELECT symbol, asset_type, timestamp, close, volume, bid, ask, turnover24h, {p24}, max_leverage,
                        COALESCE(oi_value, oi * COALESCE(mark_price, close)) AS oi_usdt
                 FROM {self.cfg.candles_table}
                 WHERE timestamp >= NOW() - INTERVAL '90 minutes'
@@ -629,12 +583,8 @@ class ExchangeDataClient:
             if cached and (now - cached[0]) < self.cfg.symbols_cache_ttl:
                 return cached[1]
 
-        df = _pg_pl(f"""
-            SELECT DISTINCT symbol
-            FROM {self.cfg.candles_table}
-            WHERE asset_type = {_sql_lit(asset_type)}
-              AND timestamp >= NOW() - INTERVAL '{self.cfg.symbols_lookback_hours} hours'
-        """)
+        df = _pg_pl(f"""SELECT DISTINCT symbol FROM {self.cfg.candles_table} WHERE asset_type = {_sql_lit(asset_type)}
+              AND timestamp >= NOW() - INTERVAL '{self.cfg.symbols_lookback_hours} hours'""")
         if df.height == 0:
             return set()
 
@@ -656,4 +606,3 @@ MEXC_DATA = ExchangeDataClient(ExchangeDataConfig(
     price_24h_col="price24hpcnt",
     price_24h_mult=1.0,
 ))
-
