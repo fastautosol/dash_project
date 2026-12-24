@@ -155,6 +155,7 @@ def _format_sha50_extra(trigger_level: float, meta: dict[str, Any], price_fmt: C
     return f"SHA{meta.get('sha_len', SHA_LEN)}: {price_fmt(trigger_level)} | Buf: {price_fmt(meta.get('buffer'))}"
 
 
+# ===================================================================================================================
 def _donchian_min_bars(spec: StrategySpec, candle_minutes: int) -> int:
     dc_len = int(spec.params.get("dc_len", DC_LEN))
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
@@ -179,70 +180,34 @@ def eval_donchian_breakout(df: pl.DataFrame, spec: StrategySpec, candle_minutes:
     prev_close = pl.col("close").shift(1)
 
     long_cond = (
-        pl.col("dc_brk_upper").is_finite()
-        & prev_upper.is_finite()
-        & above
-        & (prev_close <= prev_upper)
-        & (pl.col("close") > pl.col("open"))
-        & no_recent_expr(above, lookback)
-        & build_filter_expr(spec.filters, "LONG")
-    )
+        pl.col("dc_brk_upper").is_finite() & prev_upper.is_finite() & above & (prev_close <= prev_upper) & (pl.col("close") > pl.col("open")) & no_recent_expr(above, lookback)
+        & build_filter_expr(spec.filters, "LONG"))
     short_cond = (
-        pl.col("dc_brk_lower").is_finite()
-        & prev_lower.is_finite()
-        & below
-        & (prev_close >= prev_lower)
-        & (pl.col("close") < pl.col("open"))
-        & no_recent_expr(below, lookback)
-        & build_filter_expr(spec.filters, "SHORT")
-    )
+        pl.col("dc_brk_lower").is_finite() & prev_lower.is_finite() & below & (prev_close >= prev_lower) & (pl.col("close") < pl.col("open")) & no_recent_expr(below, lookback)
+        & build_filter_expr(spec.filters, "SHORT"))
 
     annotated = calc.with_columns(
-        pl.when(long_cond)
-        .then(pl.lit("LONG"))
-        .when(short_cond)
-        .then(pl.lit("SHORT"))
-        .otherwise(None)
-        .alias("side")
+        pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side")
     ).with_columns(
-        pl.when(pl.col("side") == "LONG")
-        .then(pl.col("dc_brk_upper"))
-        .otherwise(pl.col("dc_brk_lower"))
-        .alias("trigger_level")
-    )
+        pl.when(pl.col("side") == "LONG").then(pl.col("dc_brk_upper")).otherwise(pl.col("dc_brk_lower")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(
-        sig_df,
-        spec,
-        lambda r: {
-            "dc_len": dc_len,
-            "atr_len": atr_len,
-            "atr": opt_float(r.get("atr")),
-            "dc_upper": opt_float(r.get("dc_brk_upper")),
-            "dc_lower": opt_float(r.get("dc_brk_lower")),
-        },
-    )
-
+    return _collect_signals(sig_df, spec,
+        lambda r: {"dc_len": dc_len, "atr_len": atr_len, "atr": opt_float(r.get("atr")), "dc_upper": opt_float(r.get("dc_brk_upper")), "dc_lower": opt_float(r.get("dc_brk_lower"))})
 
 def _format_donchian_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
     return f"DC{meta.get('dc_len', DC_LEN)}: {price_fmt(trigger_level)}"
 
 
+# ===================================================================================================================
 def _bb_min_bars(spec: StrategySpec, candle_minutes: int) -> int:
     bb_len = int(spec.params.get("bb_len", BB_LEN))
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
     vol_win_4h = max(1, 240 // candle_minutes)
     return max(bb_len + 2, atr_len, vol_win_4h + 2)
 
-
-def eval_bb_reversion(
-    df: pl.DataFrame,
-    spec: StrategySpec,
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def eval_bb_reversion(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     bb_len = int(spec.params.get("bb_len", BB_LEN))
     bb_std = float(spec.params.get("bb_std", BB_STD))
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
@@ -262,52 +227,21 @@ def eval_bb_reversion(
     reclaim_short = prev_upper.is_finite() & (prev_close > prev_upper) & (pl.col("close") <= pl.col("bb_upper"))
 
     long_cond = (
-        pl.col("bb_lower").is_finite()
-        & width_ok
-        & reclaim_long
-        & (pl.col("close") > pl.col("open"))
-        & no_recent_expr(reclaim_long, lookback)
-        & build_filter_expr(spec.filters, "LONG")
-    )
+        pl.col("bb_lower").is_finite() & width_ok & reclaim_long & (pl.col("close") > pl.col("open")) & no_recent_expr(reclaim_long, lookback)
+        & build_filter_expr(spec.filters, "LONG"))
     short_cond = (
-        pl.col("bb_upper").is_finite()
-        & width_ok
-        & reclaim_short
-        & (pl.col("close") < pl.col("open"))
-        & no_recent_expr(reclaim_short, lookback)
-        & build_filter_expr(spec.filters, "SHORT")
-    )
+        pl.col("bb_upper").is_finite() & width_ok & reclaim_short & (pl.col("close") < pl.col("open")) & no_recent_expr(reclaim_short, lookback)
+        & build_filter_expr(spec.filters, "SHORT"))
 
     annotated = calc.with_columns(
-        pl.when(long_cond)
-        .then(pl.lit("LONG"))
-        .when(short_cond)
-        .then(pl.lit("SHORT"))
-        .otherwise(None)
-        .alias("side")
+        pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side")
     ).with_columns(
-        pl.when(pl.col("side") == "LONG")
-        .then(pl.col("bb_lower"))
-        .otherwise(pl.col("bb_upper"))
-        .alias("trigger_level")
-    )
+        pl.when(pl.col("side") == "LONG").then(pl.col("bb_lower")).otherwise(pl.col("bb_upper")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(
-        sig_df,
-        spec,
-        lambda r: {
-            "bb_len": bb_len,
-            "bb_std": bb_std,
-            "atr_len": atr_len,
-            "atr": opt_float(r.get("atr")),
-            "bb_middle": opt_float(r.get("bb_middle")),
-            "bb_width": opt_float(r.get("bb_width")),
-            "bb_pct_b": opt_float(r.get("bb_pct_b")),
-        },
-    )
-
+    return _collect_signals(sig_df, spec,
+        lambda r: {"bb_len": bb_len, "bb_std": bb_std, "atr_len": atr_len, "atr": opt_float(r.get("atr")), "bb_middle": opt_float(r.get("bb_middle")), "bb_width": opt_float(r.get("bb_width")), "bb_pct_b": opt_float(r.get("bb_pct_b"))})
 
 def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
     width_pct = meta.get("bb_width")
@@ -315,11 +249,9 @@ def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Call
     return f"BB{meta.get('bb_len', BB_LEN)}: {price_fmt(trigger_level)} | W: {w_str}"
 
 
-# --- Registry, kiértékelő és üzenetformázó ---
+# ---------- Registry, kiértékelő és üzenetformázó ----------
 STRATEGIES: dict[str, StrategySpec] = {
-    "sha50_band_flip": StrategySpec(
-        id="sha50_band_flip",
-        label="IMPULSE",
+    "sha50_band_flip": StrategySpec(id="sha50_band_flip", label="IMPULSE",
         params={
             "sha_len": SHA_LEN,
             "atr_len": SHA_ATR_LEN,
@@ -345,9 +277,7 @@ STRATEGIES: dict[str, StrategySpec] = {
         opposite_cooldown_sec=900,
         format_extra=_format_sha50_extra,
     ),
-    "donchian_breakout": StrategySpec(
-        id="donchian_breakout",
-        label="DONCHIAN",
+    "donchian_breakout": StrategySpec(id="donchian_breakout", label="DONCHIAN",
         params={
             "dc_len": DC_LEN,
             "atr_len": SHA_ATR_LEN,
@@ -371,9 +301,7 @@ STRATEGIES: dict[str, StrategySpec] = {
         opposite_cooldown_sec=900,
         format_extra=_format_donchian_extra,
     ),
-    "bb_reversion": StrategySpec(
-        id="bb_reversion",
-        label="BB REV",
+    "bb_reversion": StrategySpec(id="bb_reversion", label="BB REV",
         params={
             "bb_len": BB_LEN,
             "bb_std": BB_STD,
@@ -410,12 +338,7 @@ def resolve_strategies(strategy_ids: tuple[str, ...] | list[str]) -> list[Strate
     return resolved
 
 
-def evaluate_strategies(
-    df_norm: pl.DataFrame,
-    specs: list[StrategySpec],
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def evaluate_strategies(df_norm: pl.DataFrame, specs: list[StrategySpec], candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     """Normalizált OHLCV DataFrame-en lefuttatja a megadott stratégiákat (live + offline paritás)."""
     signals: list[dict[str, Any]] = []
     for spec in specs:
@@ -425,16 +348,8 @@ def evaluate_strategies(
     return signals
 
 
-def format_signal_message(
-    sig: dict[str, Any],
-    spec: StrategySpec,
-    exchange_label: str,
-    symbol: str,
-    timeframe: str,
-    time_cet: str,
-    price_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".4f"),
-    vol_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".0f"),
-) -> str:
+def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_label: str, symbol: str, timeframe: str, time_cet: str,
+    price_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".4f"), vol_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".0f")) -> str:
     side = sig["side"]
     icon = "🟢" if side == "LONG" else "🔴"
     meta = sig.get("meta") or {}
@@ -443,8 +358,7 @@ def format_signal_message(
     extra = (
         spec.format_extra(sig["trigger_level"], meta, price_fmt)
         if spec.format_extra
-        else f"Ref: {price_fmt(sig['trigger_level'])}"
-    )
+        else f"Ref: {price_fmt(sig['trigger_level'])}")
 
     return (
         f"{icon} {exchange_label} {timeframe} {side} {spec.label} | {symbol}\n"
