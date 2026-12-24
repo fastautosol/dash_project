@@ -56,11 +56,7 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
     if filters.min_turnover_24h is not None:
         _and(pl.col("turnover24h").is_finite() & (pl.col("turnover24h") >= float(filters.min_turnover_24h)))
     if filters.max_spread_bps is not None:
-        _and(
-            pl.col("spread_bps").is_finite()
-            & (pl.col("spread_bps") >= 0.0)
-            & (pl.col("spread_bps") <= float(filters.max_spread_bps))
-        )
+        _and(pl.col("spread_bps").is_finite() & (pl.col("spread_bps") >= 0.0) & (pl.col("spread_bps") <= float(filters.max_spread_bps)))
     if filters.min_vol_ratio_1h is not None:
         _and(pl.col("vol_ratio").is_finite() & (pl.col("vol_ratio") >= float(filters.min_vol_ratio_1h)))
     if filters.min_vol_ratio_4h is not None:
@@ -84,23 +80,10 @@ def _collect_signals(sig_df: pl.DataFrame, spec: StrategySpec, meta_fn: Callable
         return []
 
     return [
-        {
-            "strategy_id": spec.id,
-            "side": r["side"],
-            "bar_time": int(r["time"]),
-            "close": float(r["close"]),
-            "trigger_level": float(r["trigger_level"]),
-            "vol_ratio": opt_float(r.get("vol_ratio")),
-            "vol_ratio_4h": opt_float(r.get("vol_ratio_4h")),
-            "body_atr": opt_float(r.get("body_atr")),
-            "body_ratio": opt_float(r.get("body_ratio")),
-            "clv": opt_float(r.get("clv")),
-            "spread_bps": opt_float(r.get("spread_bps")),
-            "turnover24h": opt_float(r.get("turnover24h")),
-            "meta": meta_fn(r),
-        }
-        for r in sig_df.to_dicts()
-    ]
+        {   "strategy_id": spec.id, "side": r["side"], "bar_time": int(r["time"]), "close": float(r["close"]), "trigger_level": float(r["trigger_level"]),
+            "vol_ratio": opt_float(r.get("vol_ratio")), "vol_ratio_4h": opt_float(r.get("vol_ratio_4h")), "body_atr": opt_float(r.get("body_atr")), "body_ratio": opt_float(r.get("body_ratio")),
+            "clv": opt_float(r.get("clv")), "spread_bps": opt_float(r.get("spread_bps")), "turnover24h": opt_float(r.get("turnover24h")), "meta": meta_fn(r)}
+        for r in sig_df.to_dicts()]
 
 
 # ---------- Stratégiák ----------
@@ -357,10 +340,7 @@ def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_labe
     meta = sig.get("meta") or {}
     atr_len = meta.get("atr_len", SHA_ATR_LEN)
 
-    extra = (
-        spec.format_extra(sig["trigger_level"], meta, price_fmt)
-        if spec.format_extra
-        else f"Ref: {price_fmt(sig['trigger_level'])}")
+    extra = (spec.format_extra(sig["trigger_level"], meta, price_fmt) if spec.format_extra else f"Ref: {price_fmt(sig['trigger_level'])}")
 
     return (
         f"{icon} {exchange_label} {timeframe} {side} {spec.label} | {symbol}\n"
@@ -369,5 +349,4 @@ def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_labe
         f"({fmt_pct_ratio(sig.get('body_ratio'))} | CLV {fmt_pct_ratio(sig.get('clv'))})\n"
         f"Vol: {fmt_opt(sig.get('vol_ratio'), '.2f', 'x')} (1h) / {fmt_opt(sig.get('vol_ratio_4h'), '.2f', 'x')} (4h) "
         f"| Spread: {fmt_opt(sig.get('spread_bps'), '.1f', ' bps')} | 24h: {vol_fmt(sig.get('turnover24h'))}\n"
-        f"Time (CET): {time_cet}"
-    )
+        f"Time (CET): {time_cet}")
