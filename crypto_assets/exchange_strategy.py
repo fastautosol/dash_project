@@ -18,22 +18,9 @@ BB_LEN = 50
 BB_STD = 2.0
 DC_LEN = 50
 
-CHART_IND_COLS = [
-    "sma50",
-    "ema50",
-    "bb_upper",
-    "bb_middle",
-    "bb_lower",
-    "dc_upper",
-    "dc_middle",
-    "dc_lower",
-    "vwap",
-    "sha_band_bull",
-    "sha_band_bear",
-]
+CHART_IND_COLS = ["sma50", "ema50", "bb_upper", "bb_middle", "bb_lower", "dc_upper", "dc_middle", "dc_lower", "vwap", "sha_band_bull", "sha_band_bear"]
 
 DEFAULT_ACTIVE_STRATEGIES: tuple[str, ...] = ("sha50_band_flip",)
-
 
 def _opt_float(val: Any) -> float | None:
     if val is None:
@@ -69,7 +56,6 @@ class FilterConfig:
     min_turnover_24h: float | None = 1_500_000.0
     max_spread_bps: float | None = 10.0
     max_stale_minutes: int | None = 15
-
     min_vol_ratio_1h: float | None = None
     min_vol_ratio_4h: float | None = None
     min_body_atr: float | None = None
@@ -77,7 +63,6 @@ class FilterConfig:
     min_clv: float | None = None
     require_ema50: bool = False
     clean_lookback: int = 0
-
 
 EvaluatorFn = Callable[[pl.DataFrame, "StrategySpec", int, bool], list[dict[str, Any]]]
 MetaFmtFn = Callable[[float, dict[str, Any], Callable[[float | None], str]], str]
@@ -99,11 +84,8 @@ class StrategySpec:
         return int(self.min_bars_fn(self, candle_minutes))
 
 
-# --- Normalizálás és indikátorok ---
-def normalize_ohlcv(
-    df: pl.DataFrame,
-    extra_float_cols: tuple[str, ...] = (),
-) -> pl.DataFrame:
+# ----- Normalizálás és indikátorok -----
+def normalize_ohlcv(df: pl.DataFrame, extra_float_cols: tuple[str, ...] = ()) -> pl.DataFrame:
     """UTC időbélyeg, Float64 cast, NaN->null, rendezés és dedup."""
     if df.height == 0:
         return df
@@ -111,20 +93,10 @@ def normalize_ohlcv(
     exprs: list[pl.Expr] = []
     if "timestamp" in df.columns:
         ts_dtype = df.schema["timestamp"]
-        ts_utc = (
-            pl.col("timestamp").dt.replace_time_zone("UTC")
-            if getattr(ts_dtype, "time_zone", None) is None
-            else pl.col("timestamp").dt.convert_time_zone("UTC")
-        )
-        exprs.extend([
-            ts_utc.dt.epoch("s").alias("time"),
-            ts_utc.dt.date().alias("day"),
-        ])
+        ts_utc = (pl.col("timestamp").dt.replace_time_zone("UTC") if getattr(ts_dtype, "time_zone", None) is None else pl.col("timestamp").dt.convert_time_zone("UTC"))
+        exprs.extend([ts_utc.dt.epoch("s").alias("time"), ts_utc.dt.date().alias("day")])
     elif "time" in df.columns:
-        exprs.extend([
-            pl.col("time").cast(pl.Int64).alias("time"),
-            pl.from_epoch(pl.col("time").cast(pl.Int64), time_unit="s").dt.date().alias("day"),
-        ])
+        exprs.extend([pl.col("time").cast(pl.Int64).alias("time"), pl.from_epoch(pl.col("time").cast(pl.Int64), time_unit="s").dt.date().alias("day")])
     else:
         raise ValueError("DataFrame must contain 'timestamp' or 'time' column")
 
@@ -135,80 +107,36 @@ def normalize_ohlcv(
 
     exprs.extend(pl.col(c).cast(pl.Float64).fill_nan(None) for c in float_cols)
 
-    return (
-        df.with_columns(exprs)
-        .drop_nulls(subset=["time", "open", "high", "low", "close"])
-        .sort("time")
-        .unique(subset=["time"], keep="last", maintain_order=True)
-    )
+    return (df.with_columns(exprs).drop_nulls(subset=["time", "open", "high", "low", "close"]).sort("time").unique(subset=["time"], keep="last", maintain_order=True))
 
 
 def add_atr(df: pl.DataFrame, length: int = SHA_ATR_LEN, out_col: str = "atr") -> pl.DataFrame:
     prev_close = pl.col("close").shift(1)
-    tr = pl.max_horizontal(
-        pl.col("high") - pl.col("low"),
-        (pl.col("high") - prev_close).abs(),
-        (pl.col("low") - prev_close).abs(),
-    )
+    tr = pl.max_horizontal(pl.col("high") - pl.col("low"), (pl.col("high") - prev_close).abs(), (pl.col("low") - prev_close).abs())
     return df.with_columns(tr.ewm_mean(alpha=1.0 / length, adjust=False).alias(out_col))
 
 
-def add_sma(
-    df: pl.DataFrame,
-    length: int = SMA_LEN,
-    source_col: str = "close",
-    out_col: str | None = None,
-) -> pl.DataFrame:
-    return df.with_columns(
-        pl.col(source_col).rolling_mean(window_size=length).alias(out_col or f"sma{length}")
-    )
+def add_sma(df: pl.DataFrame, length: int = SMA_LEN, source_col: str = "close", out_col: str | None = None) -> pl.DataFrame:
+    return df.with_columns(pl.col(source_col).rolling_mean(window_size=length).alias(out_col or f"sma{length}"))
 
 
-def add_ema(
-    df: pl.DataFrame,
-    length: int = EMA_LEN,
-    source_col: str = "close",
-    out_col: str | None = None,
-) -> pl.DataFrame:
-    return df.with_columns(
-        pl.col(source_col).ewm_mean(span=length, adjust=False).alias(out_col or f"ema{length}")
-    )
+def add_ema(df: pl.DataFrame, length: int = EMA_LEN, source_col: str = "close", out_col: str | None = None) -> pl.DataFrame:
+    return df.with_columns(pl.col(source_col).ewm_mean(span=length, adjust=False).alias(out_col or f"ema{length}"))
 
 
-def add_bollinger(
-    df: pl.DataFrame,
-    length: int = BB_LEN,
-    std_mult: float = BB_STD,
-    source_col: str = "close",
-) -> pl.DataFrame:
+def add_bollinger(df: pl.DataFrame, length: int = BB_LEN, std_mult: float = BB_STD, source_col: str = "close") -> pl.DataFrame:
     mid = pl.col(source_col).rolling_mean(window_size=length)
     std = pl.col(source_col).rolling_std(window_size=length, ddof=0)
     return (
-        df.with_columns(
-            mid.alias("bb_middle"),
-            (mid + std_mult * std).alias("bb_upper"),
-            (mid - std_mult * std).alias("bb_lower"),
-            std.alias("bb_std"),
-        )
-        .with_columns(
-            pl.when(pl.col("bb_middle") > 0)
-            .then((pl.col("bb_upper") - pl.col("bb_lower")) / pl.col("bb_middle"))
-            .otherwise(None)
-            .alias("bb_width"),
+        df.with_columns(mid.alias("bb_middle"), (mid + std_mult * std).alias("bb_upper"), (mid - std_mult * std).alias("bb_lower"), std.alias("bb_std"))
+        .with_columns(pl.when(pl.col("bb_middle") > 0)
+            .then((pl.col("bb_upper") - pl.col("bb_lower")) / pl.col("bb_middle")).otherwise(None).alias("bb_width"),
             pl.when((pl.col("bb_upper") - pl.col("bb_lower")) > 0)
-            .then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower")))
-            .otherwise(None)
-            .alias("bb_pct_b"),
-        )
+            .then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b"))
     )
 
 
-def add_donchian(
-    df: pl.DataFrame,
-    length: int = DC_LEN,
-    shift_bars: int = 0,
-    prefix: str = "dc",
-) -> pl.DataFrame:
+def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, prefix: str = "dc") -> pl.DataFrame:
     """shift_bars=0 chart megjelenítéshez, shift_bars=1 breakout stratégiához."""
     high_src = pl.col("high").shift(shift_bars) if shift_bars > 0 else pl.col("high")
     low_src = pl.col("low").shift(shift_bars) if shift_bars > 0 else pl.col("low")
