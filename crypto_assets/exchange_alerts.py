@@ -1,4 +1,4 @@
-# 2026.12.240 18.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
+# 2026.12.24 18.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -425,14 +425,7 @@ class AlertEngine:
             cand_syms = self._fetch_candidate_symbols(active_specs, candle_minutes, symbols)
             cand_count = len(cand_syms)
             if not cand_syms:
-                return {
-                    "ok": True,
-                    "strategies": [s.id for s in active_specs],
-                    "evaluated": 0,
-                    "candidates": 0,
-                    "triggered": 0,
-                    "alerts": [],
-                }
+                return {"ok": True, "strategies": [s.id for s in active_specs], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
 
             cand_in = ", ".join(_sql_lit(s) for s in cand_syms)
             asset_lit = _sql_lit(self.cfg.asset_type)
@@ -445,14 +438,7 @@ class AlertEngine:
                 ORDER BY symbol, timestamp""")
 
             if df_all.height == 0:
-                return {
-                    "ok": True,
-                    "strategies": [s.id for s in active_specs],
-                    "evaluated": 0,
-                    "candidates": cand_count,
-                    "triggered": 0,
-                    "alerts": [],
-                }
+                return {"ok": True, "strategies": [s.id for s in active_specs], "evaluated": 0, "candidates": cand_count, "triggered": 0, "alerts": []}
 
             spec_map = {s.id: s for s in active_specs}
             parts = df_all.partition_by("symbol", as_dict=True)
