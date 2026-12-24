@@ -1,10 +1,8 @@
 # 2026.12.24  14.00 — Tiszta Polars indikátorok, szűrők és vektorizált stratégia-registry
 from __future__ import annotations
-
 from dataclasses import dataclass
 import math
 from typing import Any, Callable
-
 import polars as pl
 
 SHA_LEN = 50
@@ -89,7 +87,6 @@ def normalize_ohlcv(df: pl.DataFrame, extra_float_cols: tuple[str, ...] = ()) ->
     """UTC időbélyeg, Float64 cast, NaN->null, rendezés és dedup."""
     if df.height == 0:
         return df
-
     exprs: list[pl.Expr] = []
     if "timestamp" in df.columns:
         ts_dtype = df.schema["timestamp"]
@@ -99,41 +96,31 @@ def normalize_ohlcv(df: pl.DataFrame, extra_float_cols: tuple[str, ...] = ()) ->
         exprs.extend([pl.col("time").cast(pl.Int64).alias("time"), pl.from_epoch(pl.col("time").cast(pl.Int64), time_unit="s").dt.date().alias("day")])
     else:
         raise ValueError("DataFrame must contain 'timestamp' or 'time' column")
-
     float_cols = ["open", "high", "low", "close"]
     for col in ("volume", "bid", "ask", "turnover24h", "oi", "oi_value", *extra_float_cols):
         if col in df.columns and col not in float_cols:
             float_cols.append(col)
-
     exprs.extend(pl.col(c).cast(pl.Float64).fill_nan(None) for c in float_cols)
-
     return (df.with_columns(exprs).drop_nulls(subset=["time", "open", "high", "low", "close"]).sort("time").unique(subset=["time"], keep="last", maintain_order=True))
-
 
 def add_atr(df: pl.DataFrame, length: int = SHA_ATR_LEN, out_col: str = "atr") -> pl.DataFrame:
     prev_close = pl.col("close").shift(1)
     tr = pl.max_horizontal(pl.col("high") - pl.col("low"), (pl.col("high") - prev_close).abs(), (pl.col("low") - prev_close).abs())
     return df.with_columns(tr.ewm_mean(alpha=1.0 / length, adjust=False).alias(out_col))
 
-
 def add_sma(df: pl.DataFrame, length: int = SMA_LEN, source_col: str = "close", out_col: str | None = None) -> pl.DataFrame:
     return df.with_columns(pl.col(source_col).rolling_mean(window_size=length).alias(out_col or f"sma{length}"))
 
-
 def add_ema(df: pl.DataFrame, length: int = EMA_LEN, source_col: str = "close", out_col: str | None = None) -> pl.DataFrame:
     return df.with_columns(pl.col(source_col).ewm_mean(span=length, adjust=False).alias(out_col or f"ema{length}"))
-
 
 def add_bollinger(df: pl.DataFrame, length: int = BB_LEN, std_mult: float = BB_STD, source_col: str = "close") -> pl.DataFrame:
     mid = pl.col(source_col).rolling_mean(window_size=length)
     std = pl.col(source_col).rolling_std(window_size=length, ddof=0)
     return (
         df.with_columns(mid.alias("bb_middle"), (mid + std_mult * std).alias("bb_upper"), (mid - std_mult * std).alias("bb_lower"), std.alias("bb_std"))
-        .with_columns(pl.when(pl.col("bb_middle") > 0)
-            .then((pl.col("bb_upper") - pl.col("bb_lower")) / pl.col("bb_middle")).otherwise(None).alias("bb_width"),
-            pl.when((pl.col("bb_upper") - pl.col("bb_lower")) > 0)
-            .then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b")))
-
+        .with_columns(pl.when(pl.col("bb_middle") > 0).then((pl.col("bb_upper") - pl.col("bb_lower")) / pl.col("bb_middle")).otherwise(None).alias("bb_width"),
+        pl.when((pl.col("bb_upper") - pl.col("bb_lower")) > 0).then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b")))
 
 def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, prefix: str = "dc") -> pl.DataFrame:
     """shift_bars=0 chart megjelenítéshez, shift_bars=1 breakout stratégiához."""
@@ -143,12 +130,10 @@ def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, pr
         df.with_columns(high_src.rolling_max(window_size=length).alias(f"{prefix}_upper"), low_src.rolling_min(window_size=length).alias(f"{prefix}_lower"),)
         .with_columns(((pl.col(f"{prefix}_upper") + pl.col(f"{prefix}_lower")) / 2.0).alias(f"{prefix}_middle")))
 
-
 def add_vwap(df: pl.DataFrame) -> pl.DataFrame:
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
     cum_vol_day = pl.col("volume").cum_sum().over("day")
     return df.with_columns(pl.when(cum_vol_day > 0).then(typical_x_vol.cum_sum().over("day") / cum_vol_day).otherwise(None).alias("vwap"))
-
 
 def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_ATR_LEN, atr_mult: float = SHA_ATR_MULT, min_buffer_pct: float = SHA_MIN_BUFFER_PCT) -> pl.DataFrame:
     """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
@@ -156,7 +141,6 @@ def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_
 
     if clean.height == 0:
         return clean.with_columns(*[pl.Series(name, [], dtype=pl.Float64) for name in ("sha_open", "sha_high", "sha_low", "sha_close", "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear")])
-
     sm = clean.select(*[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")])
     o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
     raw_c = clean["close"].to_list()
@@ -207,8 +191,7 @@ def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_
         pl.Series("sha_atr", atr_list, dtype=pl.Float64),
         pl.Series("sha_buffer", buf_list, dtype=pl.Float64),
         pl.Series("sha_band_bull", band_bull, dtype=pl.Float64),
-        pl.Series("sha_band_bear", band_bear, dtype=pl.Float64),
-    )
+        pl.Series("sha_band_bear", band_bear, dtype=pl.Float64))
 
 
 def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_atr", atr_len: int = SHA_ATR_LEN) -> pl.DataFrame:
