@@ -10,8 +10,8 @@ import time
 import urllib.request
 import polars as pl
 
-from crypto_assets.exchange_data import (BYBIT_DATA, MEXC_DATA, ExchangeDataClient, TZ_BUDAPEST, _get_duck_conn, _pg_pl, _safe_symbols, _sql_lit, fmt_price, fmt_vol)
-from crypto_assets.exchange_strategy import (DEFAULT_ACTIVE_STRATEGIES, STRATEGIES, StrategySpec, evaluate_strategies, format_signal_message, normalize_ohlcv, resolve_strategies)
+from crypto_assets.exchange_data import (BYBIT_DATA, MEXC_DATA, ExchangeDataClient, TZ_BUDAPEST, normalize_ohlcv, _get_duck_conn, _pg_pl, _safe_symbols, _sql_lit, fmt_price, fmt_vol)
+from crypto_assets.exchange_strategy import (DEFAULT_ACTIVE_STRATEGIES, STRATEGIES, StrategySpec, evaluate_strategies, format_signal_message, resolve_strategies)
 
 ALERT_SCHEMA: dict[str, pl.DataType] = {
     "uid":           pl.Int64,
