@@ -385,33 +385,13 @@ def eval_donchian_breakout(df: pl.DataFrame, spec: StrategySpec, candle_minutes:
     long_cond = (pl.col("dc_brk_upper").is_finite() & prev_upper.is_finite() & above & (prev_close <= prev_upper) & (pl.col("close") > pl.col("open")) & _no_recent_expr(above, lookback) & build_filter_expr(spec.filters, "LONG"))
     short_cond = (pl.col("dc_brk_lower").is_finite() & prev_lower.is_finite() & below & (prev_close >= prev_lower) & (pl.col("close") < pl.col("open")) & _no_recent_expr(below, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
-    annotated = calc.with_columns(
-        pl.when(long_cond)
-        .then(pl.lit("LONG"))
-        .when(short_cond)
-        .then(pl.lit("SHORT"))
-        .otherwise(None)
-        .alias("side")
-    ).with_columns(
-        pl.when(pl.col("side") == "LONG")
-        .then(pl.col("dc_brk_upper"))
-        .otherwise(pl.col("dc_brk_lower"))
-        .alias("trigger_level")
-    )
+    annotated = calc.with_columns(pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side"))
+    .with_columns(pl.when(pl.col("side") == "LONG").then(pl.col("dc_brk_upper")).otherwise(pl.col("dc_brk_lower")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(
-        sig_df,
-        spec,
-        lambda r: {
-            "dc_len": dc_len,
-            "atr_len": atr_len,
-            "atr": _opt_float(r.get("atr")),
-            "dc_upper": _opt_float(r.get("dc_brk_upper")),
-            "dc_lower": _opt_float(r.get("dc_brk_lower")),
-        },
-    )
+    return _collect_signals(sig_df, spec,
+        lambda r: {"dc_len": dc_len, "atr_len": atr_len, "atr": _opt_float(r.get("atr")), "dc_upper": _opt_float(r.get("dc_brk_upper")), "dc_lower": _opt_float(r.get("dc_brk_lower"))})
 
 
 def _format_donchian_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
@@ -425,12 +405,7 @@ def _bb_min_bars(spec: StrategySpec, candle_minutes: int) -> int:
     return max(bb_len + 2, atr_len, vol_win_4h + 2)
 
 
-def eval_bb_reversion(
-    df: pl.DataFrame,
-    spec: StrategySpec,
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def eval_bb_reversion(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     bb_len = int(spec.params.get("bb_len", BB_LEN))
     bb_std = float(spec.params.get("bb_std", BB_STD))
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
@@ -449,22 +424,8 @@ def eval_bb_reversion(
     reclaim_long = prev_lower.is_finite() & (prev_close < prev_lower) & (pl.col("close") >= pl.col("bb_lower"))
     reclaim_short = prev_upper.is_finite() & (prev_close > prev_upper) & (pl.col("close") <= pl.col("bb_upper"))
 
-    long_cond = (
-        pl.col("bb_lower").is_finite()
-        & width_ok
-        & reclaim_long
-        & (pl.col("close") > pl.col("open"))
-        & _no_recent_expr(reclaim_long, lookback)
-        & build_filter_expr(spec.filters, "LONG")
-    )
-    short_cond = (
-        pl.col("bb_upper").is_finite()
-        & width_ok
-        & reclaim_short
-        & (pl.col("close") < pl.col("open"))
-        & _no_recent_expr(reclaim_short, lookback)
-        & build_filter_expr(spec.filters, "SHORT")
-    )
+    long_cond = (pl.col("bb_lower").is_finite() & width_ok & reclaim_long & (pl.col("close") > pl.col("open")) & _no_recent_expr(reclaim_long, lookback) & build_filter_expr(spec.filters, "LONG"))
+    short_cond = (pl.col("bb_upper").is_finite() & width_ok & reclaim_short & (pl.col("close") < pl.col("open")) & _no_recent_expr(reclaim_short, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
     annotated = calc.with_columns(
         pl.when(long_cond)
