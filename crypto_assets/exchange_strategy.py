@@ -132,8 +132,7 @@ def add_bollinger(df: pl.DataFrame, length: int = BB_LEN, std_mult: float = BB_S
         .with_columns(pl.when(pl.col("bb_middle") > 0)
             .then((pl.col("bb_upper") - pl.col("bb_lower")) / pl.col("bb_middle")).otherwise(None).alias("bb_width"),
             pl.when((pl.col("bb_upper") - pl.col("bb_lower")) > 0)
-            .then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b"))
-    )
+            .then((pl.col(source_col) - pl.col("bb_lower")) / (pl.col("bb_upper") - pl.col("bb_lower"))).otherwise(None).alias("bb_pct_b")))
 
 
 def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, prefix: str = "dc") -> pl.DataFrame:
@@ -141,53 +140,24 @@ def add_donchian(df: pl.DataFrame, length: int = DC_LEN, shift_bars: int = 0, pr
     high_src = pl.col("high").shift(shift_bars) if shift_bars > 0 else pl.col("high")
     low_src = pl.col("low").shift(shift_bars) if shift_bars > 0 else pl.col("low")
     return (
-        df.with_columns(
-            high_src.rolling_max(window_size=length).alias(f"{prefix}_upper"),
-            low_src.rolling_min(window_size=length).alias(f"{prefix}_lower"),
-        )
-        .with_columns(
-            ((pl.col(f"{prefix}_upper") + pl.col(f"{prefix}_lower")) / 2.0).alias(f"{prefix}_middle")
-        )
-    )
+        df.with_columns(high_src.rolling_max(window_size=length).alias(f"{prefix}_upper"), low_src.rolling_min(window_size=length).alias(f"{prefix}_lower"),)
+        .with_columns(((pl.col(f"{prefix}_upper") + pl.col(f"{prefix}_lower")) / 2.0).alias(f"{prefix}_middle")))
 
 
 def add_vwap(df: pl.DataFrame) -> pl.DataFrame:
     typical_x_vol = ((pl.col("high") + pl.col("low") + pl.col("close")) / 3.0) * pl.col("volume")
     cum_vol_day = pl.col("volume").cum_sum().over("day")
-    return df.with_columns(
-        pl.when(cum_vol_day > 0)
-        .then(typical_x_vol.cum_sum().over("day") / cum_vol_day)
-        .otherwise(None)
-        .alias("vwap")
-    )
+    return df.with_columns(pl.when(cum_vol_day > 0).then(typical_x_vol.cum_sum().over("day") / cum_vol_day).otherwise(None).alias("vwap"))
 
 
-def add_smoothed_ha(
-    df: pl.DataFrame,
-    length: int = SHA_LEN,
-    atr_len: int = SHA_ATR_LEN,
-    atr_mult: float = SHA_ATR_MULT,
-    min_buffer_pct: float = SHA_MIN_BUFFER_PCT,
-) -> pl.DataFrame:
+def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_ATR_LEN, atr_mult: float = SHA_ATR_MULT, min_buffer_pct: float = SHA_MIN_BUFFER_PCT) -> pl.DataFrame:
     """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
-    clean = df.with_columns(
-        [pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close")]
-    ).drop_nulls(subset=["open", "high", "low", "close"])
+    clean = df.with_columns([pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close")]).drop_nulls(subset=["open", "high", "low", "close"])
 
     if clean.height == 0:
-        return clean.with_columns(
-            *[
-                pl.Series(name, [], dtype=pl.Float64)
-                for name in (
-                    "sha_open", "sha_high", "sha_low", "sha_close",
-                    "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear",
-                )
-            ]
-        )
+        return clean.with_columns(*[pl.Series(name, [], dtype=pl.Float64) for name in ("sha_open", "sha_high", "sha_low", "sha_close", "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear")])
 
-    sm = clean.select(
-        *[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")]
-    )
+    sm = clean.select(*[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")])
     o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
     raw_c = clean["close"].to_list()
     atr_list = add_atr(clean, length=atr_len, out_col="_sha_atr")["_sha_atr"].to_list()
@@ -241,12 +211,7 @@ def add_smoothed_ha(
     )
 
 
-def add_bar_metrics(
-    df: pl.DataFrame,
-    candle_minutes: int,
-    atr_col: str = "sha_atr",
-    atr_len: int = SHA_ATR_LEN,
-) -> pl.DataFrame:
+def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_atr", atr_len: int = SHA_ATR_LEN) -> pl.DataFrame:
     """Gyertya-, volumen- és likviditási mutatók; hiányzó opcionális oszlopokat None-ként pótol."""
     vol_win_1h = max(1, 60 // candle_minutes)
     vol_win_4h = max(1, 240 // candle_minutes)
@@ -257,19 +222,9 @@ def add_bar_metrics(
     atr_expr = pl.col(atr_col)
 
     exprs: list[pl.Expr] = [
-        pl.when((atr_expr > 0) & atr_expr.is_finite())
-        .then(bar_body / atr_expr)
-        .otherwise(None)
-        .alias("body_atr"),
-        pl.when((bar_range > 0) & bar_range.is_finite())
-        .then(bar_body / bar_range)
-        .otherwise(None)
-        .alias("body_ratio"),
-        pl.when((bar_range > 0) & bar_range.is_finite())
-        .then((pl.col("close") - pl.col("low")) / bar_range)
-        .otherwise(None)
-        .alias("clv"),
-    ]
+        pl.when((atr_expr > 0) & atr_expr.is_finite()).then(bar_body / atr_expr).otherwise(None).alias("body_atr"),
+        pl.when((bar_range > 0) & bar_range.is_finite()).then(bar_body / bar_range).otherwise(None).alias("body_ratio"),
+        pl.when((bar_range > 0) & bar_range.is_finite()).then((pl.col("close") - pl.col("low")) / bar_range).otherwise(None).alias("clv")]
 
     if "volume" in out.columns:
         avg_1h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_1h)
