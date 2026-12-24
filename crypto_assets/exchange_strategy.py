@@ -438,7 +438,7 @@ def eval_bb_reversion(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int,
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(sig_df, spec, lambda r: {"bb_len": bb_len, "bb_std": bb_std, "atr_len": atr_len, "atr": _opt_float(r.get("atr")), "bb_middle": _opt_float(r.get("bb_middle")), "bb_width": _opt_float(r.get("bb_width")) "bb_pct_b": _opt_float(r.get("bb_pct_b"))})
+    return _collect_signals(sig_df, spec, lambda r: {"bb_len": bb_len, "bb_std": bb_std, "atr_len": atr_len, "atr": _opt_float(r.get("atr")), "bb_middle": _opt_float(r.get("bb_middle")), "bb_width": _opt_float(r.get("bb_width")), "bb_pct_b": _opt_float(r.get("bb_pct_b"))})
 
 
 def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
