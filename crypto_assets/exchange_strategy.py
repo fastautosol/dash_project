@@ -1,4 +1,4 @@
-# 2026.12.24  12.00 — Tiszta Polars indikátorok, szűrők és vektorizált stratégia-registry
+# 2026.12.24  14.00 — Tiszta Polars indikátorok, szűrők és vektorizált stratégia-registry
 from __future__ import annotations
 
 from dataclasses import dataclass
