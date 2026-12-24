@@ -8,7 +8,6 @@ import os
 import threading
 import time
 import urllib.request
-
 import polars as pl
 
 from crypto_assets.exchange_data import (BYBIT_DATA, MEXC_DATA, ExchangeDataClient, TZ_BUDAPEST, _get_duck_conn, _pg_pl, _safe_symbols, _sql_lit, fmt_price, fmt_vol)
