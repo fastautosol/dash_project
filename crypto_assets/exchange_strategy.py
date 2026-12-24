@@ -319,12 +319,7 @@ def _sha50_min_bars(spec: StrategySpec, candle_minutes: int) -> int:
     return max(atr_len * 2, vol_win_4h + 2)
 
 
-def eval_sha50_band_flip(
-    df: pl.DataFrame,
-    spec: StrategySpec,
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def eval_sha50_band_flip(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     sha_len = int(spec.params.get("sha_len", SHA_LEN))
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
     atr_mult = float(spec.params.get("atr_mult", SHA_ATR_MULT))
@@ -338,72 +333,24 @@ def eval_sha50_band_flip(
     base = add_bar_metrics(base, candle_minutes=candle_minutes, atr_col="sha_atr", atr_len=atr_len)
 
     if last_only:
-        pre_ok = base.tail(1).filter(
-            (build_filter_expr(spec.filters, "LONG") & (pl.col("close") > pl.col("open")))
-            | (build_filter_expr(spec.filters, "SHORT") & (pl.col("close") < pl.col("open")))
-        )
+        pre_ok = base.tail(1).filter((build_filter_expr(spec.filters, "LONG") & (pl.col("close") > pl.col("open"))) | (build_filter_expr(spec.filters, "SHORT") & (pl.col("close") < pl.col("open"))))
         if pre_ok.height == 0:
             return []
 
-    calc = add_smoothed_ha(
-        base,
-        length=sha_len,
-        atr_len=atr_len,
-        atr_mult=atr_mult,
-        min_buffer_pct=min_buffer_pct,
-    )
-
+    calc = add_smoothed_ha(base, length=sha_len, atr_len=atr_len, atr_mult=atr_mult, min_buffer_pct=min_buffer_pct)
     bull_now = pl.col("sha_band_bull").is_finite()
     bear_now = pl.col("sha_band_bear").is_finite()
-    bands_ok = (
-        pl.col("sha_high").is_finite()
-        & pl.col("sha_low").is_finite()
-        & pl.col("sha_buffer").is_finite()
-    )
+    bands_ok = (pl.col("sha_high").is_finite() & pl.col("sha_low").is_finite() & pl.col("sha_buffer").is_finite())
 
-    long_cond = (
-        pl.col("sha_band_bear").shift(1).is_finite()
-        & bull_now
-        & bands_ok
-        & (pl.col("close") > pl.col("open"))
-        & _no_recent_expr(bull_now, lookback)
-        & build_filter_expr(spec.filters, "LONG")
-    )
-    short_cond = (
-        pl.col("sha_band_bull").shift(1).is_finite()
-        & bear_now
-        & bands_ok
-        & (pl.col("close") < pl.col("open"))
-        & _no_recent_expr(bear_now, lookback)
-        & build_filter_expr(spec.filters, "SHORT")
-    )
+    long_cond = (pl.col("sha_band_bear").shift(1).is_finite() & bull_now & bands_ok & (pl.col("close") > pl.col("open")) & _no_recent_expr(bull_now, lookback) & build_filter_expr(spec.filters, "LONG"))
+    short_cond = (pl.col("sha_band_bull").shift(1).is_finite() & bear_now & bands_ok & (pl.col("close") < pl.col("open")) & _no_recent_expr(bear_now, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
-    annotated = calc.with_columns(
-        pl.when(long_cond)
-        .then(pl.lit("LONG"))
-        .when(short_cond)
-        .then(pl.lit("SHORT"))
-        .otherwise(None)
-        .alias("side")
-    ).with_columns(
-        pl.when(pl.col("side") == "LONG")
-        .then(pl.col("sha_high"))
-        .otherwise(pl.col("sha_low"))
-        .alias("trigger_level")
-    )
+    annotated = calc.with_columns(pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side"))
+    .with_columns(pl.when(pl.col("side") == "LONG").then(pl.col("sha_high")).otherwise(pl.col("sha_low")).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(
-        sig_df,
-        spec,
-        lambda r: {
-            "sha_len": sha_len,
-            "atr_len": atr_len,
-            "atr": _opt_float(r.get("sha_atr")),
-            "buffer": _opt_float(r.get("sha_buffer")),
-        },
-    )
+    return _collect_signals(sig_df, spec, lambda r: {"sha_len": sha_len, "atr_len": atr_len, "atr": _opt_float(r.get("sha_atr")), "buffer": _opt_float(r.get("sha_buffer"))})
 
 
 def _format_sha50_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
@@ -418,12 +365,7 @@ def _donchian_min_bars(spec: StrategySpec, candle_minutes: int) -> int:
     return max(dc_len + 2, atr_len * 2, vol_win_4h + 2)
 
 
-def eval_donchian_breakout(
-    df: pl.DataFrame,
-    spec: StrategySpec,
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def eval_donchian_breakout(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     dc_len = int(spec.params.get("dc_len", DC_LEN))
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
     ema_len = int(spec.params.get("ema_len", EMA_LEN))
@@ -440,24 +382,8 @@ def eval_donchian_breakout(
     prev_lower = pl.col("dc_brk_lower").shift(1)
     prev_close = pl.col("close").shift(1)
 
-    long_cond = (
-        pl.col("dc_brk_upper").is_finite()
-        & prev_upper.is_finite()
-        & above
-        & (prev_close <= prev_upper)
-        & (pl.col("close") > pl.col("open"))
-        & _no_recent_expr(above, lookback)
-        & build_filter_expr(spec.filters, "LONG")
-    )
-    short_cond = (
-        pl.col("dc_brk_lower").is_finite()
-        & prev_lower.is_finite()
-        & below
-        & (prev_close >= prev_lower)
-        & (pl.col("close") < pl.col("open"))
-        & _no_recent_expr(below, lookback)
-        & build_filter_expr(spec.filters, "SHORT")
-    )
+    long_cond = (pl.col("dc_brk_upper").is_finite() & prev_upper.is_finite() & above & (prev_close <= prev_upper) & (pl.col("close") > pl.col("open")) & _no_recent_expr(above, lookback) & build_filter_expr(spec.filters, "LONG"))
+    short_cond = (pl.col("dc_brk_lower").is_finite() & prev_lower.is_finite() & below & (prev_close >= prev_lower) & (pl.col("close") < pl.col("open")) & _no_recent_expr(below, lookback) & build_filter_expr(spec.filters, "SHORT"))
 
     annotated = calc.with_columns(
         pl.when(long_cond)
