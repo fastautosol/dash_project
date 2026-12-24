@@ -230,29 +230,14 @@ def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_a
         avg_1h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_1h)
         avg_4h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_4h)
         exprs.extend([
-            pl.when((avg_1h > 0) & avg_1h.is_finite())
-            .then(pl.col("volume") / avg_1h)
-            .otherwise(None)
-            .alias("vol_ratio"),
-            pl.when((avg_4h > 0) & avg_4h.is_finite())
-            .then(pl.col("volume") / avg_4h)
-            .otherwise(None)
-            .alias("vol_ratio_4h"),
-        ])
+            pl.when((avg_1h > 0) & avg_1h.is_finite()).then(pl.col("volume") / avg_1h).otherwise(None).alias("vol_ratio"),
+            pl.when((avg_4h > 0) & avg_4h.is_finite()).then(pl.col("volume") / avg_4h).otherwise(None).alias("vol_ratio_4h")])
     else:
-        exprs.extend([
-            pl.lit(None, dtype=pl.Float64).alias("vol_ratio"),
-            pl.lit(None, dtype=pl.Float64).alias("vol_ratio_4h"),
-        ])
+        exprs.extend([pl.lit(None, dtype=pl.Float64).alias("vol_ratio"), pl.lit(None, dtype=pl.Float64).alias("vol_ratio_4h")])
 
     if "bid" in out.columns and "ask" in out.columns:
         mid = (pl.col("ask") + pl.col("bid")) / 2.0
-        exprs.append(
-            pl.when((mid > 0) & mid.is_finite())
-            .then(((pl.col("ask") - pl.col("bid")) / mid) * 10000.0)
-            .otherwise(None)
-            .alias("spread_bps")
-        )
+        exprs.append(pl.when((mid > 0) & mid.is_finite()).then(((pl.col("ask") - pl.col("bid")) / mid) * 10000.0).otherwise(None).alias("spread_bps"))
     else:
         exprs.append(pl.lit(None, dtype=pl.Float64).alias("spread_bps"))
 
@@ -264,13 +249,7 @@ def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_a
 
 def add_chart_indicators(df: pl.DataFrame) -> pl.DataFrame:
     """Egységes indikátor-készlet a Dash chartokhoz (drift-mentes paraméterekkel)."""
-    out = add_smoothed_ha(
-        df,
-        length=SHA_LEN,
-        atr_len=SHA_ATR_LEN,
-        atr_mult=SHA_ATR_MULT,
-        min_buffer_pct=SHA_MIN_BUFFER_PCT,
-    )
+    out = add_smoothed_ha(df, length=SHA_LEN, atr_len=SHA_ATR_LEN, atr_mult=SHA_ATR_MULT, min_buffer_pct=SHA_MIN_BUFFER_PCT)
     out = add_sma(out, length=SMA_LEN, out_col="sma50")
     out = add_ema(out, length=EMA_LEN, out_col="ema50")
     out = add_bollinger(out, length=BB_LEN, std_mult=BB_STD)
@@ -290,11 +269,7 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
     if filters.min_turnover_24h is not None:
         _and(pl.col("turnover24h").is_finite() & (pl.col("turnover24h") >= float(filters.min_turnover_24h)))
     if filters.max_spread_bps is not None:
-        _and(
-            pl.col("spread_bps").is_finite()
-            & (pl.col("spread_bps") >= 0.0)
-            & (pl.col("spread_bps") <= float(filters.max_spread_bps))
-        )
+        _and(pl.col("spread_bps").is_finite() & (pl.col("spread_bps") >= 0.0) & (pl.col("spread_bps") <= float(filters.max_spread_bps)))
     if filters.min_vol_ratio_1h is not None:
         _and(pl.col("vol_ratio").is_finite() & (pl.col("vol_ratio") >= float(filters.min_vol_ratio_1h)))
     if filters.min_vol_ratio_4h is not None:
@@ -313,11 +288,7 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
     return cond
 
 
-def _collect_signals(
-    sig_df: pl.DataFrame,
-    spec: StrategySpec,
-    meta_fn: Callable[[dict[str, Any]], dict[str, Any]],
-) -> list[dict[str, Any]]:
+def _collect_signals(sig_df: pl.DataFrame, spec: StrategySpec, meta_fn: Callable[[dict[str, Any]], dict[str, Any]]) -> list[dict[str, Any]]:
     if sig_df.height == 0:
         return []
 
