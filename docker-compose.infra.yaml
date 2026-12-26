@@ -99,9 +99,6 @@ volumes:
   postgresql-data:
     external: true
     name: dwlrq6pww0hp7vthv3g7d8r2_postgresql-data
-  crucix-runs:
-    external: true
-    name: dwlrq6pww0hp7vthv3g7d8r2_crucix-runs
 
 networks:
   n8n-shared-net:
