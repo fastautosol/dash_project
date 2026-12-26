@@ -18,7 +18,6 @@ services:
       DB_NAME: ${POSTGRES_DB:-n8n}
       DB_USER: ${SERVICE_USER_POSTGRES}
       DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
-      CRUCIX_API_URL: http://crucix:3117/api/data
       PYTHONUNBUFFERED: "1"
       TZ: ${TZ:-Europe/Berlin}
       UVICORN_WORKERS: 1
@@ -90,9 +89,6 @@ services:
       DB_NAME: ${POSTGRES_DB:-n8n}
       DB_USER: ${SERVICE_USER_POSTGRES}
       DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
-      SHOPIFY_LINK_SHOPIFY_ETL: ${SHOPIFY_LINK_SHOPIFY_ETL:-https://checkout.fastautosol.com}
-      SHOPIFY_LINK_N8N_RAG: ${SHOPIFY_LINK_N8N_RAG:-https://checkout.fastautosol.com}
-      SHOPIFY_LINK_BYBIT_CHARTS: ${SHOPIFY_LINK_BYBIT_CHARTS:-https://checkout.fastautosol.com}
       PYTHONUNBUFFERED: "1"
       TZ: ${TZ:-Europe/Berlin}
       UVICORN_WORKERS: 1
