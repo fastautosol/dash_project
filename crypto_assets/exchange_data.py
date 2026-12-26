@@ -1,4 +1,4 @@
-# 2026.12.24  18.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
+# 2026.12.26  18.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
 from __future__ import annotations
 from dataclasses import dataclass
 import math
