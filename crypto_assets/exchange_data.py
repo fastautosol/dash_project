@@ -26,7 +26,7 @@ SYMBOLS_LOOKBACK_HRS = int(os.getenv("SYMBOLS_LOOKBACK_HRS", "24"))
 
 SHA_LEN              = 50
 SHA_ATR_LEN          = 50
-SHA_ATR_MULT         = 0.7
+SHA_ATR_MULT         = 0.5
 SHA_MIN_BUFFER_PCT   = 0.0
 
 EMA_LEN              = 50
