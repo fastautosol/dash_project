@@ -3,29 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from typing import Any, Callable
-
 import polars as pl
 
-from crypto_assets.exchange_data import (
-    BB_LEN,
-    BB_STD,
-    DC_LEN,
-    EMA_LEN,
-    SHA_ATR_LEN,
-    SHA_ATR_MULT,
-    SHA_LEN,
-    SHA_MIN_BUFFER_PCT,
-    add_atr,
-    add_bar_metrics,
-    add_bollinger,
-    add_donchian,
-    add_ema,
-    add_smoothed_ha,
-    fmt_opt,
-    fmt_pct_ratio,
-    no_recent_expr,
-    opt_float,
-)
+from crypto_assets.exchange_data import (BB_LEN, BB_STD, DC_LEN, EMA_LEN, SHA_ATR_LEN, SHA_ATR_MULT, SHA_LEN, SHA_MIN_BUFFER_PCT,
+    add_atr, add_bar_metrics, add_bollinger, add_donchian, add_ema, add_smoothed_ha, fmt_opt, fmt_pct_ratio, no_recent_expr, opt_float)
 
 DEFAULT_ACTIVE_STRATEGIES: tuple[str, ...] = ("sha50_band_flip",)
 DEFAULT_COOLDOWN_SEC = 1800
@@ -95,26 +76,11 @@ _IMPULSE_FILTER = replace(
     min_body_ratio=0.50,
     min_clv=0.65,
     require_ema50=True,
-    clean_lookback=4,
-)
+    clean_lookback=4)
 
 
-def _spec(
-    strategy_id: str,
-    label: str,
-    *,
-    params: dict[str, Any],
-    prepare: PrepareFn,
-    rules: RulesFn,
-    meta: MetaFn,
-    format_extra: MetaFmtFn,
-    min_ind_bars: MinIndBarsFn,
-    base_filter: FilterConfig = _BASE_FILTER,
-    cooldown_sec: int = DEFAULT_COOLDOWN_SEC,
-    opposite_cooldown_sec: int = DEFAULT_OPPOSITE_COOLDOWN_SEC,
-    require_candle_dir: bool = True,
-    **filter_overrides: Any,
-) -> StrategySpec:
+def _spec(strategy_id: str, label: str, *, params: dict[str, Any], prepare: PrepareFn, rules: RulesFn, meta: MetaFn, format_extra: MetaFmtFn, min_ind_bars: MinIndBarsFn, 
+          base_filter: FilterConfig = _BASE_FILTER, cooldown_sec: int = DEFAULT_COOLDOWN_SEC, opposite_cooldown_sec: int = DEFAULT_OPPOSITE_COOLDOWN_SEC, require_candle_dir: bool = True, **filter_overrides: Any) -> StrategySpec:
     return StrategySpec(
         id=strategy_id,
         label=label,
@@ -127,8 +93,7 @@ def _spec(
         format_extra=format_extra,
         cooldown_sec=cooldown_sec,
         opposite_cooldown_sec=opposite_cooldown_sec,
-        require_candle_dir=require_candle_dir,
-    )
+        require_candle_dir=require_candle_dir)
 
 
 def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
@@ -141,11 +106,7 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
     if filters.min_turnover_24h is not None:
         _and(pl.col("turnover24h").is_finite() & (pl.col("turnover24h") >= float(filters.min_turnover_24h)))
     if filters.max_spread_bps is not None:
-        _and(
-            pl.col("spread_bps").is_finite()
-            & (pl.col("spread_bps") >= 0.0)
-            & (pl.col("spread_bps") <= float(filters.max_spread_bps))
-        )
+        _and(pl.col("spread_bps").is_finite() & (pl.col("spread_bps") >= 0.0) & (pl.col("spread_bps") <= float(filters.max_spread_bps)))
     if filters.min_vol_ratio_1h is not None:
         _and(pl.col("vol_ratio").is_finite() & (pl.col("vol_ratio") >= float(filters.min_vol_ratio_1h)))
     if filters.min_vol_ratio_4h is not None:
@@ -164,11 +125,7 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
     return cond
 
 
-def _collect_signals(
-    sig_df: pl.DataFrame,
-    spec: StrategySpec,
-    meta_fn: Callable[[dict[str, Any]], dict[str, Any]],
-) -> list[dict[str, Any]]:
+def _collect_signals(sig_df: pl.DataFrame, spec: StrategySpec, meta_fn: Callable[[dict[str, Any]], dict[str, Any]]) -> list[dict[str, Any]]:
     if sig_df.height == 0:
         return []
 
@@ -193,12 +150,7 @@ def _collect_signals(
 
 
 # --- Közös kiértékelő sablon ---
-def evaluate_rule_strategy(
-    df: pl.DataFrame,
-    spec: StrategySpec,
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def evaluate_rule_strategy(df: pl.DataFrame, spec: StrategySpec, candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     atr_len = int(spec.params.get("atr_len", SHA_ATR_LEN))
     lookback = max(0, int(spec.filters.clean_lookback))
 
@@ -227,66 +179,39 @@ def evaluate_rule_strategy(
     short_cond = (rules.short_cond & short_dir & no_recent_expr(lb_short, lookback) & short_flt).fill_null(False)
 
     annotated = calc.with_columns(
-        pl.when(long_cond)
-        .then(pl.lit("LONG"))
-        .when(short_cond)
-        .then(pl.lit("SHORT"))
-        .otherwise(None)
-        .alias("side")
+        pl.when(long_cond).then(pl.lit("LONG")).when(short_cond).then(pl.lit("SHORT")).otherwise(None).alias("side")
     ).with_columns(
-        pl.when(pl.col("side") == "LONG")
-        .then(rules.long_trigger)
-        .otherwise(rules.short_trigger)
-        .alias("trigger_level")
-    )
+        pl.when(pl.col("side") == "LONG").then(rules.long_trigger).otherwise(rules.short_trigger).alias("trigger_level"))
 
     target = annotated.tail(1) if last_only else annotated
     sig_df = target.filter(pl.col("side").is_not_null())
-    return _collect_signals(
-        sig_df,
-        spec,
-        lambda r: {
-            "atr_len": atr_len,
-            "atr": opt_float(r.get("atr")),
-            **spec.meta(r, spec.params),
-        },
-    )
+    return _collect_signals(sig_df, spec, lambda r: {"atr_len": atr_len, "atr": opt_float(r.get("atr")), **spec.meta(r, spec.params)})
 
 
 # --- Stratégia-definíciók ---
 def _prepare_sha50(df: pl.DataFrame, p: dict[str, Any]) -> pl.DataFrame:
-    return add_smoothed_ha(
-        df,
+    return add_smoothed_ha(df,
         length=int(p.get("sha_len", SHA_LEN)),
         atr_len=int(p.get("atr_len", SHA_ATR_LEN)),
         atr_mult=float(p.get("atr_mult", SHA_ATR_MULT)),
-        min_buffer_pct=float(p.get("min_buffer_pct", SHA_MIN_BUFFER_PCT)),
-    )
+        min_buffer_pct=float(p.get("min_buffer_pct", SHA_MIN_BUFFER_PCT)))
 
 
 def _rules_sha50(_p: dict[str, Any]) -> RuleSet:
     bull_now = pl.col("sha_band_bull").is_finite()
     bear_now = pl.col("sha_band_bear").is_finite()
-    bands_ok = (
-        pl.col("sha_high").is_finite()
-        & pl.col("sha_low").is_finite()
-        & pl.col("sha_buffer").is_finite()
-    )
+    bands_ok = (pl.col("sha_high").is_finite() & pl.col("sha_low").is_finite() & pl.col("sha_buffer").is_finite())
     return RuleSet(
         long_cond=pl.col("sha_band_bear").shift(1).is_finite() & bull_now & bands_ok,
         short_cond=pl.col("sha_band_bull").shift(1).is_finite() & bear_now & bands_ok,
         long_trigger=pl.col("sha_high"),
         short_trigger=pl.col("sha_low"),
         lookback_long=bull_now,
-        lookback_short=bear_now,
-    )
+        lookback_short=bear_now)
 
 
 def _meta_sha50(r: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "sha_len": int(p.get("sha_len", SHA_LEN)),
-        "buffer": opt_float(r.get("sha_buffer")),
-    }
+    return {"sha_len": int(p.get("sha_len", SHA_LEN)), "buffer": opt_float(r.get("sha_buffer"))}
 
 
 def _format_sha50_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
@@ -309,16 +234,14 @@ def _rules_donchian(_p: dict[str, Any]) -> RuleSet:
         long_trigger=pl.col("dc_brk_upper"),
         short_trigger=pl.col("dc_brk_lower"),
         lookback_long=above,
-        lookback_short=below,
-    )
+        lookback_short=below)
 
 
 def _meta_donchian(r: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
     return {
         "dc_len": int(p.get("dc_len", DC_LEN)),
         "dc_upper": opt_float(r.get("dc_brk_upper")),
-        "dc_lower": opt_float(r.get("dc_brk_lower")),
-    }
+        "dc_lower": opt_float(r.get("dc_brk_lower"))}
 
 
 def _format_donchian_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
@@ -344,8 +267,7 @@ def _rules_bb(p: dict[str, Any]) -> RuleSet:
         long_trigger=pl.col("bb_lower"),
         short_trigger=pl.col("bb_upper"),
         lookback_long=reclaim_long,
-        lookback_short=reclaim_short,
-    )
+        lookback_short=reclaim_short)
 
 
 def _meta_bb(r: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
@@ -354,8 +276,7 @@ def _meta_bb(r: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         "bb_std": float(p.get("bb_std", BB_STD)),
         "bb_middle": opt_float(r.get("bb_middle")),
         "bb_width": opt_float(r.get("bb_width")),
-        "bb_pct_b": opt_float(r.get("bb_pct_b")),
-    }
+        "bb_pct_b": opt_float(r.get("bb_pct_b"))}
 
 
 def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
@@ -368,16 +289,8 @@ def _format_bb_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Call
 STRATEGIES: dict[str, StrategySpec] = {
     s.id: s
     for s in (
-        _spec(
-            "sha50_band_flip",
-            "IMPULSE",
-            params={
-                "sha_len": SHA_LEN,
-                "atr_len": SHA_ATR_LEN,
-                "atr_mult": SHA_ATR_MULT,
-                "min_buffer_pct": SHA_MIN_BUFFER_PCT,
-                "ema_len": EMA_LEN,
-            },
+        _spec("sha50_band_flip", "IMPULSE",
+            params={"sha_len": SHA_LEN, "atr_len": SHA_ATR_LEN, "atr_mult": SHA_ATR_MULT, "min_buffer_pct": SHA_MIN_BUFFER_PCT, "ema_len": EMA_LEN},
             prepare=_prepare_sha50,
             rules=_rules_sha50,
             meta=_meta_sha50,
@@ -390,9 +303,7 @@ STRATEGIES: dict[str, StrategySpec] = {
             min_body_ratio=0.55,
             min_clv=0.70,
         ),
-        _spec(
-            "donchian_breakout",
-            "DONCHIAN",
+        _spec("donchian_breakout", "DONCHIAN",
             params={"dc_len": DC_LEN, "atr_len": SHA_ATR_LEN, "ema_len": EMA_LEN},
             prepare=_prepare_donchian,
             rules=_rules_donchian,
@@ -401,9 +312,7 @@ STRATEGIES: dict[str, StrategySpec] = {
             min_ind_bars=lambda p: max(int(p.get("dc_len", DC_LEN)) + 2, int(p.get("atr_len", SHA_ATR_LEN)) * 2),
             base_filter=_IMPULSE_FILTER,
         ),
-        _spec(
-            "bb_reversion",
-            "BB REV",
+        _spec("bb_reversion", "BB REV",
             params={"bb_len": BB_LEN, "bb_std": BB_STD, "atr_len": SHA_ATR_LEN, "min_bb_width": 0.01},
             prepare=_prepare_bb,
             rules=_rules_bb,
@@ -425,12 +334,7 @@ def resolve_strategies(strategy_ids: tuple[str, ...] | list[str]) -> list[Strate
     return resolved
 
 
-def evaluate_strategies(
-    df_norm: pl.DataFrame,
-    specs: list[StrategySpec],
-    candle_minutes: int,
-    last_only: bool = True,
-) -> list[dict[str, Any]]:
+def evaluate_strategies(df_norm: pl.DataFrame, specs: list[StrategySpec], candle_minutes: int, last_only: bool = True) -> list[dict[str, Any]]:
     """Normalizált OHLCV DataFrame-en lefuttatja a megadott stratégiákat (live + offline paritás)."""
     signals: list[dict[str, Any]] = []
     for spec in specs:
@@ -440,16 +344,8 @@ def evaluate_strategies(
     return signals
 
 
-def format_signal_message(
-    sig: dict[str, Any],
-    spec: StrategySpec,
-    exchange_label: str,
-    symbol: str,
-    timeframe: str,
-    time_cet: str,
-    price_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".4f"),
-    vol_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".0f"),
-) -> str:
+def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_label: str, symbol: str, timeframe: str, time_cet: str,
+    price_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".4f"), vol_fmt: Callable[[float | None], str] = lambda v: fmt_opt(v, ".0f")) -> str:
     side = sig["side"]
     icon = "🟢" if side == "LONG" else "🔴"
     meta = sig.get("meta") or {}
@@ -458,8 +354,7 @@ def format_signal_message(
     extra = (
         spec.format_extra(sig["trigger_level"], meta, price_fmt)
         if spec.format_extra
-        else f"Ref: {price_fmt(sig['trigger_level'])}"
-    )
+        else f"Ref: {price_fmt(sig['trigger_level'])}")
 
     return (
         f"{icon} {exchange_label} {timeframe} {side} {spec.label} | {symbol}\n"
@@ -468,5 +363,4 @@ def format_signal_message(
         f"({fmt_pct_ratio(sig.get('body_ratio'))} | CLV {fmt_pct_ratio(sig.get('clv'))})\n"
         f"Vol: {fmt_opt(sig.get('vol_ratio'), '.2f', 'x')} (1h) / {fmt_opt(sig.get('vol_ratio_4h'), '.2f', 'x')} (4h) "
         f"| Spread: {fmt_opt(sig.get('spread_bps'), '.1f', ' bps')} | 24h: {vol_fmt(sig.get('turnover24h'))}\n"
-        f"Time (CET): {time_cet}"
-    )
+        f"Time (CET): {time_cet}")
