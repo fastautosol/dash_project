@@ -1,4 +1,4 @@
-# 2026.11.30  18.00
+# 2026.12.26  18.00
 from pathlib import Path
 import re
 
@@ -9,37 +9,37 @@ ASSETS_DIR = BASE_DIR / "media_assets"
 MODELS = [
     {
         "id": "model1", "name": "Amara Vance", "niche": "Luxury Travel & Private Diaries",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-1",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-1",
         "caption": "My favorite moments never make it to Instagram... saved the full uncensored set for my VIPs below ✨",
     },
     {
         "id": "model2", "name": "Sofia Vega", "niche": "Mediterranean Sun & Late Nights",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-3",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-3",
         "caption": "Always chasing warm weather and golden hours. Come see what happened after the camera turned off 🤍",
     },
     {
         "id": "model3", "name": "Sienna Brooks", "niche": "City Escapes & Afterhours",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-5",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-5",
         "caption": "Just a little sneak peek from my camera roll—the rest of this shoot is waiting in my private gallery 👀",
     },
     {
         "id": "model4", "name": "Zoe Wilder", "niche": "Beach Days & Island Life",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-4",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-4",
         "caption": "Salt air, sun-kissed skin, and a private folder full of photos too bold for public feeds 🌴",
     },
     {
         "id": "model5", "name": "Maya Lin", "niche": "Pilates, Coffee & City Nights",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-2",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-2",
         "caption": "Soft mornings and wild nights. Unlock my private feed to see the uncut version of this set 🖤",
     },
     {
         "id": "model6", "name": "Chloe Throne", "niche": "Resort Life & VIP Access",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-6",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-6",
         "caption": "Caught in the moment. If you like this preview, you’re going to love the full collection on my VIP page ✨",
     },
     {
         "id": "model7", "name": "Aria Luna", "niche": "Aesthetic Living & Secret Sets",
-        "fanvue": "https://www.fanvue.com/fastmedia.aimodels/fv-7",
+        "fanvue": "https://www.fanvue.com/amara.vance.club/fv-7",
         "caption": "Keeping things a little mysterious here—tap below if you want full access to my private world 💫",
     },
 ]
