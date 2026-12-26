@@ -90,34 +90,7 @@ services:
         max-file: "1"
     networks:
       - n8n-shared-net
-
-
-  crucix:
-    build:
-      context: https://github.com/calesthio/Crucix.git#master
-      dockerfile: Dockerfile
-    container_name: crucix
-    restart: unless-stopped
-    expose:
-      - "3117"
-    environment:
-      PORT: 3117
-      TZ: ${TZ:-Europe/Berlin}
-      REFRESH_INTERVAL_MINUTES: ${CRUCIX_REFRESH_MINUTES:-15}
-    volumes:
-      - crucix-runs:/app/runs
-    mem_limit: 501m
-    cpus: 0.25
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "3m"
-        max-file: "1"
-    networks:
-      n8n-shared-net:
-        aliases:
-          - crucix
-
+      
 
 volumes:
   n8n-data:
