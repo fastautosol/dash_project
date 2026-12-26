@@ -1,4 +1,4 @@
-// 2026.12.23  19.00 — Unified TradingView Lightweight Charts v5.4 Renderer (Europe/Budapest TZ)
+// 2026.12.26  19.00 — Unified TradingView Lightweight Charts v5.4 Renderer (Europe/Budapest TZ)
 (() => {
     
     const chartRegistry = new Map();
