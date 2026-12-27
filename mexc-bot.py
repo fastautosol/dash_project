@@ -55,15 +55,15 @@ TIMEFRAME               = "5m"
 TF_SECONDS              = 300
 
 CRYPTO_UPSERT_INTERVAL  = 15
-CRYPTO_UPSERT_OFFSET    = 5         # :05, : 20, :35, :50
-STOCK_UPSERT_INTERVAL   = 60
-STOCK_UPSERT_OFFSET     = 10
+CRYPTO_UPSERT_OFFSET    = 10        # :10, :25, :40, :55
+STOCK_UPSERT_INTERVAL   = 30
+STOCK_UPSERT_OFFSET     = 15        # :15, :45
 TICKER_INTERVAL         = 60
-TICKER_OFFSET           = 25        # :25
+TICKER_OFFSET           = 30        # :30
+
 CLEANUP_HOURS           = 36
 KEEP_BARS               = 30
 MEM_DIAG_INTERVAL       = 300
-
 CRYPTO_IDLE_TIMEOUT     = 75
 STOCK_IDLE_TIMEOUT      = None
 WS_MAX_AGE              = 14400
