@@ -1,4 +1,4 @@
-# 2026.12.21  19.00 — MEXC Crypto Screener Page
+# 2026.12.27  19.00 — MEXC Crypto Screener Page
 import dash
 from fastapi import APIRouter
 
@@ -40,7 +40,7 @@ CONFIG = ScreenerConfig(
     sl_min=-10.0,
     sl_max=5.0,
     tp_min=1.0,
-    tp_max=15.0,
+    tp_max=25.0,
     fetch_grid_df=lambda: MEXC_DATA.fetch_screener_df(),
     make_position_filter=_make_position_filter,
     get_recent_alerts=MEXC_CRYPTO_ALERT.get_recent_alerts,
