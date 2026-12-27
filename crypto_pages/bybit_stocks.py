@@ -1,4 +1,4 @@
-# 2026.12.21  19.00 — Bybit xStocks (TradFi) Screener Page
+# 2026.12.27  19.00 — Bybit xStocks (TradFi) Screener Page
 import dash
 import polars as pl
 
@@ -67,7 +67,7 @@ CONFIG = ScreenerConfig(
     sl_min=-15.0,
     sl_max=7.0,
     tp_min=1.0,
-    tp_max=15.0,
+    tp_max=25.0,
     fetch_grid_df=_get_filtered_stocks_df,
     make_position_filter=_make_position_filter,
     get_recent_alerts=BYBIT_TRADFI_ALERT.get_recent_alerts,
