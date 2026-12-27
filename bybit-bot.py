@@ -1,4 +1,4 @@
-# 2026.12.23  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
+# 2026.12.27  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
