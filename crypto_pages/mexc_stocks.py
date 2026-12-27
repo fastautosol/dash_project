@@ -1,4 +1,4 @@
-# 2026.12.21  19.00 — MEXC Stocks / TradFi Screener Page
+# 2026.12.27  19.00 — MEXC Stocks / TradFi Screener Page
 import dash
 import polars as pl
 
@@ -44,7 +44,7 @@ CONFIG = ScreenerConfig(
     positions_subtitle="Live MEXC USDT-M Swap",
     closed_subtitle="MEXC Closed PnL",
     empty_grid_msg="Waiting for MEXC TradFi/Stocks market data (bronze.mexc_candles has no tradfi rows)...",
-    chart_refresh_ms=60_000,
+    chart_refresh_ms=30_000,
     default_indicators=["ema50", "vwap"],
     default_qty="1",
     default_sl=2.5,
