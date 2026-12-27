@@ -677,7 +677,7 @@ async def ticker_and_cleanup_loop(ex_rest: ccxtpro.mexc, db: PersistentDB) -> No
         await asyncio.sleep(_next_aligned_delay(TICKER_INTERVAL, TICKER_OFFSET))
 
 
-async def mem_diag_loop(ex_rest: ccxtpro.mexc, crypto_ws: DedicatedWsClient, stock_ws: DedicatedWsClient, ws_tasks: list[asyncio.Task]) -> None:
+async def mem_diag_loop(ws_clients: list[DedicatedWsClient], ws_tasks: list[asyncio.Task]) -> None:
     while True:
         await asyncio.sleep(MEM_DIAG_INTERVAL)
         peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
@@ -689,8 +689,11 @@ async def mem_diag_loop(ex_rest: ccxtpro.mexc, crypto_ws: DedicatedWsClient, sto
             cur_mb = peak_mb
 
         ws_alive = sum(1 for t in ws_tasks if not t.done())
-        log.info("[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d", 
-            cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()), ws_alive, len(ws_tasks))
+        gens = ",".join(f"{c.name}:{c.generation}" for c in ws_clients)
+        log.info(
+            "[MEM] cur=%.1fMB peak=%.1fMB threads=%d tasks=%d ws=%d/%d gen=[%s]",
+            cur_mb, peak_mb, threading.active_count(), len(asyncio.all_tasks()), ws_alive, len(ws_tasks), gens)
+
 
 
 # =========================
@@ -713,8 +716,13 @@ async def main() -> None:
     log.info(f"[INIT] Backfilling last {KEEP_BARS} M5 bars for {len(all_symbols)} pairs...")
     await asyncio.gather(*(backfill_symbol(ex_rest, sym) for sym in all_symbols))
 
-    crypto_ws = DedicatedWsClient(ex_rest, name="CRYPTO", idle_timeout=CRYPTO_IDLE_TIMEOUT, max_age=WS_MAX_AGE)
+    crypto_groups = [state.crypto_active[0::2], state.crypto_active[1::2]]
+    crypto_ws_clients = [
+        DedicatedWsClient(ex_rest, name="CRYPTO-1", idle_timeout=CRYPTO_IDLE_TIMEOUT if crypto_groups[0] else None, max_age=WS_MAX_AGE),
+        DedicatedWsClient(ex_rest, name="CRYPTO-2", idle_timeout=CRYPTO_IDLE_TIMEOUT if crypto_groups[1] else None, max_age=WS_MAX_AGE + WS_CRYPTO2_MAX_AGE_OFFSET),
+    ]
     stock_ws = DedicatedWsClient(ex_rest, name="STOCK", idle_timeout=STOCK_IDLE_TIMEOUT, max_age=WS_MAX_AGE + WS_STOCK_MAX_AGE_OFFSET)
+    all_ws_clients = [*crypto_ws_clients, stock_ws]
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -735,27 +743,28 @@ async def main() -> None:
             log.error(f"[TASK] {t.get_name()} exited unexpectedly")
 
     ws_tasks: list[asyncio.Task] = []
-    for sym in state.crypto_active:
-        t = asyncio.create_task(watch_symbol_loop(crypto_ws, sym, ex_rest, stop_event, WS_CRYPTO_TIMEOUT), name=f"ws-crypto-{sym}")
-        t.add_done_callback(_on_task_done)
-        ws_tasks.append(t)
+    for ws_mgr, group in zip(crypto_ws_clients, crypto_groups):
+        for sym in group:
+            t = asyncio.create_task(watch_symbol_loop(ws_mgr, sym, ex_rest, stop_event, WS_CRYPTO_TIMEOUT), name=f"ws-{ws_mgr.name.lower()}-{sym}")
+            t.add_done_callback(_on_task_done)
+            ws_tasks.append(t)
     for sym in state.stock_active:
         t = asyncio.create_task(watch_symbol_loop(stock_ws, sym, ex_rest, stop_event, WS_STOCK_TIMEOUT), name=f"ws-stock-{sym}")
         t.add_done_callback(_on_task_done)
         ws_tasks.append(t)
 
     tasks: list[asyncio.Task] = [
-        asyncio.create_task(crypto_ws.watchdog_loop(), name="ws-crypto-watchdog"),
-        asyncio.create_task(stock_ws.watchdog_loop(), name="ws-stock-watchdog"),
+        *[asyncio.create_task(c.watchdog_loop(), name=f"ws-{c.name.lower()}-watchdog") for c in all_ws_clients],
         asyncio.create_task(candle_upsert_loop(db, state.crypto_active, CRYPTO_UPSERT_INTERVAL, "CRYPTO", offset_sec=CRYPTO_UPSERT_OFFSET), name="db-crypto-upsert"),
         asyncio.create_task(candle_upsert_loop(db, state.stock_active, STOCK_UPSERT_INTERVAL, "STOCK", offset_sec=STOCK_UPSERT_OFFSET), name="db-stock-upsert"),
         asyncio.create_task(ticker_and_cleanup_loop(ex_rest, db), name="ticker-cleanup-loop"),
-        asyncio.create_task(mem_diag_loop(ex_rest, crypto_ws, stock_ws, ws_tasks), name="mem-diag"),
-        *ws_tasks,
-    ]
+        asyncio.create_task(mem_diag_loop(all_ws_clients, ws_tasks), name="mem-diag"),
+        *ws_tasks]
 
+    crypto_split = "/".join(str(len(g)) for g in crypto_groups)
     log.info(
-        f"[READY] 2 WS clients | Crypto: {len(state.crypto_active)} ({CRYPTO_UPSERT_INTERVAL}s +{CRYPTO_UPSERT_OFFSET}s) | "
+        f"[READY] {len(all_ws_clients)} WS clients | Crypto: {len(state.crypto_active)} ({crypto_split}) "
+        f"({CRYPTO_UPSERT_INTERVAL}s +{CRYPTO_UPSERT_OFFSET}s) | "
         f"Stocks: {len(state.stock_active)} ({STOCK_UPSERT_INTERVAL}s +{STOCK_UPSERT_OFFSET}s) | "
         f"Ticker: {TICKER_INTERVAL}s +{TICKER_OFFSET}s")
 
@@ -763,13 +772,13 @@ async def main() -> None:
         await stop_event.wait()
     finally:
         log.info("[SHUTDOWN] Stopping tasks and closing connections...")
-      
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)    
-        await asyncio.gather(crypto_ws.close(), stock_ws.close(), asyncio.wait_for(ex_rest.close(), timeout=10.0), return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*(c.close() for c in all_ws_clients), asyncio.wait_for(ex_rest.close(), timeout=10.0), return_exceptions=True)
         db.close()
         log.info("[SHUTDOWN] Clean exit.")
+
 
 if __name__ == "__main__":
     asyncio.run(main())
