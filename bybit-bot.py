@@ -27,11 +27,11 @@ log = logging.getLogger("bybit_bot")
 TIMEFRAME              = "3m"
 MIN_LEVERAGE           = 20.0
 
-POLL_INTERVAL          = 30         # :00, :30
+POLL_INTERVAL          = 15         # :00, :15, :30 :45
 UPSERT_OFFSET_SEC      = 0
-STOCK_UPSERT_INTERVAL  = 60         # 60-ra téve TradFi csak :00-kor íródik
+STOCK_UPSERT_INTERVAL  = 30         # 60-ra téve TradFi csak :00-kor íródik
 TICKER_INTERVAL        = 60         # :55 (friss adat a :00-ás upserthez)
-TICKER_OFFSET_SEC      = 55
+TICKER_OFFSET_SEC      = 5
 UNIVERSE_SYNC_INTERVAL = 300
 UNIVERSE_MIN_ENTER     = 1_200_000  # Hiszterézis belépés (USDT / 24h)
 UNIVERSE_MIN_EXIT      = 800_000    # Hiszterézis kilépés (USDT / 24h)
