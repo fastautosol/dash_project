@@ -1,4 +1,4 @@
-# 2026.12.22 19.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
+# 2026.12.27 19.00  — MEXC Linear (USDT-M Swap) 2-Client WS Bot
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -54,11 +54,11 @@ STOCK_SYMBOLS: list[str] = [
 TIMEFRAME               = "5m"
 TF_SECONDS              = 300
 
-CRYPTO_UPSERT_INTERVAL  = 30
-CRYPTO_UPSERT_OFFSET    = 5         # :05, :35
+CRYPTO_UPSERT_INTERVAL  = 15
+CRYPTO_UPSERT_OFFSET    = 5         # :05, : 20, :35, :50
 STOCK_UPSERT_INTERVAL   = 60
-STOCK_UPSERT_OFFSET     = 15
-TICKER_INTERVAL         = 150
+STOCK_UPSERT_OFFSET     = 10
+TICKER_INTERVAL         = 60
 TICKER_OFFSET           = 25        # :25
 CLEANUP_HOURS           = 36
 KEEP_BARS               = 30
