@@ -493,9 +493,6 @@ class AlertEngine:
                         "atr50": _round_opt(meta.get("atr"), 8),
                         "vol_ratio": _round_opt(sig.get("vol_ratio"), 2),
                         "vol_ratio_4h": _round_opt(sig.get("vol_ratio_4h"), 2),
-                        "body_atr": _round_opt(sig.get("body_atr"), 2),
-                        "body_ratio": _round_opt(sig.get("body_ratio"), 2),
-                        "clv": _round_opt(sig.get("clv"), 2),
                         "spread_bps": _round_opt(sig.get("spread_bps"), 2),
                         "turnover24h": _round_opt(sig.get("turnover24h"), 2),
                         "message": tg_msg,
@@ -515,9 +512,9 @@ class AlertEngine:
                 del self._recent_alerts[50:]
 
             self.log.info(
-                "[ALERT %s/%s] %s @ %s (ref=%s, body_atr=%s, vol1h=%s, vol4h=%s, spread=%s, n8n=%s)",
+                "[ALERT %s/%s] %s @ %s (ref=%s, vol1h=%s, vol4h=%s, spread=%s, n8n=%s)",
                 alert_obj["event"], alert_obj["side"], alert_obj["symbol"], alert_obj["close"], alert_obj["trigger_level"],
-                alert_obj["body_atr"], alert_obj["vol_ratio"], alert_obj["vol_ratio_4h"], alert_obj["spread_bps"], webhook_info)
+                alert_obj["vol_ratio"], alert_obj["vol_ratio_4h"], alert_obj["spread_bps"], webhook_info)
 
         if pending_alerts:
             self._save_alerts_to_pg(pending_alerts)
