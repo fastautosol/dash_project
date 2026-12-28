@@ -352,14 +352,8 @@ def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_a
     vol_win_4h = max(1, 240 // candle_minutes)
 
     out = df if atr_col in df.columns else add_atr(df, length=atr_len, out_col=atr_col)
-    bar_range = pl.col("high") - pl.col("low")
-    bar_body = (pl.col("close") - pl.col("open")).abs()
-    atr_expr = pl.col(atr_col)
 
-    exprs: list[pl.Expr] = [
-        pl.when((atr_expr > 0) & atr_expr.is_finite()).then(bar_body / atr_expr).otherwise(None).alias("body_atr"),
-        pl.when((bar_range > 0) & bar_range.is_finite()).then(bar_body / bar_range).otherwise(None).alias("body_ratio"),
-        pl.when((bar_range > 0) & bar_range.is_finite()).then((pl.col("close") - pl.col("low")) / bar_range).otherwise(None).alias("clv")]
+    exprs: list[pl.Expr] = []
 
     if "volume" in out.columns:
         avg_1h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_1h)
