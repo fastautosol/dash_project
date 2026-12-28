@@ -1,4 +1,4 @@
-# 2026.12.28  12.00 — Sablonosított stratégia-réteg: FilterConfig, RuleSet, közös kiértékelő és registry (alap: exchange_data.py)
+# 2026.12.28  16.00 — Sablonosított stratégia-réteg: FilterConfig, RuleSet, közös kiértékelő és registry (alap: exchange_data.py)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -20,7 +20,6 @@ class FilterConfig:
     max_spread_bps: float | None = 10.0
     max_stale_minutes: int | None = 15
     min_vol_ratio_1h: float | None = None
-    min_vol_ratio_4h: float | None = None
     require_ema50: bool = False
     clean_lookback: int = 0
 
@@ -59,15 +58,15 @@ class StrategySpec:
 
     def min_bars(self, candle_minutes: int) -> int:
         atr_len = int(self.params.get("atr_len", SHA_ATR_LEN))
-        vol_win_4h = max(1, 240 // candle_minutes)
-        return max(int(self.min_ind_bars(self.params)), atr_len, vol_win_4h + 2)
+        vol_win_1h = max(1, 60 // candle_minutes)
+        return max(int(self.min_ind_bars(self.params)), atr_len, vol_win_1h + 2)
+
 
 
 _BASE_FILTER = FilterConfig()
 _IMPULSE_FILTER = replace(
     _BASE_FILTER,
     min_vol_ratio_1h=1.8,
-    min_vol_ratio_4h=1.5,
     require_ema50=True,
     clean_lookback=4)
 
@@ -102,8 +101,6 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
         _and(pl.col("spread_bps").is_finite() & (pl.col("spread_bps") >= 0.0) & (pl.col("spread_bps") <= float(filters.max_spread_bps)))
     if filters.min_vol_ratio_1h is not None:
         _and(pl.col("vol_ratio").is_finite() & (pl.col("vol_ratio") >= float(filters.min_vol_ratio_1h)))
-    if filters.min_vol_ratio_4h is not None:
-        _and(pl.col("vol_ratio_4h").is_finite() & (pl.col("vol_ratio_4h") >= float(filters.min_vol_ratio_4h)))
     if filters.require_ema50:
         ema_cmp = (pl.col("close") > pl.col("ema50")) if side == "LONG" else (pl.col("close") < pl.col("ema50"))
         _and(pl.col("ema50").is_finite() & ema_cmp)
