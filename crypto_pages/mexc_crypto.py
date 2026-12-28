@@ -47,5 +47,5 @@ CONFIG = ScreenerConfig(
     get_recent_alert_symbols=MEXC_CRYPTO_ALERT.get_recent_alert_symbols,
 )
 
-dash.register_page(__name__, name="Mexc Crypto", order=2, assets_folder="crypto_assets")
+dash.register_page(__name__, name="Mexc Crypto", order=3, assets_folder="crypto_assets")
 layout = build_screener_page(CONFIG)
