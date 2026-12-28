@@ -341,16 +341,11 @@ def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_labe
     meta = sig.get("meta") or {}
     atr_len = meta.get("atr_len", SHA_ATR_LEN)
 
-    extra = (
-        spec.format_extra(sig["trigger_level"], meta, price_fmt)
-        if spec.format_extra
-        else f"Ref: {price_fmt(sig['trigger_level'])}")
+    extra = (spec.format_extra(sig["trigger_level"], meta, price_fmt) if spec.format_extra else f"Ref: {price_fmt(sig['trigger_level'])}")
 
     return (
         f"{icon} {exchange_label} {timeframe} {side} {spec.label} | {symbol}\n"
         f"Price: {price_fmt(sig['close'])} ({extra})\n"
-        f"Body: {fmt_opt(sig.get('body_atr'), '.2f', 'x')} ATR{atr_len} "
-        f"({fmt_pct_ratio(sig.get('body_ratio'))} | CLV {fmt_pct_ratio(sig.get('clv'))})\n"
         f"Vol: {fmt_opt(sig.get('vol_ratio'), '.2f', 'x')} (1h) / {fmt_opt(sig.get('vol_ratio_4h'), '.2f', 'x')} (4h) "
         f"| Spread: {fmt_opt(sig.get('spread_bps'), '.1f', ' bps')} | 24h: {vol_fmt(sig.get('turnover24h'))}\n"
         f"Time (CET): {time_cet}")
