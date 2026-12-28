@@ -16,7 +16,7 @@ dash.register_page(__name__, path="/radar", order=0, name="Crypto Radar", title=
 # ---------------------------------------------------------------------------
 # Konfiguráció (igazítsd a saját DDL-hez / útvonalakhoz, ha eltér)
 # ---------------------------------------------------------------------------
-DB_URL = os.getenv("DB_URL", "postgresql://postgres:postgres@localhost:5432/postgres")
+DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 LOOKBACK_HOURS = 18  # 36h retention alatt marad, elég az EMA50/ATR14/BB20 warmuphoz
 REFRESH_INTERVAL_MS = 30_000
 
