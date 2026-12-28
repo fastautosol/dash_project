@@ -120,7 +120,6 @@ def _collect_signals(sig_df: pl.DataFrame, spec: StrategySpec, meta_fn: Callable
             "close": float(r["close"]),
             "trigger_level": float(r["trigger_level"]),
             "vol_ratio": opt_float(r.get("vol_ratio")),
-            "vol_ratio_4h": opt_float(r.get("vol_ratio_4h")),
             "spread_bps": opt_float(r.get("spread_bps")),
             "turnover24h": opt_float(r.get("turnover24h")),
             "meta": meta_fn(r),
@@ -278,7 +277,6 @@ STRATEGIES: dict[str, StrategySpec] = {
             min_ind_bars=lambda p: int(p.get("atr_len", SHA_ATR_LEN)) * 2,
             base_filter=_IMPULSE_FILTER,
             min_vol_ratio_1h=2.5,
-            min_vol_ratio_4h=2.0,
         ),
         _spec("donchian_breakout", "DONCHIAN",
             params={"dc_len": DC_LEN, "atr_len": SHA_ATR_LEN, "ema_len": EMA_LEN},
@@ -331,6 +329,6 @@ def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_labe
     return (
         f"{icon} {exchange_label} {timeframe} {side} {spec.label} | {symbol}\n"
         f"Price: {price_fmt(sig['close'])} ({extra})\n"
-        f"Vol: {fmt_opt(sig.get('vol_ratio'), '.2f', 'x')} (1h) / {fmt_opt(sig.get('vol_ratio_4h'), '.2f', 'x')} (4h) "
-        f"| Spread: {fmt_opt(sig.get('spread_bps'), '.1f', ' bps')} | 24h: {vol_fmt(sig.get('turnover24h'))}\n"
+        f"Vol: {fmt_opt(sig.get('vol_ratio'), '.2f', 'x')} (1h) "
+        f"| Spread: {fmt_opt(sig.get('spread_bps'), '.1f', ' bps')} | 24h: {vol_fmt(sig.get('turnover24h'))}\n"        
         f"Time (CET): {time_cet}")
