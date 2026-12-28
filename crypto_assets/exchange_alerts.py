@@ -86,11 +86,13 @@ def _apply_sha_env_overrides(spec: StrategySpec, env_prefix: str) -> StrategySpe
 
     flt_updates: dict = {}
     for env_key, field_name, caster in (
-        (f"{p}ALERT_MIN_VOL_RATIO", "min_vol_ratio_1h", _env_float),(f"{p}ALERT_MIN_VOL_RATIO_4H", "min_vol_ratio_4h", _env_float),
-        (f"{p}ALERT_MAX_SPREAD_BPS", "max_spread_bps", _env_float),(f"{p}ALERT_MIN_TURNOVER_24H", "min_turnover_24h", _env_float),
-        (f"{p}ALERT_MAX_STALE_MINUTES", "max_stale_minutes", _env_int), (f"{p}ALERT_MIN_BODY_ATR", "min_body_atr", _env_float),
-        (f"{p}ALERT_MIN_BODY_RATIO", "min_body_ratio", _env_float), (f"{p}ALERT_MIN_CLV", "min_clv", _env_float),
-        (f"{p}ALERT_CLEAN_LOOKBACK", "clean_lookback", _env_int), (f"{p}ALERT_REQUIRE_EMA50", "require_ema50", _env_bool)):
+        (f"{p}ALERT_MIN_VOL_RATIO", "min_vol_ratio_1h", _env_float),
+        (f"{p}ALERT_MIN_VOL_RATIO_4H", "min_vol_ratio_4h", _env_float),
+        (f"{p}ALERT_MAX_SPREAD_BPS", "max_spread_bps", _env_float),
+        (f"{p}ALERT_MIN_TURNOVER_24H", "min_turnover_24h", _env_float),
+        (f"{p}ALERT_MAX_STALE_MINUTES", "max_stale_minutes", _env_int),
+        (f"{p}ALERT_CLEAN_LOOKBACK", "clean_lookback", _env_int),
+        (f"{p}ALERT_REQUIRE_EMA50", "require_ema50", _env_bool)):
         val = caster(env_key)
         if val is not None:
             flt_updates[field_name] = val
@@ -215,9 +217,6 @@ class AlertEngine:
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS trigger_level DOUBLE PRECISION",
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS atr50 DOUBLE PRECISION",
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS vol_ratio_4h DOUBLE PRECISION",
-                f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS body_atr DOUBLE PRECISION",
-                f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS body_ratio DOUBLE PRECISION",
-                f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS clv DOUBLE PRECISION",
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS meta TEXT",
                 f"CREATE INDEX IF NOT EXISTS {idx}_created_at ON {tbl} (created_at DESC)",
                 f"CREATE INDEX IF NOT EXISTS {idx}_symbol ON {tbl} (symbol, created_at DESC)",
