@@ -19,12 +19,8 @@ class FilterConfig:
     min_turnover_24h: float | None = 1_500_000.0
     max_spread_bps: float | None = 10.0
     max_stale_minutes: int | None = 15
-
     min_vol_ratio_1h: float | None = None
     min_vol_ratio_4h: float | None = None
-    min_body_atr: float | None = None
-    min_body_ratio: float | None = None
-    min_clv: float | None = None
     require_ema50: bool = False
     clean_lookback: int = 0
 
