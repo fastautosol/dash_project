@@ -1,4 +1,4 @@
-# 2026.12.24 18.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
+# 2026.12.28 12.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -31,9 +31,6 @@ ALERT_SCHEMA: dict[str, pl.DataType] = {
     "atr50":         pl.Float64,
     "vol_ratio":     pl.Float64,
     "vol_ratio_4h":  pl.Float64,
-    "body_atr":      pl.Float64,
-    "body_ratio":    pl.Float64,
-    "clv":           pl.Float64,
     "spread_bps":    pl.Float64,
     "turnover24h":   pl.Float64,
     "webhook_ok":    pl.Boolean,
@@ -206,9 +203,6 @@ class AlertEngine:
                     atr50 DOUBLE PRECISION,
                     vol_ratio DOUBLE PRECISION,
                     vol_ratio_4h DOUBLE PRECISION,
-                    body_atr DOUBLE PRECISION,
-                    body_ratio DOUBLE PRECISION,
-                    clv DOUBLE PRECISION,
                     spread_bps DOUBLE PRECISION,
                     turnover24h DOUBLE PRECISION,
                     webhook_ok BOOLEAN,
@@ -249,7 +243,7 @@ class AlertEngine:
             df_hist = _pg_pl(f"""
                 SELECT uid, exchange, asset_type, event, symbol, side, timeframe, bar_time, time_cet,
                        close, sha_level, trigger_level, buffer, atr50, vol_ratio, vol_ratio_4h,
-                       body_atr, body_ratio, clv, spread_bps, turnover24h, webhook_ok, webhook_info,
+                       spread_bps, turnover24h, webhook_ok, webhook_info,
                        message, meta, EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
                 FROM {self.cfg.pg_alerts_table}
                 WHERE 1=1 {self._asset_sql_filter()}
