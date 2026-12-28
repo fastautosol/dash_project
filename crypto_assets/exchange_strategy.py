@@ -68,9 +68,6 @@ _IMPULSE_FILTER = replace(
     _BASE_FILTER,
     min_vol_ratio_1h=1.8,
     min_vol_ratio_4h=1.5,
-    min_body_atr=0.60,
-    min_body_ratio=0.50,
-    min_clv=0.65,
     require_ema50=True,
     clean_lookback=4)
 
@@ -285,9 +282,6 @@ STRATEGIES: dict[str, StrategySpec] = {
             base_filter=_IMPULSE_FILTER,
             min_vol_ratio_1h=2.5,
             min_vol_ratio_4h=2.0,
-            min_body_atr=0.85,
-            min_body_ratio=0.55,
-            min_clv=0.70,
         ),
         _spec("donchian_breakout", "DONCHIAN",
             params={"dc_len": DC_LEN, "atr_len": SHA_ATR_LEN, "ema_len": EMA_LEN},
@@ -305,7 +299,6 @@ STRATEGIES: dict[str, StrategySpec] = {
             meta=_meta_bb,
             format_extra=_format_bb_extra,
             min_ind_bars=lambda p: int(p.get("bb_len", BB_LEN)) + 2,
-            min_body_ratio=0.40,
         ),
     )
 }
@@ -335,7 +328,6 @@ def format_signal_message(sig: dict[str, Any], spec: StrategySpec, exchange_labe
     side = sig["side"]
     icon = "🟢" if side == "LONG" else "🔴"
     meta = sig.get("meta") or {}
-    atr_len = meta.get("atr_len", SHA_ATR_LEN)
 
     extra = (spec.format_extra(sig["trigger_level"], meta, price_fmt) if spec.format_extra else f"Ref: {price_fmt(sig['trigger_level'])}")
 
