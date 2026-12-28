@@ -6,7 +6,7 @@ from typing import Any, Callable
 import polars as pl
 
 from crypto_assets.exchange_data import (BB_LEN, BB_STD, DC_LEN, EMA_LEN, SHA_ATR_LEN, SHA_ATR_MULT, SHA_LEN, SHA_MIN_BUFFER_PCT,
-    add_atr, add_bar_metrics, add_bollinger, add_donchian, add_ema, add_smoothed_ha, fmt_opt, fmt_pct_ratio, no_recent_expr, opt_float)
+    add_atr, add_bar_metrics, add_bollinger, add_donchian, add_ema, add_smoothed_ha, fmt_opt, no_recent_expr, opt_float)
 
 DEFAULT_ACTIVE_STRATEGIES: tuple[str, ...] = ("sha50_band_flip",)
 DEFAULT_COOLDOWN_SEC = 1800
