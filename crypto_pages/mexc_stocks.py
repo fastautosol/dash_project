@@ -59,5 +59,5 @@ CONFIG = ScreenerConfig(
     get_recent_alert_symbols=MEXC_TRADFI_ALERT.get_recent_alert_symbols,
 )
 
-dash.register_page(__name__, path="/mexc-stocks", name="Mexc Stocks", order=3, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/mexc-stocks", name="Mexc Stocks", order=4, assets_folder="crypto_assets")
 layout = build_screener_page(CONFIG)
