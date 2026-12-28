@@ -44,5 +44,5 @@ CONFIG = ScreenerConfig(
     get_recent_alert_symbols=BYBIT_CRYPTO_ALERT.get_recent_alert_symbols,
 )
 
-dash.register_page(__name__, path="/", name="Bybit Crypto", order=0, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/", name="Bybit Crypto", order=1, assets_folder="crypto_assets")
 layout = build_screener_page(CONFIG)
