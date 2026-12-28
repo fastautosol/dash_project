@@ -1,4 +1,4 @@
-# 2026.12.27  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
+# 2026.12.28  19.00 — Dynamic Linear WebSocket Candles Bot (psycopg v3 + slim ticker cache + mem diag)
 import os
 os.environ.setdefault("LOAD__DELETE_COMPLETED_JOBS", "true")
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -489,16 +489,32 @@ async def backfill_loop(db: PersistentDB) -> None:
     while not (state.schema_ready and state.active_markets):
         await asyncio.sleep(2)
 
+    checked_syms: set[str] = set()
+    last_full_check = 0.0
+
     while True:
-        try:
-            await async_bybit_candles_backfill(markets=list(state.active_markets.values()), schema_already_ready=state.schema_ready, db=db)
-            log.info("----- Bybit Backfill (3m) ----- %d pairs, %d WS tasks", len(state.active_markets), len(state.ws_tasks))
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            log.error("[BACKFILL] Failed: %s", e)
+        now = time.time()
+        cur_syms = set(state.active_markets.keys())
+        checked_syms &= cur_syms  # kikerült pár újrabelépéskor újra ellenőrizve legyen
+
+        is_full = (now - last_full_check) >= 3600
+        target_syms = cur_syms if is_full else (cur_syms - checked_syms)
+
+        if target_syms:
+            try:
+                markets = [state.active_markets[s] for s in sorted(target_syms)]
+                await async_bybit_candles_backfill(markets=markets, schema_already_ready=state.schema_ready, db=db)
+                checked_syms |= target_syms
+                if is_full:
+                    last_full_check = now
+                log.debug("----- Bybit Backfill (3m) ----- checked=%d (total=%d, ws=%d)", len(target_syms), len(cur_syms), len(state.ws_tasks))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.error("[BACKFILL] Failed: %s", e)
 
         await asyncio.sleep(_next_aligned_delay(BACKFILL_INTERVAL, BACKFILL_OFFSET_SEC))
+
 
 
 # =============================================================================================
