@@ -1,4 +1,4 @@
-# 2026.12.27 — Sablonosított stratégia-réteg: FilterConfig, RuleSet, közös kiértékelő és registry (alap: exchange_data.py)
+# 2026.12.28  12.00 — Sablonosított stratégia-réteg: FilterConfig, RuleSet, közös kiértékelő és registry (alap: exchange_data.py)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -111,13 +111,6 @@ def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
         _and(pl.col("vol_ratio").is_finite() & (pl.col("vol_ratio") >= float(filters.min_vol_ratio_1h)))
     if filters.min_vol_ratio_4h is not None:
         _and(pl.col("vol_ratio_4h").is_finite() & (pl.col("vol_ratio_4h") >= float(filters.min_vol_ratio_4h)))
-    if filters.min_body_atr is not None:
-        _and(pl.col("body_atr").is_finite() & (pl.col("body_atr") >= float(filters.min_body_atr)))
-    if filters.min_body_ratio is not None:
-        _and(pl.col("body_ratio").is_finite() & (pl.col("body_ratio") >= float(filters.min_body_ratio)))
-    if filters.min_clv is not None:
-        clv_expr = pl.col("clv") if side == "LONG" else (1.0 - pl.col("clv"))
-        _and(pl.col("clv").is_finite() & (clv_expr >= float(filters.min_clv)))
     if filters.require_ema50:
         ema_cmp = (pl.col("close") > pl.col("ema50")) if side == "LONG" else (pl.col("close") < pl.col("ema50"))
         _and(pl.col("ema50").is_finite() & ema_cmp)
@@ -138,9 +131,6 @@ def _collect_signals(sig_df: pl.DataFrame, spec: StrategySpec, meta_fn: Callable
             "trigger_level": float(r["trigger_level"]),
             "vol_ratio": opt_float(r.get("vol_ratio")),
             "vol_ratio_4h": opt_float(r.get("vol_ratio_4h")),
-            "body_atr": opt_float(r.get("body_atr")),
-            "body_ratio": opt_float(r.get("body_ratio")),
-            "clv": opt_float(r.get("clv")),
             "spread_bps": opt_float(r.get("spread_bps")),
             "turnover24h": opt_float(r.get("turnover24h")),
             "meta": meta_fn(r),
