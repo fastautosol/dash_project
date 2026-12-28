@@ -47,7 +47,7 @@ __all__ = [
     "EMA_LEN", "SMA_LEN", "BB_LEN", "BB_STD", "DC_LEN", "CHART_IND_COLS",
     "TZ_BUDAPEST", "MAX_CANDLES", "WARMUP_CANDLES", "MAX_SPREAD_BPS",
     "_get_duck_conn", "_pg_pl", "_safe_symbols", "_sql_lit",
-    "normalize_ohlcv", "no_recent_expr", "opt_float", "fmt_opt", "fmt_pct_ratio",
+    "normalize_ohlcv", "no_recent_expr", "opt_float", "fmt_opt",
     "add_atr", "add_sma", "add_ema", "add_bollinger", "add_donchian",
     "add_vwap", "add_smoothed_ha", "add_bar_metrics", "add_chart_indicators",
     "calc_active_tpsl_pct", "calc_pos_margin",
@@ -112,11 +112,6 @@ def fmt_opt(val: float | None, spec: str = ".2f", suffix: str = "") -> str:
     if val is None or not math.isfinite(val):
         return "—"
     return f"{val:{spec}}{suffix}"
-
-def fmt_pct_ratio(val: float | None) -> str:
-    if val is None or not math.isfinite(val):
-        return "—"
-    return f"{val * 100:.0f}%"
 
 def fmt_price(val: float | None) -> str:
     if not is_valid_num(val):
