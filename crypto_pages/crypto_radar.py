@@ -11,7 +11,7 @@ import polars as pl
 from dash import Input, Output, dcc, html
 from sqlalchemy import create_engine, text
 
-dash.register_page(__name__, path="/radar", name="Crypto Radar", title="Crypto Radar")
+dash.register_page(__name__, path="/radar", order=0, name="Crypto Radar", title="Crypto Radar")
 
 # ---------------------------------------------------------------------------
 # Konfiguráció
