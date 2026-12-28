@@ -1,4 +1,4 @@
-# 2026.12.28 12.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
+# 2026.12.28 16.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -30,7 +30,6 @@ ALERT_SCHEMA: dict[str, pl.DataType] = {
     "buffer":        pl.Float64,
     "atr50":         pl.Float64,
     "vol_ratio":     pl.Float64,
-    "vol_ratio_4h":  pl.Float64,
     "spread_bps":    pl.Float64,
     "turnover24h":   pl.Float64,
     "webhook_ok":    pl.Boolean,
@@ -87,7 +86,6 @@ def _apply_sha_env_overrides(spec: StrategySpec, env_prefix: str) -> StrategySpe
     flt_updates: dict = {}
     for env_key, field_name, caster in (
         (f"{p}ALERT_MIN_VOL_RATIO", "min_vol_ratio_1h", _env_float),
-        (f"{p}ALERT_MIN_VOL_RATIO_4H", "min_vol_ratio_4h", _env_float),
         (f"{p}ALERT_MAX_SPREAD_BPS", "max_spread_bps", _env_float),
         (f"{p}ALERT_MIN_TURNOVER_24H", "min_turnover_24h", _env_float),
         (f"{p}ALERT_MAX_STALE_MINUTES", "max_stale_minutes", _env_int),
@@ -204,7 +202,6 @@ class AlertEngine:
                     buffer DOUBLE PRECISION,
                     atr50 DOUBLE PRECISION,
                     vol_ratio DOUBLE PRECISION,
-                    vol_ratio_4h DOUBLE PRECISION,
                     spread_bps DOUBLE PRECISION,
                     turnover24h DOUBLE PRECISION,
                     webhook_ok BOOLEAN,
@@ -216,7 +213,6 @@ class AlertEngine:
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS asset_type TEXT",
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS trigger_level DOUBLE PRECISION",
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS atr50 DOUBLE PRECISION",
-                f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS vol_ratio_4h DOUBLE PRECISION",
                 f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS meta TEXT",
                 f"CREATE INDEX IF NOT EXISTS {idx}_created_at ON {tbl} (created_at DESC)",
                 f"CREATE INDEX IF NOT EXISTS {idx}_symbol ON {tbl} (symbol, created_at DESC)",
@@ -240,10 +236,9 @@ class AlertEngine:
 
         try:
             df_hist = _pg_pl(f"""
-                SELECT uid, exchange, asset_type, event, symbol, side, timeframe, bar_time, time_cet,
-                       close, sha_level, trigger_level, buffer, atr50, vol_ratio, vol_ratio_4h,
-                       spread_bps, turnover24h, webhook_ok, webhook_info,
-                       message, meta, EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
+                SELECT uid, exchange, asset_type, event, symbol, side, timeframe, bar_time, time_cet, close, sha_level, 
+                trigger_level, buffer, atr50, vol_ratio, spread_bps, turnover24h, webhook_ok, webhook_info, message, meta, 
+                       EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
                 FROM {self.cfg.pg_alerts_table}
                 WHERE 1=1 {self._asset_sql_filter()}
                 ORDER BY uid DESC
