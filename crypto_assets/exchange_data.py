@@ -1,4 +1,4 @@
-# 2026.12.26  18.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
+# 2026.12.28  12.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
 from __future__ import annotations
 from dataclasses import dataclass
 import math
@@ -287,24 +287,13 @@ def add_vwap(df: pl.DataFrame) -> pl.DataFrame:
 
 def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_ATR_LEN, atr_mult: float = SHA_ATR_MULT, min_buffer_pct: float = SHA_MIN_BUFFER_PCT) -> pl.DataFrame:
     """Smoothed Heikin Ashi (EMA OHLC -> HA) + egyoldali ATR breakout sáv."""
-    clean = df.with_columns(
-        [pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close")]
-    ).drop_nulls(subset=["open", "high", "low", "close"])
+    clean = df.with_columns([pl.col(c).cast(pl.Float64).fill_nan(None) for c in ("open", "high", "low", "close")]).drop_nulls(subset=["open", "high", "low", "close"])
 
     if clean.height == 0:
         return clean.with_columns(
-            *[
-                pl.Series(name, [], dtype=pl.Float64)
-                for name in (
-                    "sha_open", "sha_high", "sha_low", "sha_close",
-                    "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear",
-                )
-            ]
-        )
+         *[pl.Series(name, [], dtype=pl.Float64) for name in ("sha_open", "sha_high", "sha_low", "sha_close", "sha_atr", "sha_buffer", "sha_band_bull", "sha_band_bear")])
 
-    sm = clean.select(
-        *[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")]
-    )
+    sm = clean.select(*[pl.col(c).ewm_mean(span=length, adjust=False).alias(c) for c in ("open", "high", "low", "close")])
     o, h, l, c = (sm[k].to_list() for k in ("open", "high", "low", "close"))
     raw_c = clean["close"].to_list()
     atr_list = add_atr(clean, length=atr_len, out_col="_sha_atr")["_sha_atr"].to_list()
@@ -354,8 +343,7 @@ def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_
         pl.Series("sha_atr", atr_list, dtype=pl.Float64),
         pl.Series("sha_buffer", buf_list, dtype=pl.Float64),
         pl.Series("sha_band_bull", band_bull, dtype=pl.Float64),
-        pl.Series("sha_band_bear", band_bear, dtype=pl.Float64),
-    )
+        pl.Series("sha_band_bear", band_bear, dtype=pl.Float64))
 
 
 def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_atr", atr_len: int = SHA_ATR_LEN) -> pl.DataFrame:
@@ -369,47 +357,25 @@ def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_a
     atr_expr = pl.col(atr_col)
 
     exprs: list[pl.Expr] = [
-        pl.when((atr_expr > 0) & atr_expr.is_finite())
-        .then(bar_body / atr_expr)
-        .otherwise(None)
-        .alias("body_atr"),
-        pl.when((bar_range > 0) & bar_range.is_finite())
-        .then(bar_body / bar_range)
-        .otherwise(None)
-        .alias("body_ratio"),
-        pl.when((bar_range > 0) & bar_range.is_finite())
-        .then((pl.col("close") - pl.col("low")) / bar_range)
-        .otherwise(None)
-        .alias("clv"),
-    ]
+        pl.when((atr_expr > 0) & atr_expr.is_finite()).then(bar_body / atr_expr).otherwise(None).alias("body_atr"),
+        pl.when((bar_range > 0) & bar_range.is_finite()).then(bar_body / bar_range).otherwise(None).alias("body_ratio"),
+        pl.when((bar_range > 0) & bar_range.is_finite()).then((pl.col("close") - pl.col("low")) / bar_range).otherwise(None).alias("clv")]
 
     if "volume" in out.columns:
         avg_1h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_1h)
         avg_4h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_4h)
         exprs.extend([
-            pl.when((avg_1h > 0) & avg_1h.is_finite())
-            .then(pl.col("volume") / avg_1h)
-            .otherwise(None)
-            .alias("vol_ratio"),
-            pl.when((avg_4h > 0) & avg_4h.is_finite())
-            .then(pl.col("volume") / avg_4h)
-            .otherwise(None)
-            .alias("vol_ratio_4h"),
-        ])
+            pl.when((avg_1h > 0) & avg_1h.is_finite()).then(pl.col("volume") / avg_1h).otherwise(None).alias("vol_ratio"),
+            pl.when((avg_4h > 0) & avg_4h.is_finite()).then(pl.col("volume") / avg_4h).otherwise(None).alias("vol_ratio_4h")])
     else:
         exprs.extend([
             pl.lit(None, dtype=pl.Float64).alias("vol_ratio"),
-            pl.lit(None, dtype=pl.Float64).alias("vol_ratio_4h"),
-        ])
+            pl.lit(None, dtype=pl.Float64).alias("vol_ratio_4h")])
 
     if "bid" in out.columns and "ask" in out.columns:
         mid = (pl.col("ask") + pl.col("bid")) / 2.0
         exprs.append(
-            pl.when((mid > 0) & mid.is_finite())
-            .then(((pl.col("ask") - pl.col("bid")) / mid) * 10000.0)
-            .otherwise(None)
-            .alias("spread_bps")
-        )
+            pl.when((mid > 0) & mid.is_finite()).then(((pl.col("ask") - pl.col("bid")) / mid) * 10000.0).otherwise(None).alias("spread_bps"))
     else:
         exprs.append(pl.lit(None, dtype=pl.Float64).alias("spread_bps"))
 
@@ -447,17 +413,12 @@ def process_symbol_candles_polars(df_symbol_pl: pl.DataFrame) -> dict:
 
     candles = processed.select(["time", "open", "high", "low", "close"]).to_dicts()
     indicators = processed.select(["time", *_IND_COLS]).to_dicts()
-    sha50 = (
-        processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"])
-        .select([
-            "time",
-            pl.col("sha_open").alias("open"),
-            pl.col("sha_high").alias("high"),
-            pl.col("sha_low").alias("low"),
-            pl.col("sha_close").alias("close"),
-        ])
-        .to_dicts()
-    )
+    sha50 = (processed.drop_nulls(subset=["sha_open", "sha_high", "sha_low", "sha_close"]).select(["time",
+        pl.col("sha_open").alias("open"),
+        pl.col("sha_high").alias("high"),
+        pl.col("sha_low").alias("low"),
+        pl.col("sha_close").alias("close"),
+        ]).to_dicts())
     oi_series = processed.select(["time", "oi", "oi_value"]).to_dicts() if has_oi else []
 
     return {"candles": candles, "indicators": indicators, "sha50": sha50, "oi": oi_series}
