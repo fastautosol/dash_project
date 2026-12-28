@@ -1,4 +1,4 @@
-# 2026.12.28  12.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
+# 2026.12.28  16.00 - Egységes bázis: adatmotor (DuckDB -> Postgres), formázás, segédek és Polars indikátorok
 from __future__ import annotations
 from dataclasses import dataclass
 import math
@@ -344,22 +344,15 @@ def add_smoothed_ha(df: pl.DataFrame, length: int = SHA_LEN, atr_len: int = SHA_
 def add_bar_metrics(df: pl.DataFrame, candle_minutes: int, atr_col: str = "sha_atr", atr_len: int = SHA_ATR_LEN) -> pl.DataFrame:
     """Gyertya-, volumen- és likviditási mutatók; hiányzó opcionális oszlopokat None-ként pótol."""
     vol_win_1h = max(1, 60 // candle_minutes)
-    vol_win_4h = max(1, 240 // candle_minutes)
-
     out = df if atr_col in df.columns else add_atr(df, length=atr_len, out_col=atr_col)
-
     exprs: list[pl.Expr] = []
 
     if "volume" in out.columns:
         avg_1h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_1h)
-        avg_4h = pl.col("volume").shift(1).rolling_mean(window_size=vol_win_4h)
-        exprs.extend([
-            pl.when((avg_1h > 0) & avg_1h.is_finite()).then(pl.col("volume") / avg_1h).otherwise(None).alias("vol_ratio"),
-            pl.when((avg_4h > 0) & avg_4h.is_finite()).then(pl.col("volume") / avg_4h).otherwise(None).alias("vol_ratio_4h")])
+        exprs.append(pl.when((avg_1h > 0) & avg_1h.is_finite()).then(pl.col("volume") / avg_1h).otherwise(None).alias("vol_ratio"))
     else:
-        exprs.extend([
-            pl.lit(None, dtype=pl.Float64).alias("vol_ratio"),
-            pl.lit(None, dtype=pl.Float64).alias("vol_ratio_4h")])
+        exprs.append(pl.lit(None, dtype=pl.Float64).alias("vol_ratio"))
+
 
     if "bid" in out.columns and "ask" in out.columns:
         mid = (pl.col("ask") + pl.col("bid")) / 2.0
