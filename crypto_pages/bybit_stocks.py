@@ -74,5 +74,5 @@ CONFIG = ScreenerConfig(
     get_recent_alert_symbols=BYBIT_TRADFI_ALERT.get_recent_alert_symbols,
 )
 
-dash.register_page(__name__, path="/xstocks", name="Bybit xStocks", order=1, assets_folder="crypto_assets")
+dash.register_page(__name__, path="/xstocks", name="Bybit xStocks", order=2, assets_folder="crypto_assets")
 layout = build_screener_page(CONFIG)
