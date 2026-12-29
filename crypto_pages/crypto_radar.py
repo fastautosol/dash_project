@@ -560,9 +560,11 @@ def _kpi_card(label: str, value: str, sub: str = "", accent: str = TEXT_MAIN) ->
 layout = html.Div(
     [
         dcc.Interval(id="radar-interval", interval=REFRESH_INTERVAL_MS, n_intervals=0),
+        html.H3("Crypto Radar — EMA50 + Pozícióépülés", style={"margin": "0 0 10px 0", "color": TEXT_MAIN}),
         html.Div(
             [
-                html.H3("Crypto Radar — EMA50 + Pozícióépülés", style={"margin": "0", "color": TEXT_MAIN}),
+                html.Div(id="radar-breadth", style={"display": "flex", "gap": "10px", "flexWrap": "wrap", "alignItems": "stretch"},
+                ),
                 html.Div(
                     [
                         dcc.Dropdown(
@@ -573,11 +575,7 @@ layout = html.Div(
                                 {"label": "EMA50: ±1.5 ATR", "value": 1.5},
                                 {"label": "EMA50: ±2.0 ATR", "value": 2.0},
                                 {"label": "EMA50: Nincs limit", "value": 0.0},
-                            ],
-                            value=1.25,
-                            clearable=False,
-                            searchable=False,
-                            style={"width": "210px", "minWidth": "210px", "flexShrink": 0, "color": "#111"},
+                            ], value=1.25,  clearable=False, searchable=False, style={"width": "210px", "minWidth": "210px", "flexShrink": 0, "color": "#111"},
                         ),
                         dcc.Dropdown(
                             id="radar-min-vol",
@@ -587,45 +585,29 @@ layout = html.Div(
                                 {"label": "VolR 15m ≥ 1.5x", "value": 1.5},
                                 {"label": "VolR 15m ≥ 2.0x", "value": 2.0},
                                 {"label": "VolR 15m: Mind", "value": 0.0},
-                            ],
-                            value=1.2,
-                            clearable=False,
-                            searchable=False,
-                            style={"width": "190px", "minWidth": "190px", "flexShrink": 0, "color": "#111"},
+                            ], value=1.2, clearable=False, searchable=False, style={"width": "190px", "minWidth": "190px", "flexShrink": 0, "color": "#111"},
                         ),
                     ],
                     style={"display": "flex", "gap": "8px", "alignItems": "center", "flexWrap": "wrap"},
                 ),
             ],
-            style={
-                "display": "flex", "justifyContent": "space-between", "alignItems": "center",
-                "flexWrap": "wrap", "gap": "12px", "marginBottom": "12px",
-            },
-        ),
-        html.Div(
-            id="radar-breadth",
-            style={"display": "flex", "gap": "10px", "flexWrap": "wrap", "marginBottom": "12px"},
+            style={"display": "flex", "justifyContent": "space-between", "alignItems": "center", "flexWrap": "wrap", "gap": "12px", "marginBottom": "12px"},
         ),
         html.Div(
             dcc.Graph(id="radar-main-graph", config={"displayModeBar": False}),
-            style={"backgroundColor": BG_CARD, "border": f"1px solid {BORDER}", "borderRadius": "8px", "padding": "6px"},
-        ),
+            style={"backgroundColor": BG_CARD, "border": f"1px solid {BORDER}", "borderRadius": "8px", "padding": "6px"}),
         html.Div(
             [
                 html.Div(
                     "EMA50 Pozícióépülés (Top 30 — buborék méret = |OI Δ15m|, szín = OI irány, sárga BB Pct ≤ 30%)",
-                    style={"fontSize": "13px", "fontWeight": "600", "color": TEXT_MAIN, "marginBottom": "8px"},
-                ),
+                    style={"fontSize": "13px", "fontWeight": "600", "color": TEXT_MAIN, "marginBottom": "8px"}),
                 html.Div(id="radar-table-wrap", style={"overflowX": "auto"}),
             ],
-            style={
-                "backgroundColor": BG_CARD, "border": f"1px solid {BORDER}",
-                "borderRadius": "8px", "padding": "12px", "marginTop": "12px",
-            },
+            style={"backgroundColor": BG_CARD, "border": f"1px solid {BORDER}", "borderRadius": "8px", "padding": "12px", "marginTop": "12px"},
         ),
-    ],
-    style={"backgroundColor": BG_PAGE, "minHeight": "100vh", "padding": "14px", "fontFamily": "Inter, sans-serif"},
+    ], style={"backgroundColor": BG_PAGE, "minHeight": "100vh", "padding": "14px", "fontFamily": "Inter, sans-serif"},
 )
+
 
 
 @dash.callback(
