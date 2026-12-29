@@ -121,7 +121,7 @@ class AlertConfig:
     duck_dst_table: str
     idx_prefix: str
     strategies: tuple[str, ...] = DEFAULT_ACTIVE_STRATEGIES
-    alerts_enabled: bool
+    alerts_enabled: bool = True
     allowed_symbols: tuple[str, ...] = ()
 
 
@@ -402,13 +402,13 @@ class AlertEngine:
             return []
         return _safe_symbols(df_cand["symbol"].to_list())
 
+    
     def evaluate_alerts(self, symbols: list[str] | None = None, strategy_ids: list[str] | tuple[str, ...] | None = None) -> dict:
         """Two-step SQL pre-filter + intra-bar multi-strategy evaluation."""
-        active_specs = self._resolve_active_specs(strategy_ids)
-
-        if not self.cfg.enabled:
+        if not self.cfg.alerts_enabled:
             return {"ok": True, "skipped": "disabled", "strategies": [], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
-      
+
+        active_specs = self._resolve_active_specs(strategy_ids)
         if not active_specs:
             return {"ok": True, "strategies": [], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
 
