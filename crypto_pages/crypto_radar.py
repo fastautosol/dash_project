@@ -21,16 +21,8 @@ REFRESH_INTERVAL_MS = 30_000
 MAX_SPREAD_BPS: float | None = 10.0  # None, ha nem akarsz fix spread-szűrést
 
 EXCHANGE_CFG: dict[str, dict[str, Any]] = {
-    "BYB": {
-        "schema": "bronze",
-        "table": "bybit_candles",
-        "tf_min": 3,
-    },
-    "MEX": {
-        "schema": "bronze",
-        "table": "mexc_candles",
-        "tf_min": 5,
-    },
+    "BYB": {"schema": "bronze", "table": "bybit_candles", "tf_min": 3},
+    "MEX": {"schema": "bronze","table": "mexc_candles", "tf_min": 5},
 }
 
 COL_ALIASES: dict[str, list[str]] = {
@@ -50,17 +42,13 @@ COL_ALIASES: dict[str, list[str]] = {
 
 REQUIRED_COLS = ("ts", "symbol", "open", "high", "low", "close", "volume")
 
-CHART_LINKS: dict[str, str] = {
-    "BYB": "/bybit?symbol={symbol}",
-    "MEX": "/mexc?symbol={symbol}",
-}
+CHART_LINKS: dict[str, str] = {"BYB": "/bybit?symbol={symbol}", "MEX": "/mexc?symbol={symbol}"}
 
 MEXC_STOCK_BASES: set[str] = {
     "XAU", "SILVER", "USOIL", "UKOIL", "SKHYNIXSTOCK", "SNDKSTOCK", "MUSTOCK",
     "MSTRSTOCK", "US30", "CRWVSTOCK", "SAMSUNGSTOCK", "SPCXSTOCK", "NBISSTOCK",
     "DELLSTOCK", "COSTSTOCK", "ASMLSTOCK", "LLYSTOCK", "SPX500", "NAS100",
-    "ANTHROPIC", "MRVLSTOCK", "TSMSTOCK", "GESTOCK", "QQQSTOCK",
-}
+    "ANTHROPIC", "MRVLSTOCK", "TSMSTOCK", "GESTOCK", "QQQSTOCK"}
 
 # Dark palette
 BG_PAGE = "#0b0f17"
@@ -95,13 +83,7 @@ def short_label(symbol: str, ex: str) -> str:
 
 @lru_cache(maxsize=8)
 def _resolve_columns(schema: str, table: str) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT column_name
-        FROM information_schema.columns
-        WHERE table_schema = :schema AND table_name = :table
-        """
-    )
+    sql = text("SELECT column_name FROM information_schema.columns WHERE table_schema = :schema AND table_name = :table")
     with ENGINE.connect() as conn:
         available = {row[0] for row in conn.execute(sql, {"schema": schema, "table": table})}
 
@@ -124,11 +106,7 @@ def _load_exchange_raw(ex: str, hours: int = LOOKBACK_HOURS) -> pl.DataFrame:
 
     select_parts = [f'"{phys}" AS "{logical}"' for logical, phys in col_map.items()]
     ts_phys = col_map["ts"]
-    sql = (
-        f'SELECT {", ".join(select_parts)} '
-        f'FROM "{schema}"."{table}" '
-        f'WHERE "{ts_phys}" >= NOW() - make_interval(hours => {int(hours)})'
-    )
+    sql = (f'SELECT {", ".join(select_parts)} FROM "{schema}"."{table}" WHERE "{ts_phys}" >= NOW() - make_interval(hours => {int(hours)})')
 
     with ENGINE.connect() as conn:
         df = pl.read_database(query=text(sql), connection=conn)
@@ -154,21 +132,11 @@ def _load_exchange_raw(ex: str, hours: int = LOOKBACK_HOURS) -> pl.DataFrame:
     num_cols = ["open", "high", "low", "close", "volume"]
     df = df.with_columns(
         [pl.col(c).cast(pl.Float64, strict=False) for c in num_cols]
-        + [
-            pl.lit(ex).alias("ex"),
-            pl.col("symbol").cast(pl.String),
-            pl.col("symbol").map_elements(canonical_coin, return_dtype=pl.String).alias("coin"),
-        ]
-    )
+        + [pl.lit(ex).alias("ex"), pl.col("symbol").cast(pl.String), pl.col("symbol").map_elements(canonical_coin, return_dtype=pl.String).alias("coin")])
 
     if ex == "MEX":
-        is_stock = (
-            pl.col("symbol").str.to_uppercase().str.contains("STOCK")
-            | pl.col("coin").is_in(list(MEXC_STOCK_BASES))
-        )
-        df = df.with_columns(
-            pl.when(is_stock).then(pl.lit("stock")).otherwise(pl.lit("crypto")).alias("asset_type")
-        )
+        is_stock = (pl.col("symbol").str.to_uppercase().str.contains("STOCK") | pl.col("coin").is_in(list(MEXC_STOCK_BASES)))
+        df = df.with_columns(pl.when(is_stock).then(pl.lit("stock")).otherwise(pl.lit("crypto")).alias("asset_type"))
     else:
         df = df.with_columns(pl.lit("crypto").alias("asset_type"))
 
@@ -202,15 +170,10 @@ def _compute_indicators(df: pl.DataFrame, tf_min: int) -> pl.DataFrame:
     )
 
     df = df.with_columns(
-        pl.max_horizontal(
-            pl.col("high") - pl.col("low"),
-            (pl.col("high") - pl.col("_prev_close")).abs(),
-            (pl.col("low") - pl.col("_prev_close")).abs(),
-        ).alias("_tr"),
+        pl.max_horizontal(pl.col("high") - pl.col("low"), (pl.col("high") - pl.col("_prev_close")).abs(), (pl.col("low") - pl.col("_prev_close")).abs()).alias("_tr"),
     ).with_columns(
         pl.col("_tr").ewm_mean(alpha=1.0 / 14.0, adjust=False).over("symbol").alias("atr14"),
-        _safe_div(4.0 * pl.col("_bb_std"), pl.col("_bb_mid"), 100.0).alias("bb_width"),
-    )
+        _safe_div(4.0 * pl.col("_bb_std"), pl.col("_bb_mid"), 100.0).alias("bb_width"))
 
     mid_quote = (pl.col("bid") + pl.col("ask")) / 2.0
     bb_cnt = pl.col("bb_width").count().over("symbol").cast(pl.Float64)
@@ -232,17 +195,11 @@ def _compute_indicators(df: pl.DataFrame, tf_min: int) -> pl.DataFrame:
         _safe_div(pl.col("close") - pl.col("low_24h"), pl.col("high_24h") - pl.col("low_24h"), 100.0).alias("range_24h_pct"),
     )
 
-    df = df.with_columns(
-        (pl.col("dist_ema50_atr") - pl.col("dist_ema50_atr").shift(bars_15m).over("symbol")).alias("accel_atr_15m"),
-    )
+    df = df.with_columns((pl.col("dist_ema50_atr") - pl.col("dist_ema50_atr").shift(bars_15m).over("symbol")).alias("accel_atr_15m"))
 
     return df.select(
-        [
-            "ex", "asset_type", "coin", "symbol", "ts", "dist_ema50_atr", "dist_ema50_pct",
-            "accel_atr_15m", "bar_ret", "r15", "r60", "vol_r_15m",
-            "bb_width", "bb_pct", "oi_chg_15m", "oi_chg_30m", "spread_bps", "range_24h_pct",
-        ]
-    )
+        ["ex", "asset_type", "coin", "symbol", "ts", "dist_ema50_atr", "dist_ema50_pct","accel_atr_15m", "bar_ret", "r15", 
+         "r60", "vol_r_15m","bb_width", "bb_pct", "oi_chg_15m", "oi_chg_30m", "spread_bps", "range_24h_pct"])
 
 
 def load_radar_snapshot(max_spread_bps: float | None = MAX_SPREAD_BPS) -> tuple[pl.DataFrame, int]:
