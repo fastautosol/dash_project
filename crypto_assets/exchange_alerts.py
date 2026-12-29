@@ -411,6 +411,11 @@ class AlertEngine:
     def evaluate_alerts(self, symbols: list[str] | None = None, strategy_ids: list[str] | tuple[str, ...] | None = None) -> dict:
         """Two-step SQL pre-filter + intra-bar multi-strategy evaluation."""
         active_specs = self._resolve_active_specs(strategy_ids)
+
+        if not self.cfg.enabled:
+            return {"ok": True, "skipped": "disabled", "strategies": [], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
+
+        
         if not active_specs:
             return {"ok": True, "strategies": [], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
 
@@ -556,6 +561,7 @@ BYBIT_CRYPTO_ALERT = AlertEngine(
         pg_alerts_table="bronze.bybit_alerts",
         duck_dst_table="pg.bronze.bybit_alerts",
         idx_prefix="idx_bybit_alerts",
+        alerts_enabled: bool = True,
         allowed_symbols=BYBIT_CRYPTO_ALERT_SYMBOLS
     ), BYBIT_DATA)
 
@@ -568,6 +574,7 @@ BYBIT_TRADFI_ALERT = AlertEngine(
         pg_alerts_table="bronze.bybit_alerts",
         duck_dst_table="pg.bronze.bybit_alerts",
         idx_prefix="idx_bybit_alerts",
+        alerts_enabled: bool = False
     ), BYBIT_DATA)
 
 MEXC_CRYPTO_ALERT = AlertEngine(
@@ -579,6 +586,7 @@ MEXC_CRYPTO_ALERT = AlertEngine(
         pg_alerts_table="bronze.mexc_alerts",
         duck_dst_table="pg.bronze.mexc_alerts",
         idx_prefix="idx_mexc_alerts",
+        alerts_enabled: bool = True,
         allowed_symbols=MEXC_CRYPTO_ALERT_SYMBOLS
     ), MEXC_DATA)
 
@@ -591,4 +599,5 @@ MEXC_TRADFI_ALERT = AlertEngine(
         pg_alerts_table="bronze.mexc_alerts",
         duck_dst_table="pg.bronze.mexc_alerts",
         idx_prefix="idx_mexc_alerts",
+        alerts_enabled: bool = False
     ), MEXC_DATA)
