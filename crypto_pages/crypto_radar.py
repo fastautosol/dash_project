@@ -481,7 +481,7 @@ layout = html.Div(
                             id="radar-min-vol",
                             options=[
                                 {"label": "VolR 15m ≥ 1.0x", "value": 1.0},
-                                {"label": "VolR 15m ≥ 1.2x", "value": 1.2},
+                                {"label": "VolR 15m ≥ 1.25x", "value": 1.25},
                                 {"label": "VolR 15m ≥ 1.5x", "value": 1.5},
                                 {"label": "VolR 15m ≥ 2.0x", "value": 2.0},
                                 {"label": "VolR 15m: Mind", "value": 0.0},
