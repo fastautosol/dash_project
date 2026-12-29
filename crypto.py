@@ -1,4 +1,4 @@
-# 2026.12.21  19.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler)
+# 2026.12.29  19.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler)
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -118,7 +118,6 @@ sidebar = html.Div(
         html.Div(
             [
                 html.Hr(style={"color": "rgba(255,255,255,0.3)"}),
-                html.Div("BOTS", className="small text-muted mb-2", style={"letterSpacing": "2px"}),
                 html.Div(id="bot-stats"),
                 dcc.Interval(id="bot-stats-interval", interval=30_000, n_intervals=0),
             ],
