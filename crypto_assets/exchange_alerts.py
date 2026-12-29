@@ -77,13 +77,6 @@ def _env_bool(key: str) -> bool | None:
     return raw.strip().lower() not in {"0", "false", "no"}
 
 
-def _env_symbols(key: str) -> tuple[str, ...]:
-    raw = os.getenv(key, "").strip()
-    if not raw:
-        return ()
-    return tuple(_safe_symbols(s.strip().upper() for s in raw.split(",") if s.strip()))
-
-
 def _apply_sha_env_overrides(spec: StrategySpec, env_prefix: str) -> StrategySpec:
     """Megőrzi a korábbi {prefix}ALERT_* env változók támogatását a sha50_band_flip-re."""
     p = env_prefix
