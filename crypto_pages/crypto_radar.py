@@ -485,7 +485,7 @@ layout = html.Div(
                                 {"label": "VolR 15m ≥ 1.5x", "value": 1.5},
                                 {"label": "VolR 15m ≥ 2.0x", "value": 2.0},
                                 {"label": "VolR 15m: Mind", "value": 0.0},
-                            ], value=1.2, clearable=False, searchable=False, style={"width": "190px", "minWidth": "190px", "flexShrink": 0, "color": "#111"},
+                            ], value=1.5, clearable=False, searchable=False, style={"width": "190px", "minWidth": "190px", "flexShrink": 0, "color": "#111"},
                         ),
                     ],
                     style={"display": "flex", "gap": "8px", "alignItems": "center", "flexWrap": "wrap"},
