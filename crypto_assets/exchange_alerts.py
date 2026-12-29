@@ -1,4 +1,4 @@
-# 2026.12.28 16.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
+# 2026.12.29 19.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -12,6 +12,9 @@ import polars as pl
 
 from crypto_assets.exchange_data import (BYBIT_DATA, MEXC_DATA, ExchangeDataClient, TZ_BUDAPEST, normalize_ohlcv, _get_duck_conn, _pg_pl, _safe_symbols, _sql_lit, fmt_price, fmt_vol)
 from crypto_assets.exchange_strategy import (DEFAULT_ACTIVE_STRATEGIES, STRATEGIES, StrategySpec, evaluate_strategies, format_signal_message, resolve_strategies)
+
+BYBIT_CRYPTO_ALERT_SYMBOLS: tuple[str, ...] = ("BTC/USDT", "ETH/USDT", "ZEC/USDT", "SOL/USDT", "HYPE/USDT", "XRP/USDT", "NEAR/USDT", "ADA/USDT", "ENA/USDT", "SUI/USDT", "UNI/USDT", "ONDO/USDT")
+MEXC_CRYPTO_ALERT_SYMBOLS: tuple[str, ...] = ("MAGMA/USDT", "SKYAI/USDT", "STRK/USDT", "HOME/USDT", "AAVE/USDT", "RIVER/USDT")
 
 ALERT_SCHEMA: dict[str, pl.DataType] = {
     "uid":           pl.Int64,
@@ -74,6 +77,13 @@ def _env_bool(key: str) -> bool | None:
     return raw.strip().lower() not in {"0", "false", "no"}
 
 
+def _env_symbols(key: str) -> tuple[str, ...]:
+    raw = os.getenv(key, "").strip()
+    if not raw:
+        return ()
+    return tuple(_safe_symbols(s.strip().upper() for s in raw.split(",") if s.strip()))
+
+
 def _apply_sha_env_overrides(spec: StrategySpec, env_prefix: str) -> StrategySpec:
     """Megőrzi a korábbi {prefix}ALERT_* env változók támogatását a sha50_band_flip-re."""
     p = env_prefix
@@ -118,6 +128,7 @@ class AlertConfig:
     duck_dst_table: str
     idx_prefix: str
     strategies: tuple[str, ...] = DEFAULT_ACTIVE_STRATEGIES
+    allowed_symbols: tuple[str, ...] = ()
 
 
 class AlertEngine:
@@ -132,6 +143,10 @@ class AlertEngine:
         self.recent_hours = int(os.getenv(f"{p}ALERT_RECENT_HOURS", "3"))
         self.default_cooldown_sec = _env_int(f"{p}ALERT_COOLDOWN_SEC") or 1800
         self.default_opposite_cooldown_sec = _env_int(f"{p}ALERT_OPPOSITE_COOLDOWN_SEC") or 900
+
+        self.allowed_symbols: tuple[str, ...] = tuple(_safe_symbols(cfg.allowed_symbols))
+        if self.allowed_symbols:
+            self.log.info("[ALERT SYMBOLS WHITELIST] %d db: %s", len(self.allowed_symbols), ", ".join(self.allowed_symbols))
 
         raw_strats = os.getenv(f"{p}ALERT_STRATEGIES", "").strip()
         strat_ids = tuple(s.strip() for s in raw_strats.split(",") if s.strip()) if raw_strats else cfg.strategies
@@ -338,8 +353,18 @@ class AlertEngine:
             "min_turnover_24h": min(turnovers) if all(v is not None for v in turnovers) else None,
             "max_spread_bps": max(spreads) if all(v is not None for v in spreads) else None,
             "max_stale_minutes": max(stales) if all(v is not None for v in stales) else None,
-            "min_vol_ratio_1h": min(vols_1h) if all(v is not None for v in vols_1h) else None,
-        }
+            "min_vol_ratio_1h": min(vols_1h) if all(v is not None for v in vols_1h) else None}
+
+    
+    def _effective_symbols(self, symbols: list[str] | None) -> list[str] | None:
+        caller_syms = _safe_symbols(symbols) if symbols is not None else None
+        if not self.allowed_symbols:
+            return caller_syms
+        if caller_syms is None:
+            return list(self.allowed_symbols)
+        allowed = set(self.allowed_symbols)
+        return [s for s in caller_syms if s in allowed]
+
 
     def _fetch_candidate_symbols(self, active_specs: list[StrategySpec], candle_minutes: int, symbols: list[str] | None) -> list[str]:
         bounds = self._build_prefilter_bounds(active_specs)
@@ -389,6 +414,10 @@ class AlertEngine:
         if not active_specs:
             return {"ok": True, "strategies": [], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
 
+        effective_syms = self._effective_symbols(symbols)
+        if effective_syms is not None and not effective_syms:
+            return {"ok": True, "strategies": [s.id for s in active_specs], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
+
         if not self._eval_lock.acquire(blocking=False):
             return {
                 "ok": True,
@@ -409,8 +438,7 @@ class AlertEngine:
             timeframe = f"{candle_minutes}m"
             min_bars_max = max(s.min_bars(candle_minutes) for s in active_specs)
             fetch_hours = max(self.data.cfg.fetch_hours, math.ceil((min_bars_max * candle_minutes) / 60.0) + 1)
-
-            cand_syms = self._fetch_candidate_symbols(active_specs, candle_minutes, symbols)
+            cand_syms = self._fetch_candidate_symbols(active_specs, candle_minutes, effective_syms)           
             cand_count = len(cand_syms)
             if not cand_syms:
                 return {"ok": True, "strategies": [s.id for s in active_specs], "evaluated": 0, "candidates": 0, "triggered": 0, "alerts": []}
@@ -528,6 +556,7 @@ BYBIT_CRYPTO_ALERT = AlertEngine(
         pg_alerts_table="bronze.bybit_alerts",
         duck_dst_table="pg.bronze.bybit_alerts",
         idx_prefix="idx_bybit_alerts",
+        allowed_symbols=BYBIT_CRYPTO_ALERT_SYMBOLS
     ), BYBIT_DATA)
 
 BYBIT_TRADFI_ALERT = AlertEngine(
@@ -550,6 +579,7 @@ MEXC_CRYPTO_ALERT = AlertEngine(
         pg_alerts_table="bronze.mexc_alerts",
         duck_dst_table="pg.bronze.mexc_alerts",
         idx_prefix="idx_mexc_alerts",
+        allowed_symbols=MEXC_CRYPTO_ALERT_SYMBOLS
     ), MEXC_DATA)
 
 MEXC_TRADFI_ALERT = AlertEngine(
