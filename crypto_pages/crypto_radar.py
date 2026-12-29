@@ -419,25 +419,12 @@ def _build_movers_table(snap: pl.DataFrame) -> Any:
         body_rows.append(
             html.Tr([
                 html.Td(
-                    dcc.Link(
-                        r["coin"],
-                        href=link,
-                        title=f"{r['coin']} · {asset_type} ({ex})",
-                        style={"color": TEXT_MAIN, "textDecoration": "none", "fontWeight": "600"},
-                    ),
-                    style={**td_r, "textAlign": "left"},
-                ),
+                    dcc.Link(r["coin"], href=link, title=f"{r['coin']} · {asset_type} ({ex})", style={"color": TEXT_MAIN, "textDecoration": "none", "fontWeight": "600"}),
+                    style={**td_r, "textAlign": "left"}),
                 html.Td(
-                    html.Span(
-                        ex,
-                        title=asset_type,
-                        style={
-                            "fontSize": "10px", "fontWeight": "700", "padding": "2px 6px",
-                            "borderRadius": "4px", "color": "#0b0f17", "backgroundColor": badge_color,
-                        },
-                    ),
-                    style={**td_r, "textAlign": "left"},
-                ),
+                    html.Span(ex, title=asset_type,
+                        style={"fontSize": "10px", "fontWeight": "700", "padding": "2px 6px", "borderRadius": "4px", "color": "#0b0f17", "backgroundColor": badge_color},
+                    ), style={**td_r, "textAlign": "left"}),
                 html.Td(html.Div(blocks), style={**td_r, "textAlign": "left"}),
                 html.Td(_fmt(r["dist_ema50_atr"], "+.2f"), style=td_r),
                 html.Td(_fmt(r["accel_atr_15m"], "+.2f"), style=td_r),
@@ -453,10 +440,7 @@ def _build_movers_table(snap: pl.DataFrame) -> Any:
             ])
         )
 
-    return html.Table(
-        [html.Thead(header_row), html.Tbody(body_rows)],
-        style={"width": "100%", "borderCollapse": "collapse"},
-    )
+    return html.Table([html.Thead(header_row), html.Tbody(body_rows)], style={"width": "100%", "borderCollapse": "collapse"})
 
 
 def _kpi_card(label: str, value: str, sub: str = "", accent: str = TEXT_MAIN) -> html.Div:
@@ -466,10 +450,7 @@ def _kpi_card(label: str, value: str, sub: str = "", accent: str = TEXT_MAIN) ->
             html.Div(value, style={"fontSize": "18px", "fontWeight": "700", "color": accent}),
             html.Div(sub, style={"fontSize": "10px", "color": TEXT_MUTED}) if sub else None,
         ],
-        style={
-            "backgroundColor": BG_CARD, "border": f"1px solid {BORDER}",
-            "borderRadius": "8px", "padding": "8px 14px", "minWidth": "145px",
-        },
+        style={"backgroundColor": BG_CARD, "border": f"1px solid {BORDER}", "borderRadius": "8px", "padding": "8px 14px", "minWidth": "145px"},
     )
 
 
@@ -537,21 +518,14 @@ layout = html.Div(
     Input("radar-ema-max", "value"),
     Input("radar-min-vol", "value"),
 )
-def update_radar(
-    _n: int,
-    ema_max: float | None,
-    min_vol: float | None,
-):
+def update_radar(_n: int, ema_max: float | None, min_vol: float | None):
     snap_all, dedup_count = load_radar_snapshot(MAX_SPREAD_BPS)
 
     if snap_all.is_empty():
         empty_fig = go.Figure()
         empty_fig.update_layout(template="plotly_dark", paper_bgcolor=BG_CARD, plot_bgcolor=BG_PAGE, height=400)
         return (
-            [_kpi_card("Állapot", "Nincs adat", accent=COLOR_SHORT)],
-            empty_fig,
-            html.Div("Nem érkezett adat a táblákból.", style={"color": TEXT_MUTED}),
-        )
+            [_kpi_card("Állapot", "Nincs adat", accent=COLOR_SHORT)], empty_fig, html.Div("Nem érkezett adat a táblákból.", style={"color": TEXT_MUTED}))
 
     ema_limit = float(ema_max or 0.0)
     vol_limit = float(min_vol or 0.0)
