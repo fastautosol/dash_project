@@ -406,7 +406,7 @@ def _build_movers_table(snap: pl.DataFrame) -> Any:
     for r in snap.head(30).iter_rows(named=True):
         ex, sym, asset_type = r["ex"], r["symbol"], r["asset_type"]
         link = CHART_LINKS[ex].format(symbol=sym)
-        badge_color = COLOR_BYB if ex == "BYB" else COLOR_MEX
+        badge_color = COLOR_BYBIT if ex == "BYBIT" else COLOR_MEXC
         rets = r["recent_rets"] or []
         blocks = [
             html.Span(
