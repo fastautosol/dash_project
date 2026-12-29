@@ -21,8 +21,8 @@ REFRESH_INTERVAL_MS = 30_000
 MAX_SPREAD_BPS: float | None = 10.0  # None, ha nem akarsz fix spread-szűrést
 
 EXCHANGE_CFG: dict[str, dict[str, Any]] = {
-    "BYB": {"schema": "bronze", "table": "bybit_candles", "tf_min": 3},
-    "MEX": {"schema": "bronze","table": "mexc_candles", "tf_min": 5},
+    "BYBIT": {"schema": "bronze", "table": "bybit_candles", "tf_min": 3},
+    "MEXC": {"schema": "bronze","table": "mexc_candles", "tf_min": 5},
 }
 
 COL_ALIASES: dict[str, list[str]] = {
@@ -42,7 +42,7 @@ COL_ALIASES: dict[str, list[str]] = {
 
 REQUIRED_COLS = ("ts", "symbol", "open", "high", "low", "close", "volume")
 
-CHART_LINKS: dict[str, str] = {"BYB": "/bybit?symbol={symbol}", "MEX": "/mexc?symbol={symbol}"}
+CHART_LINKS: dict[str, str] = {"BYBIT": "/bybit?symbol={symbol}", "MEXC": "/mexc?symbol={symbol}"}
 
 MEXC_STOCK_BASES: set[str] = {
     "XAU", "SILVER", "USOIL", "UKOIL", "SKHYNIXSTOCK", "SNDKSTOCK", "MUSTOCK",
@@ -59,8 +59,8 @@ TEXT_MUTED = "#94a3b8"
 COLOR_LONG = "#22c55e"
 COLOR_SHORT = "#ef4444"
 COLOR_WARN = "#facc15"
-COLOR_BYB = "#38bdf8"
-COLOR_MEX = "#c084fc"
+COLOR_BYBIT = "#38bdf8"
+COLOR_MEXC = "#c084fc"
 
 ENGINE = create_engine(DB_URL, pool_pre_ping=True, pool_size=2, max_overflow=2)
 
@@ -78,7 +78,7 @@ def canonical_coin(symbol: str) -> str:
 def short_label(symbol: str, ex: str) -> str:
     base = symbol.upper().split(":")[0].split("/")[0]
     base = re.sub(r"USDT$", "", base)
-    return f"{base} · {'B' if ex == 'BYB' else 'M'}"
+    return base
 
 
 @lru_cache(maxsize=8)
@@ -134,7 +134,7 @@ def _load_exchange_raw(ex: str, hours: int = LOOKBACK_HOURS) -> pl.DataFrame:
         [pl.col(c).cast(pl.Float64, strict=False) for c in num_cols]
         + [pl.lit(ex).alias("ex"), pl.col("symbol").cast(pl.String), pl.col("symbol").map_elements(canonical_coin, return_dtype=pl.String).alias("coin")])
 
-    if ex == "MEX":
+    if ex == "MEXC":
         is_stock = (pl.col("symbol").str.to_uppercase().str.contains("STOCK") | pl.col("coin").is_in(list(MEXC_STOCK_BASES)))
         df = df.with_columns(pl.when(is_stock).then(pl.lit("stock")).otherwise(pl.lit("crypto")).alias("asset_type"))
     else:
@@ -208,7 +208,7 @@ def load_radar_snapshot(max_spread_bps: float | None = MAX_SPREAD_BPS) -> tuple[
     dedup_count = 0
 
     try:
-        byb_raw = _load_exchange_raw("BYB")
+        byb_raw = _load_exchange_raw("BYBIT")
         if not byb_raw.is_empty():
             bybit_coins = set(byb_raw["coin"].unique().to_list())
             frames.append(_compute_indicators(byb_raw, EXCHANGE_CFG["BYB"]["tf_min"]))
@@ -216,7 +216,7 @@ def load_radar_snapshot(max_spread_bps: float | None = MAX_SPREAD_BPS) -> tuple[
         print(f"[RADAR] Bybit load error: {exc}")
 
     try:
-        mex_raw = _load_exchange_raw("MEX")
+        mex_raw = _load_exchange_raw("MEXC")
         if not mex_raw.is_empty():
             mex_cryptos = set(mex_raw.filter(pl.col("asset_type") == "crypto")["coin"].unique().to_list())
             overlap = mex_cryptos & bybit_coins
@@ -298,7 +298,11 @@ def _build_setup_scatter_fig(snap: pl.DataFrame, ema_max: float) -> go.Figure:
 
     top_keys = set(zip(snap.head(30)["ex"].to_list(), snap.head(30)["symbol"].to_list()))
 
-    for ex, marker_sym, legend_name in (("BYB", "circle", "BYB (●)"), ("MEX", "diamond", "MEX (◆)")):
+    #for ex, marker_sym, legend_name in (("BYB", "circle", "BYB (●)"), ("MEX", "diamond", "MEX (◆)")):
+
+    for ex, marker_sym, legend_name in (("BYBIT", "circle", "BYBIT (●)"), ("MEXC", "diamond", "MEXC (◆)")):
+        #ex_name = "Bybit" if ex == "BYB" else "MEXC"
+
         sub = snap.filter(pl.col("ex") == ex)
         if sub.is_empty():
             continue
