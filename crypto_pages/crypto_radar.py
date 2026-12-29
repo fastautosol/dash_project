@@ -211,7 +211,7 @@ def load_radar_snapshot(max_spread_bps: float | None = MAX_SPREAD_BPS) -> tuple[
         byb_raw = _load_exchange_raw("BYBIT")
         if not byb_raw.is_empty():
             bybit_coins = set(byb_raw["coin"].unique().to_list())
-            frames.append(_compute_indicators(byb_raw, EXCHANGE_CFG["BYB"]["tf_min"]))
+            frames.append(_compute_indicators(byb_raw, EXCHANGE_CFG["BYBIT"]["tf_min"]))
     except Exception as exc:
         print(f"[RADAR] Bybit load error: {exc}")
 
@@ -224,7 +224,7 @@ def load_radar_snapshot(max_spread_bps: float | None = MAX_SPREAD_BPS) -> tuple[
             if overlap:
                 mex_raw = mex_raw.filter(~((pl.col("asset_type") == "crypto") & pl.col("coin").is_in(list(overlap))))
             if not mex_raw.is_empty():
-                frames.append(_compute_indicators(mex_raw, EXCHANGE_CFG["MEX"]["tf_min"]))
+                frames.append(_compute_indicators(mex_raw, EXCHANGE_CFG["MEXC"]["tf_min"]))
     except Exception as exc:
         print(f"[RADAR] MEXC load error: {exc}")
 
