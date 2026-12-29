@@ -541,8 +541,8 @@ def update_radar(_n: int, ema_max: float | None, min_vol: float | None):
         snap_view = snap_view.filter(pl.col("vol_r_15m") >= vol_limit)
 
     total_all = snap_all.height
-    byb_n = snap_all.filter(pl.col("ex") == "BYB").height
-    mex_n = snap_all.filter(pl.col("ex") == "MEX").height
+    byb_n = snap_all.filter(pl.col("ex") == "BYBIT").height
+    mex_n = snap_all.filter(pl.col("ex") == "MEXC").height
     stock_n = snap_all.filter(pl.col("asset_type") == "stock").height
     above_ema = snap_all.filter(pl.col("dist_ema50_atr").fill_null(-999) > 0).height
     pct_above = (above_ema / total_all * 100.0) if total_all else 0.0
@@ -551,7 +551,7 @@ def update_radar(_n: int, ema_max: float | None, min_vol: float | None):
 
     kpis = [
         _kpi_card("Univerzum", f"{total_all}", f"BYB: {byb_n} · MEX: {mex_n} ({stock_n} stock, dedup: {dedup_count})"),
-        _kpi_card("Szűrt jelöltek", f"{snap_view.height}", f"{total_all} instrumentumból", COLOR_BYB),
+        _kpi_card("Szűrt jelöltek", f"{snap_view.height}", f"{total_all} instrumentumból", COLOR_BYBIT),
         _kpi_card("EMA50 felett", f"{pct_above:.0f}%", f"{above_ema} / {total_all}", COLOR_LONG if pct_above >= 50 else COLOR_SHORT),
         _kpi_card("OI épülés (15m)", f"{oi_build_n}", f"leépülés (≤-0.3%): {oi_drop_n}", COLOR_LONG),
     ]
