@@ -263,9 +263,7 @@ def load_radar_snapshot(max_spread_bps: float | None = MAX_SPREAD_BPS) -> tuple[
     oi_sc = (pl.col("oi_chg_15m").abs().fill_null(0.0) / 2.5).clip(0.0, 1.0) * 25.0
     sqz_sc = (1.0 - (pl.col("bb_pct").fill_null(50.0) / 100.0)).clip(0.0, 1.0) * 15.0
 
-    snap = snap.with_columns(
-        (ema_sc + vol_sc + oi_sc + sqz_sc).alias("prep_score"),
-    ).sort("prep_score", descending=True)
+    snap = snap.with_columns((ema_sc + vol_sc + oi_sc + sqz_sc).alias("prep_score")).sort("prep_score", descending=True)
 
     return snap, dedup_count
 
@@ -348,14 +346,7 @@ def _build_setup_scatter_fig(snap: pl.DataFrame, ema_max: float) -> go.Figure:
                 textposition="top center",
                 textfont=dict(size=11, color=TEXT_MAIN),
                 customdata=cdata,
-                marker=dict(
-                    symbol=marker_sym,
-                    size=sizes,
-                    color=colors,
-                    coloraxis="coloraxis",
-                    line=dict(width=1.0, color="rgba(15, 23, 42, 0.9)"),
-                    opacity=0.92,
-                ),
+                marker=dict(symbol=marker_sym, size=sizes, color=colors, coloraxis="coloraxis", line=dict(width=1.0, color="rgba(15, 23, 42, 0.9)"), opacity=0.92),
                 hovertemplate=(
                     "<b>%{customdata[0]}</b> · %{customdata[12]} (%{customdata[1]})<br>"
                     "EMA50 táv: %{x:+.2f} ATR (%{customdata[2]})<br>"
@@ -389,22 +380,13 @@ def _build_setup_scatter_fig(snap: pl.DataFrame, ema_max: float) -> go.Figure:
         margin=dict(l=56, r=24, t=34, b=46),
         xaxis=xaxis_cfg,
         yaxis=yaxis_cfg,
-        coloraxis=dict(
-            colorscale="RdYlGn",
-            cmin=-2.5,
-            cmax=2.5,
-            cmid=0.0,
-            colorbar=dict(title="OI Δ15m %", thickness=12, len=0.78),
-        ),
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
-    )
+        coloraxis=dict(colorscale="RdYlGn", cmin=-2.5, cmax=2.5, cmid=0.0, colorbar=dict(title="OI Δ15m %", thickness=12, len=0.78)),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0))
 
     if plotted == 0:
         fig.add_annotation(
-            text="Nincs találat a jelenlegi szűrőkkel — lazítsd a VolR / EMA50 küszöböt.",
-            xref="paper", yref="paper", x=0.5, y=0.5,
-            showarrow=False, font=dict(size=14, color=TEXT_MUTED),
-        )
+            text="Nincs találat a jelenlegi szűrőkkel — lazítsd a VolR / EMA50 küszöböt.", xref="paper", yref="paper", x=0.5, y=0.5,
+            showarrow=False, font=dict(size=14, color=TEXT_MUTED))
     return fig
 
 
@@ -412,18 +394,9 @@ def _build_movers_table(snap: pl.DataFrame) -> Any:
     if snap.is_empty():
         return html.Div("Nincs a szűrőknek megfelelő instrumentum.", style={"color": TEXT_MUTED, "fontSize": "12px"})
 
-    headers = [
-        "Coin", "Tőzsde", "Utolsó 6 gyertya", "EMA50 (ATR)", "ΔATR 15m",
-        "15m %", "60m %", "VolR 15m", "OI Δ15m", "OI Δ30m", "BB Pct", "BB W%", "24h Pos%", "Score",
-    ]
-    th_style = {
-        "padding": "6px 8px", "textAlign": "right", "fontSize": "11px",
-        "color": TEXT_MUTED, "borderBottom": f"1px solid {BORDER}", "whiteSpace": "nowrap",
-    }
-    header_row = html.Tr([
-        html.Th(h, style={**th_style, "textAlign": "left" if i < 3 else "right"})
-        for i, h in enumerate(headers)
-    ])
+    headers = ["Coin", "Tőzsde", "Utolsó 6 gyertya", "EMA50 (ATR)", "ΔATR 15m", "15m %", "60m %", "VolR 15m", "OI Δ15m", "OI Δ30m", "BB Pct", "BB W%", "24h Pos%", "Score"]
+    th_style = {"padding": "6px 8px", "textAlign": "right", "fontSize": "11px", "color": TEXT_MUTED, "borderBottom": f"1px solid {BORDER}", "whiteSpace": "nowrap"}
+    header_row = html.Tr([html.Th(h, style={**th_style, "textAlign": "left" if i < 3 else "right"}) for i, h in enumerate(headers)])
 
     body_rows: list[html.Tr] = []
     for r in snap.head(30).iter_rows(named=True):
@@ -433,15 +406,8 @@ def _build_movers_table(snap: pl.DataFrame) -> Any:
         rets = r["recent_rets"] or []
         blocks = [
             html.Span(
-                style={
-                    "display": "inline-block", "width": "10px", "height": "14px",
-                    "marginRight": "2px", "borderRadius": "2px",
-                    "backgroundColor": _ret_cell_color(val),
-                },
-                title=_fmt(val, "+.2f", "%"),
-            )
-            for val in rets[-6:]
-        ]
+                style={"display": "inline-block", "width": "10px", "height": "14px", "marginRight": "2px", "borderRadius": "2px", "backgroundColor": _ret_cell_color(val)},
+                title=_fmt(val, "+.2f", "%")) for val in rets[-6:]]
         oi15 = r["oi_chg_15m"]
         oi_color = COLOR_LONG if (oi15 is not None and oi15 > 0.2) else (COLOR_SHORT if (oi15 is not None and oi15 < -0.2) else TEXT_MAIN)
         bb_pct = r["bb_pct"]
@@ -449,11 +415,7 @@ def _build_movers_table(snap: pl.DataFrame) -> Any:
         vol_r = r["vol_r_15m"]
         vol_weight = "700" if (vol_r is not None and vol_r >= 1.5) else "400"
 
-        td_r = {
-            "padding": "5px 8px", "textAlign": "right", "fontSize": "12px",
-            "borderBottom": f"1px solid {BORDER}", "fontVariantNumeric": "tabular-nums",
-            "whiteSpace": "nowrap",
-        }
+        td_r = {"padding": "5px 8px", "textAlign": "right", "fontSize": "12px", "borderBottom": f"1px solid {BORDER}", "fontVariantNumeric": "tabular-nums", "whiteSpace": "nowrap"}
         body_rows.append(
             html.Tr([
                 html.Td(
