@@ -10,12 +10,12 @@ import polars as pl
 from dash import Input, Output, dcc, html
 from sqlalchemy import create_engine, text
 
-dash.register_page(__name__, path="/radar", name="Crypto Radar", title="Crypto Radar", order=99)
+dash.register_page(__name__, path="/radar", name="Crypto Radar", title="Crypto Radar", order=0)
 
 # ---------------------------------------------------------------------------
 # Konfiguráció
 # ---------------------------------------------------------------------------
-DB_URL = os.getenv("DB_URL", "postgresql://postgres:postgres@localhost:5432/postgres")
+DB_URL = os.getenv("DB_URL", "postgresql://sql_admin:sql_pass@postgresql:5432/n8n")
 LOOKBACK_HOURS = 18  # 36h retention alatt marad, elég az EMA50 / ATR14 / BB percentilishez
 REFRESH_INTERVAL_MS = 30_000
 MAX_SPREAD_BPS: float | None = 10.0  # None, ha nem akarsz fix spread-szűrést
