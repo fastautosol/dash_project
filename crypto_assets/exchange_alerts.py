@@ -13,8 +13,8 @@ import polars as pl
 from crypto_assets.exchange_data import (BYBIT_DATA, MEXC_DATA, ExchangeDataClient, TZ_BUDAPEST, normalize_ohlcv, _get_duck_conn, _pg_pl, _safe_symbols, _sql_lit, fmt_price, fmt_vol)
 from crypto_assets.exchange_strategy import (DEFAULT_ACTIVE_STRATEGIES, STRATEGIES, StrategySpec, evaluate_strategies, format_signal_message, resolve_strategies)
 
-BYBIT_CRYPTO_ALERT_SYMBOLS: tuple[str, ...] = ("BTC/USDT", "ETH/USDT", "ZEC/USDT", "SOL/USDT", "HYPE/USDT", "XRP/USDT", "NEAR/USDT", "ADA/USDT", "ENA/USDT", "SUI/USDT", "UNI/USDT", "ONDO/USDT")
-MEXC_CRYPTO_ALERT_SYMBOLS: tuple[str, ...] = ("MAGMA/USDT", "SKYAI/USDT", "STRK/USDT", "HOME/USDT", "AAVE/USDT", "RIVER/USDT")
+BYBIT_CRYPTO_ALERT_SYMBOLS: tuple[str, ...] = ("BTC/USDT", "ETH/USDT", "ZEC/USDT", "SOL/USDT", "HYPE/USDT", "XRP/USDT", "NEAR/USDT", "ENA/USDT", "SUI/USDT", "ONDO/USDT")
+MEXC_CRYPTO_ALERT_SYMBOLS: tuple[str, ...] = ("MAGMA/USDT", "SKYAI/USDT", "STRK/USDT", "AAVE/USDT", "RIVER/USDT")
 
 ALERT_SCHEMA: dict[str, pl.DataType] = {
     "uid":           pl.Int64,
