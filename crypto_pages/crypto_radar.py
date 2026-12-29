@@ -1,4 +1,4 @@
-# 2026.12.29  18.00
+# 2026.12.29  19.00
 from __future__ import annotations
 import os
 import re
@@ -154,7 +154,7 @@ def _compute_indicators(df: pl.DataFrame, tf_min: int) -> pl.DataFrame:
     bars_15m = max(1, round(15 / tf_min))
     bars_30m = max(1, round(30 / tf_min))
     bars_60m = max(1, round(60 / tf_min))
-    vol_base_bars = max(12, round(120 / tf_min))  # 2h baseline (BYB: 40, MEX: 24)
+    vol_base_bars = max(12, round(90 / tf_min))  
 
     df = df.sort(["symbol", "ts"]).with_columns(
         pl.col("close").shift(1).over("symbol").alias("_prev_close"),
