@@ -509,8 +509,10 @@ layout = html.Div(
             ],
             style={"backgroundColor": BG_CARD, "border": f"1px solid {BORDER}", "borderRadius": "8px", "padding": "12px", "marginTop": "12px"},
         ),
-    ], style={"backgroundColor": BG_PAGE, "minHeight": "100vh", "padding": "14px", "fontFamily": "Inter, sans-serif"},
+    ], style={"minHeight": "100vh", "padding": "14px", "fontFamily": "Inter, sans-serif"},
 )
+
+
 
 
 
