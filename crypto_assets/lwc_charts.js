@@ -152,8 +152,8 @@
 
         const LWC = window.LightweightCharts;
         const chart = LWC.createChart(container, {
-            width: container.clientWidth || 320,
-            height: container.clientHeight || 170,
+            width: container.clientWidth || 300,
+            height: container.clientHeight || 150,
             layout: {background: { color: "#111317" }, textColor: "#9ca3af", fontSize: 10, fontFamily: "system-ui, sans-serif"},
             localization: {locale: "hu-HU", timeFormatter: (time) => fmtCrosshairTime.format(toBudapestDate(time))},
             grid: {vertLines: { color: "#1c2028" }, horzLines: { color: "#1c2028" }},
