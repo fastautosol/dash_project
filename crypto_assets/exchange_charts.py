@@ -238,10 +238,11 @@ def build_screener_page(cfg: ScreenerConfig):
                     style={**TRADE_INPUT_STYLE, "minWidth": "40px", "height": "30px", "padding": "0 5px", "flex": "1"}),
                 dbc.Input(
                     id=pid("sl-pct-input", sym), type="number", value=sl_val, min=cfg.sl_min, max=cfg.sl_max, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "50px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"}),
+                    style={**TRADE_INPUT_STYLE,  "width": "50px", "height": "25px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#5c2b2e"}),
                 dbc.Input(
                     id=pid("tp-pct-input", sym), type="number", value=tp_val, min=cfg.tp_min,  max=cfg.tp_max, step=1, debounce=True, placeholder="TP%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "40px", "height": "25px", "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#1f4e38"}),
+                    style={**TRADE_INPUT_STYLE, "width": "40px", "height": "25px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#1f4e38"}
+                ),
                 dbc.Button("LO", id=pid("long-btn", sym), color="success", size="sm", n_clicks=0, className="fw-bold",
                     style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"}),
                 dbc.Button("SO", id=pid("short-btn", sym), color="danger", size="sm", n_clicks=0, className="fw-bold",
