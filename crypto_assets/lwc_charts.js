@@ -158,7 +158,7 @@
             localization: {locale: "hu-HU", timeFormatter: (time) => fmtCrosshairTime.format(toBudapestDate(time))},
             grid: {vertLines: { color: "#1c2028" }, horzLines: { color: "#1c2028" }},
             rightPriceScale: {borderColor: "#23272f", scaleMargins: { top: 0.1, bottom: 0.1 }},
-            timeScale: {borderColor: "#23272f", timeVisible: true, secondsVisible: false, barSpacing: 1.5, minBarSpacing: 0.5, rightOffset: 2,
+            timeScale: {borderColor: "#23272f", timeVisible: true, secondsVisible: false, barSpacing: 2, minBarSpacing: 0.5, rightOffset: 2,
                 tickMarkFormatter: (time, tickMarkType) => {
                     const d = toBudapestDate(time);
                     if (tickMarkType === 0) return fmtTickYear.format(d);
