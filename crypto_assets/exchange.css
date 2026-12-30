@@ -5,6 +5,6 @@
 }
 
 .tpsl-input::-webkit-inner-spin-button {
-    opacity: 0.5;           /* always visible, not only on hover */
+    opacity: 0.25;           /* always visible, not only on hover */
     height: 20px;
 }
