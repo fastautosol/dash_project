@@ -1,0 +1,10 @@
+/* SL / TP number inputs: spin button arrows */
+
+.tpsl-input {
+    color-scheme: dark;   /* dark arrows instead of the white box */
+}
+
+.tpsl-input::-webkit-inner-spin-button {
+    opacity: 1;           /* always visible, not only on hover */
+    height: 24px;
+}
