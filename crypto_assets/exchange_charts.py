@@ -241,7 +241,7 @@ def build_screener_page(cfg: ScreenerConfig):
                     style={**TRADE_INPUT_STYLE,  "width": "50px", "height": "30px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#5c2b2e"}),
                 dbc.Input(
                     id=pid("tp-pct-input", sym), type="number", value=tp_val, min=cfg.tp_min,  max=cfg.tp_max, step=1, debounce=True, placeholder="TP%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "width": "40px", "height": "30px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#1f4e38"}
+                    style={**TRADE_INPUT_STYLE, "width": "45px", "height": "30px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#1f4e38"}
                 ),
                 dbc.Button("LO", id=pid("long-btn", sym), color="success", size="sm", n_clicks=0, className="fw-bold",
                     style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"}),
