@@ -71,7 +71,7 @@ BASE_SORT_OPTIONS = [
     {"label": "OI 1h (%)", "value": "oi_chg_1h:desc"},
 ]
 
-CARD_LIMIT_OPTIONS = [{"label": f"{n} charts", "value": n} for n in [9, 12, 15, 18, 21, 24]]
+CARD_LIMIT_OPTIONS = [{"label": f"{n} charts", "value": n} for n in [12, 16, 20, 24, 28]]
 
 
 @dataclass(frozen=True)
@@ -269,7 +269,7 @@ def build_screener_page(cfg: ScreenerConfig):
                         className="d-flex justify-content-between align-items-center mb-1",
                     ),
                     html.Div(_stats_children(row), id=pid("card-stats", sym), className="d-flex justify-content-between mb-1", style={"fontSize": "0.68rem", "fontFamily": "monospace"}),
-                    html.Div(id=f"chart-{prefix}-{safe_id}", style={"width": "100%", "height": "170px"}),
+                    html.Div(id=f"chart-{prefix}-{safe_id}", style={"width": "100%", "height": "150px"}),
                     trade_footer,
                 ], style=CARD_STYLE,
             ), xs=12, sm=6, md=4, lg=4, xl=3,
