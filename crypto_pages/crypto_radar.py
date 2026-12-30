@@ -1,4 +1,4 @@
-# 2026.12.29  19.00
+# 2026.12.30  12.00
 from __future__ import annotations
 import os
 import re
@@ -464,7 +464,7 @@ def _kpi_card(label: str, value: str, sub: str = "", accent: str = TEXT_MAIN) ->
 layout = html.Div(
     [
         dcc.Interval(id="radar-interval", interval=REFRESH_INTERVAL_MS, n_intervals=0),
-        html.H3("Crypto Radar — EMA50 + Pozícióépülés", style={"margin": "0 0 10px 0", "color": TEXT_MAIN}),
+        html.H5("Crypto Radar — EMA50", className="mb-2", style={"color": "#f59e0b", "fontWeight": "500"}),
         html.Div(
             [
                 html.Div(id="radar-breadth", style={"display": "flex", "gap": "10px", "flexWrap": "wrap", "alignItems": "stretch"},
