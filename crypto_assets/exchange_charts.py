@@ -469,7 +469,7 @@ def build_screener_page(cfg: ScreenerConfig):
                         ),
                     ],
                     className="align-items-center g-2",
-                    style={"paddingBottom": "5px", "borderBottom": "1px solid #23272f", "marginBottom": "7px"},
+                    style={"paddingBottom": "10px", "borderBottom": "1px solid #23272f", "marginBottom": "12px"},
                 ),
 
                 dbc.Row(id=cid("charts-grid-container"), className="g-3 mb-4"),
@@ -544,7 +544,7 @@ def build_screener_page(cfg: ScreenerConfig):
                 "--bs-table-accent-bg": "transparent",
                 "maxWidth": "100%",
                 "minHeight": "100vh",
-                "paddingBottom": "5px",
+                "paddingBottom": "10px",
                 "overflowX": "clip",
             },
         )
