@@ -1,4 +1,4 @@
-# 2026.12.22 19.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.30 19.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -225,36 +225,27 @@ def build_screener_page(cfg: ScreenerConfig):
             sl_val, tp_val = cfg.default_sl, cfg.default_tp
 
         if is_spot:
-            trade_footer = html.Div(
-                "SPOT instrument (linear trading unavailable)",
-                className="text-secondary text-center mt-2 pt-2",
-                style={"borderTop": "1px solid #23272f", "fontSize": "0.72rem", "fontFamily": "monospace", "height": "35px"},
-            )
+            trade_footer = html.Div("SPOT instrument (linear trading unavailable)", className="text-secondary text-center mt-2 pt-2",
+                style={"borderTop": "1px solid #23272f", "fontSize": "0.72rem", "fontFamily": "monospace", "height": "35px"})
         else:
             trade_footer = html.Div(
             [
                 dbc.Select(
                     id=pid("lev-select", sym), options=leverage_options, value=default_lev, size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "65px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"},
-                ),
+                    style={**TRADE_INPUT_STYLE, "width": "65px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"}),
                 dbc.Input(
                     id=pid("qty-input", sym), type="text", inputMode="decimal", value=cfg.default_qty, placeholder="Size", size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "50px", "height": "30px", "padding": "0 5px", "flex": "1"},
-                ),
+                    style={**TRADE_INPUT_STYLE, "minWidth": "50px", "height": "30px", "padding": "0 5px", "flex": "1"}),
                 dbc.Input(
                     id=pid("sl-pct-input", sym), type="number", value=sl_val, min=cfg.sl_min, max=cfg.sl_max, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "55px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"},
-                ),
+                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "55px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"}),
                 dbc.Input(
                     id=pid("tp-pct-input", sym), type="number", value=tp_val, min=cfg.tp_min,  max=cfg.tp_max, step=1, debounce=True, placeholder="TP%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "45px", "height": "25px", "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#1f4e38"},
-                ),
+                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "45px", "height": "25px", "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#1f4e38"}),
                 dbc.Button("LONG", id=pid("long-btn", sym), color="success", size="sm", n_clicks=0, className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"},
-                ),
+                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"}),
                 dbc.Button("SHORT", id=pid("short-btn", sym), color="danger", size="sm", n_clicks=0, className="fw-bold",
-                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"},
-                ),
+                    style={"fontSize": "0.70rem", "height": "30px", "padding": "0 5px", "flexShrink": "0"}),
             ], className="d-flex align-items-center gap-1 mt-2 pt-2", style={"borderTop": "1px solid #23272f"},
             )
 
@@ -265,37 +256,23 @@ def build_screener_page(cfg: ScreenerConfig):
                         [
                             html.Div(
                                 [
-                                    html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
-                                    html.Span(badge_txt, className="badge bg-dark text-secondary border border-secondary", style={"fontSize": "0.65rem"}),
-                                ],
-                                className="d-flex align-items-center",
+                                html.Span(sym, className="fw-bold text-light me-2", style={"fontFamily": "monospace", "fontSize": "0.95rem"}),
+                                html.Span(badge_txt, className="badge bg-dark text-secondary border border-secondary", style={"fontSize": "0.65rem"}),
+                                ], className="d-flex align-items-center",
                             ),
                             html.Div(
                                 [
-                                    html.Span(
-                                        fmt_price(row.get("close")),
-                                        id=pid("card-price", sym),
-                                        className="text-light me-2",
-                                        style={"fontFamily": "monospace", "fontSize": "0.85rem"},
-                                    ),
-                                ],
-                                className="d-flex align-items-center",
+                                html.Span(fmt_price(row.get("close")), id=pid("card-price", sym), className="text-light me-2",style={"fontFamily": "monospace", "fontSize": "0.85rem"}),
+                                ], className="d-flex align-items-center",
                             ),
                         ],
                         className="d-flex justify-content-between align-items-center mb-1",
                     ),
-                    html.Div(
-                        _stats_children(row),
-                        id=pid("card-stats", sym),
-                        className="d-flex justify-content-between mb-1",
-                        style={"fontSize": "0.68rem", "fontFamily": "monospace"},
-                    ),
+                    html.Div(_stats_children(row), id=pid("card-stats", sym), className="d-flex justify-content-between mb-1", style={"fontSize": "0.68rem", "fontFamily": "monospace"}),
                     html.Div(id=f"chart-{prefix}-{safe_id}", style={"width": "100%", "height": "170px"}),
                     trade_footer,
-                ],
-                style=CARD_STYLE,
-            ),
-            xs=12, sm=6, md=4, lg=4, xl=4,
+                ], style=CARD_STYLE,
+            ), xs=12, sm=6, md=4, lg=4, xl=3,
         )
 
     def _build_trade_toast(entry: dict) -> dbc.Toast:
