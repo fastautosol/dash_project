@@ -1,4 +1,4 @@
-# 2026.12.30  12.00
+# 2026.12.30  15.00
 from __future__ import annotations
 import os
 import re
@@ -464,33 +464,29 @@ def _kpi_card(label: str, value: str, sub: str = "", accent: str = TEXT_MAIN) ->
 layout = html.Div(
     [
         dcc.Interval(id="radar-interval", interval=REFRESH_INTERVAL_MS, n_intervals=0),
-        html.H5("Crypto Radar — EMA50", className="mb-2", style={"color": "#f59e0b", "fontWeight": "500"}),
+        html.Div([html.H2("Crypto Radar — EMA50", className="text-light fw-bold mb-0")], className="mb-3"),
         html.Div(
             [
                 html.Div(id="radar-breadth", style={"display": "flex", "gap": "10px", "flexWrap": "wrap", "alignItems": "stretch"},
                 ),
                 html.Div(
                     [
-                        dcc.Dropdown(
-                            id="radar-ema-max",
-                            options=[
-                                {"label": "EMA50: ±1.0 ATR", "value": 1.0},
-                                {"label": "EMA50: ±1.25 ATR", "value": 1.25},
-                                {"label": "EMA50: ±1.5 ATR", "value": 1.5},
-                                {"label": "EMA50: ±2.0 ATR", "value": 2.0},
-                                {"label": "EMA50: Nincs limit", "value": 0.0},
-                            ], value=1.25,  clearable=False, searchable=False, style={"width": "210px", "minWidth": "210px", "flexShrink": 0, "color": "#111"},
-                        ),
-                        dcc.Dropdown(
-                            id="radar-min-vol",
-                            options=[
-                                {"label": "VolR 15m ≥ 1.0x", "value": 1.0},
-                                {"label": "VolR 15m ≥ 1.25x", "value": 1.25},
-                                {"label": "VolR 15m ≥ 1.5x", "value": 1.5},
-                                {"label": "VolR 15m ≥ 2.0x", "value": 2.0},
-                                {"label": "VolR 15m: Mind", "value": 0.0},
-                            ], value=1.5, clearable=False, searchable=False, style={"width": "190px", "minWidth": "190px", "flexShrink": 0, "color": "#111"},
-                        ),
+                    dcc.Dropdown(id="radar-ema-max",
+                        options=[
+                            {"label": "EMA50: ±1.0 ATR", "value": 1.0},
+                            {"label": "EMA50: ±1.25 ATR", "value": 1.25},
+                            {"label": "EMA50: ±1.5 ATR", "value": 1.5},
+                            {"label": "EMA50: ±2.0 ATR", "value": 2.0},
+                            {"label": "EMA50: Nincs limit", "value": 0.0},
+                        ], value=1.25,  clearable=False, searchable=False, style={"width": "210px", "minWidth": "210px", "flexShrink": 0, "color": "#111"}),
+                    dcc.Dropdown(id="radar-min-vol",
+                        options=[
+                            {"label": "VolR 15m ≥ 1.0x", "value": 1.0},
+                            {"label": "VolR 15m ≥ 1.25x", "value": 1.25},
+                            {"label": "VolR 15m ≥ 1.5x", "value": 1.5},
+                            {"label": "VolR 15m ≥ 2.0x", "value": 2.0},
+                            {"label": "VolR 15m: Mind", "value": 0.0},
+                        ], value=1.5, clearable=False, searchable=False, style={"width": "190px", "minWidth": "190px", "flexShrink": 0, "color": "#111"}),
                     ],
                     style={"display": "flex", "gap": "8px", "alignItems": "center", "flexWrap": "wrap"},
                 ),
