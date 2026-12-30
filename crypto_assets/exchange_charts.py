@@ -542,7 +542,7 @@ def build_screener_page(cfg: ScreenerConfig):
                 "--bs-table-accent-bg": "transparent",
                 "maxWidth": "100%",
                 "minHeight": "100vh",
-                "paddingBottom": "10px",
+                "paddingBottom": "15px",
                 "overflowX": "clip",
             },
         )
