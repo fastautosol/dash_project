@@ -464,7 +464,7 @@ def _kpi_card(label: str, value: str, sub: str = "", accent: str = TEXT_MAIN) ->
 layout = html.Div(
     [
         dcc.Interval(id="radar-interval", interval=REFRESH_INTERVAL_MS, n_intervals=0),
-        html.Div([html.H3("Crypto Radar — EMA50", className="text-light fw-bold mb-0")], className="mb-3"),
+        html.Div([html.H3("Crypto Radar - EMA50", className="text-light fw-bold mb-0")], className="mb-3"),
         html.Div(
             [
                 html.Div(id="radar-breadth", style={"display": "flex", "gap": "10px", "flexWrap": "wrap", "alignItems": "stretch"},
