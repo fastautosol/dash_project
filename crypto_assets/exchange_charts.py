@@ -537,14 +537,14 @@ def build_screener_page(cfg: ScreenerConfig):
                 ),
             ],
             fluid=True,
-            className="px-1",
+            className="px-0",
             style={
                 "backgroundColor": "transparent",
                 "--bs-table-bg": "transparent",
                 "--bs-table-accent-bg": "transparent",
                 "maxWidth": "100%",
                 "minHeight": "100vh",
-                "paddingBottom": "10px",
+                "paddingBottom": "5px",
                 "overflowX": "clip",
             },
         )
