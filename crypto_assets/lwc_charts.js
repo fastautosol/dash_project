@@ -1,4 +1,4 @@
-// 2026.12.26  19.00 — Unified TradingView Lightweight Charts v5.4 Renderer (Europe/Budapest TZ)
+// 2026.12.30  19.00 — Unified TradingView Lightweight Charts v5.4 Renderer (Europe/Budapest TZ)
 (() => {
     
     const chartRegistry = new Map();
@@ -34,13 +34,13 @@
 
     function getPriceFormat(candles) {
         const last = candles && candles.length ? Number(candles[candles.length - 1].close) : 1;
-        let precision = 2;
-        if (last > 0 && last < 0.0001) precision = 8;
-        else if (last > 0 && last < 0.01) precision = 6;
-        else if (last > 0 && last < 1) precision = 5;
-        else if (last > 0 && last < 100) precision = 4;
+        let precision = 1;
+        if (last > 0 && last < 0.0001) precision = 6;
+        else if (last > 0 && last < 0.001) precision = 5;
+        else if (last > 0 && last < 0.1) precision = 3;
         return {type: "price", precision, minMove: Number((10 ** -precision).toFixed(precision))};
     }
+
 
     function extractLinePoints(rows, key) {
         const out = [];
@@ -154,10 +154,10 @@
         const chart = LWC.createChart(container, {
             width: container.clientWidth || 320,
             height: container.clientHeight || 170,
-            layout: {background: { color: "#111317" }, textColor: "#9ca3af", fontSize: 11, fontFamily: "monospace"},
+            layout: {background: { color: "#111317" }, textColor: "#9ca3af", fontSize: 10, fontFamily: "system-ui, sans-serif"},
             localization: {locale: "hu-HU", timeFormatter: (time) => fmtCrosshairTime.format(toBudapestDate(time))},
             grid: {vertLines: { color: "#1c2028" }, horzLines: { color: "#1c2028" }},
-            rightPriceScale: {borderColor: "#23272f", scaleMargins: { top: 0.12, bottom: 0.12 }},
+            rightPriceScale: {borderColor: "#23272f", scaleMargins: { top: 0.1, bottom: 0.1 }},
             timeScale: {borderColor: "#23272f", timeVisible: true, secondsVisible: false, barSpacing: 3, minBarSpacing: 1, rightOffset: 2,
                 tickMarkFormatter: (time, tickMarkType) => {
                     const d = toBudapestDate(time);
