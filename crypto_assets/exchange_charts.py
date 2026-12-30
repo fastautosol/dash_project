@@ -531,7 +531,7 @@ def build_screener_page(cfg: ScreenerConfig):
                             style=PANEL_STYLE,
                         ),
                     ],
-                    style={"paddingTop": "15px", "borderTop": "1px solid #23272f"},
+                    style={"paddingTop": "20px", "borderTop": "1px solid #23272f"},
                 ),
             ],
             fluid=True,
@@ -542,7 +542,7 @@ def build_screener_page(cfg: ScreenerConfig):
                 "--bs-table-accent-bg": "transparent",
                 "maxWidth": "100%",
                 "minHeight": "100vh",
-                "paddingBottom": "15px",
+                "paddingBottom": "20px",
                 "overflowX": "clip",
             },
         )
