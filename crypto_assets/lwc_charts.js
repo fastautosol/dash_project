@@ -35,11 +35,15 @@
     function getPriceFormat(candles) {
         const last = candles && candles.length ? Number(candles[candles.length - 1].close) : 1;
         let precision = 1;
-        if (last > 0 && last < 0.0001) precision = 6;
+        if (last >= 1000) precision = 0;
+        else if (last > 0 && last < 0.0001) precision = 6;
         else if (last > 0 && last < 0.001) precision = 5;
-        else if (last > 0 && last < 0.1) precision = 3;
+        else if (last > 0 && last < 0.01) precision = 4;
+        else if (last > 0 && last < 1) precision = 3;
+        else if (last > 0 && last < 10) precision = 2;
         return {type: "price", precision, minMove: Number((10 ** -precision).toFixed(precision))};
     }
+
 
 
     function extractLinePoints(rows, key) {
