@@ -472,7 +472,7 @@ def build_screener_page(cfg: ScreenerConfig):
                     style={"paddingBottom": "5px", "borderBottom": "1px solid #23272f", "marginBottom": "7px"},
                 ),
 
-                dbc.Row(id=cid("charts-grid-container"), className="g-2 mb-3"),
+                dbc.Row(id=cid("charts-grid-container"), className="g-3 mb-4"),
 
                 # Trading Info Panel (4 blocks)
                 html.Div(
@@ -537,7 +537,7 @@ def build_screener_page(cfg: ScreenerConfig):
                 ),
             ],
             fluid=True,
-            className="px-0",
+            className="px-1",
             style={
                 "backgroundColor": "transparent",
                 "--bs-table-bg": "transparent",
