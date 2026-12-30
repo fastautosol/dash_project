@@ -353,10 +353,10 @@ def _build_setup_scatter_fig(snap: pl.DataFrame, ema_max: float) -> go.Figure:
                 marker=dict(symbol=marker_sym, size=sizes, color=colors, coloraxis="coloraxis", line=dict(width=1.0, color="rgba(15, 23, 42, 0.9)"), opacity=0.92),
                 hovertemplate=(
                     "<b>%{customdata[0]}</b> · %{customdata[12]} (%{customdata[1]})<br>"
-                    "EMA50 táv: %{x:+.2f} ATR (%{customdata[2]})<br>"
+                    "EMA50 distance: %{x:+.2f} ATR (%{customdata[2]})<br>"
                     "VolR 15m: %{customdata[3]}<br>"
                     "OI Δ15m: %{customdata[4]} | OI Δ30m: %{customdata[5]}<br>"
-                    "Hozam 15m: %{customdata[6]} | 60m: %{customdata[7]}<br>"
+                    "Yield 15m: %{customdata[6]} | 60m: %{customdata[7]}<br>"
                     "BB W%: %{customdata[8]} (18h pct: %{customdata[9]})<br>"
                     "24h Pos: %{customdata[10]} | Score: %{customdata[11]}"
                     "<extra></extra>"
@@ -499,7 +499,7 @@ layout = html.Div(
         html.Div(
             [
                 html.Div(
-                    "EMA50 Pozícióépülés (Top 30 — buborék méret = |OI Δ15m|, szín = OI irány, sárga BB Pct ≤ 30%)",
+                    "EMA50 Positions (Top 30 — bubble size = |OI Δ15m|",
                     style={"fontSize": "13px", "fontWeight": "600", "color": TEXT_MAIN, "marginBottom": "8px"}),
                 html.Div(id="radar-table-wrap", style={"overflowX": "auto"}),
             ],
@@ -546,9 +546,9 @@ def update_radar(_n: int, ema_max: float | None, min_vol: float | None):
 
     kpis = [
         _kpi_card("Univerzum", f"{total_all}", f"BYB: {byb_n} · MEX: {mex_n} ({stock_n} stock, dedup: {dedup_count})"),
-        _kpi_card("Szűrt jelöltek", f"{snap_view.height}", f"{total_all} instrumentumból", COLOR_BYBIT),
-        _kpi_card("EMA50 felett", f"{pct_above:.0f}%", f"{above_ema} / {total_all}", COLOR_LONG if pct_above >= 50 else COLOR_SHORT),
-        _kpi_card("OI épülés (15m)", f"{oi_build_n}", f"leépülés (≤-0.3%): {oi_drop_n}", COLOR_LONG),
+        _kpi_card("Filtered", f"{snap_view.height}", f"{total_all} instrumentumból", COLOR_BYBIT),
+        _kpi_card("Above EMA50", f"{pct_above:.0f}%", f"{above_ema} / {total_all}", COLOR_LONG if pct_above >= 50 else COLOR_SHORT),
+        _kpi_card("OI build (15m)", f"{oi_build_n}", f"leépülés (≤-0.3%): {oi_drop_n}", COLOR_LONG),
     ]
 
     fig = _build_setup_scatter_fig(snap_view, ema_limit)
