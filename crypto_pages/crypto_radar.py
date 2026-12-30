@@ -505,12 +505,9 @@ layout = html.Div(
             ],
             style={"backgroundColor": BG_CARD, "border": f"1px solid {BORDER}", "borderRadius": "8px", "padding": "12px", "marginTop": "12px"},
         ),
-    ], style={"minHeight": "100vh", "padding": "14px", "fontFamily": "Inter, sans-serif"},
+    ], className="px-1", style={"minHeight": "100vh", "paddingBottom": "32px", "fontFamily": "Inter, sans-serif"},
 )
-
-
-
-
+        
 
 @dash.callback(
     Output("radar-breadth", "children"),
