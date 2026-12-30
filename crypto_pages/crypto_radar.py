@@ -389,16 +389,16 @@ def _build_setup_scatter_fig(snap: pl.DataFrame, ema_max: float) -> go.Figure:
 
     if plotted == 0:
         fig.add_annotation(
-            text="Nincs találat a jelenlegi szűrőkkel — lazítsd a VolR / EMA50 küszöböt.", xref="paper", yref="paper", x=0.5, y=0.5,
+            text="No data with current filters.", xref="paper", yref="paper", x=0.5, y=0.5,
             showarrow=False, font=dict(size=14, color=TEXT_MUTED))
     return fig
 
 
 def _build_movers_table(snap: pl.DataFrame) -> Any:
     if snap.is_empty():
-        return html.Div("Nincs a szűrőknek megfelelő instrumentum.", style={"color": TEXT_MUTED, "fontSize": "12px"})
+        return html.Div("No instruments.", style={"color": TEXT_MUTED, "fontSize": "12px"})
 
-    headers = ["Coin", "Tőzsde", "Utolsó 6 gyertya", "EMA50 (ATR)", "ΔATR 15m", "15m %", "60m %", "VolR 15m", "OI Δ15m", "OI Δ30m", "BB Pct", "BB W%", "24h Pos%", "Score"]
+    headers = ["Coin", "Exchange", "Last 6 candles", "EMA50 (ATR)", "ΔATR 15m", "15m %", "60m %", "VolR 15m", "OI Δ15m", "OI Δ30m", "BB Pct", "BB W%", "24h Pos%", "Score"]
     th_style = {"padding": "6px 8px", "textAlign": "right", "fontSize": "11px", "color": TEXT_MUTED, "borderBottom": f"1px solid {BORDER}", "whiteSpace": "nowrap"}
     header_row = html.Tr([html.Th(h, style={**th_style, "textAlign": "left" if i < 3 else "right"}) for i, h in enumerate(headers)])
 
@@ -546,9 +546,9 @@ def update_radar(_n: int, ema_max: float | None, min_vol: float | None):
 
     kpis = [
         _kpi_card("Univerzum", f"{total_all}", f"BYB: {byb_n} · MEX: {mex_n} ({stock_n} stock, dedup: {dedup_count})"),
-        _kpi_card("Filtered", f"{snap_view.height}", f"{total_all} instrumentumból", COLOR_BYBIT),
+        _kpi_card("Filtered", f"{snap_view.height}", f" from {total_all} instruments", COLOR_BYBIT),
         _kpi_card("Above EMA50", f"{pct_above:.0f}%", f"{above_ema} / {total_all}", COLOR_LONG if pct_above >= 50 else COLOR_SHORT),
-        _kpi_card("OI build (15m)", f"{oi_build_n}", f"leépülés (≤-0.3%): {oi_drop_n}", COLOR_LONG),
+        _kpi_card("OI build (15m)", f"{oi_build_n}", f"build down (≤-0.3%): {oi_drop_n}", COLOR_LONG),
     ]
 
     fig = _build_setup_scatter_fig(snap_view, ema_limit)
