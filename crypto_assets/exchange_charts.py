@@ -469,10 +469,10 @@ def build_screener_page(cfg: ScreenerConfig):
                         ),
                     ],
                     className="align-items-center g-2",
-                    style={"paddingBottom": "12px", "borderBottom": "1px solid #23272f", "marginBottom": "14px"},
+                    style={"paddingBottom": "5px", "borderBottom": "1px solid #23272f", "marginBottom": "7px"},
                 ),
 
-                dbc.Row(id=cid("charts-grid-container"), className="g-3 mb-4"),
+                dbc.Row(id=cid("charts-grid-container"), className="g-2 mb-3"),
 
                 # Trading Info Panel (4 blocks)
                 html.Div(
@@ -533,7 +533,7 @@ def build_screener_page(cfg: ScreenerConfig):
                             style=PANEL_STYLE,
                         ),
                     ],
-                    style={"paddingTop": "18px", "borderTop": "1px solid #23272f"},
+                    style={"paddingTop": "10px", "borderTop": "1px solid #23272f"},
                 ),
             ],
             fluid=True,
@@ -542,8 +542,10 @@ def build_screener_page(cfg: ScreenerConfig):
                 "backgroundColor": "transparent",
                 "--bs-table-bg": "transparent",
                 "--bs-table-accent-bg": "transparent",
+                "maxWidth": "100%",
                 "minHeight": "100vh",
-                "paddingBottom": "32px",
+                "paddingBottom": "10px",
+                "overflowX": "clip",
             },
         )
 
