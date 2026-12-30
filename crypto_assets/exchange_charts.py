@@ -185,9 +185,6 @@ def build_screener_page(cfg: ScreenerConfig):
         if not is_valid_num(oi_usdt) or oi_usdt <= 0:
             return [html.Span("—", className="text-secondary")]
         parts = [html.Span(fmt_vol(oi_usdt), className="text-light")]
-        if is_valid_num(oi_chg_15m):
-            chg_txt, chg_cls = _fmt_pct(oi_chg_15m)
-            parts.append(html.Span(f" ({chg_txt})", className=chg_cls))
         return parts
 
     def _pick_default_leverage(max_lev) -> int:
@@ -200,7 +197,7 @@ def build_screener_page(cfg: ScreenerConfig):
     def _stats_children(row: dict) -> list:
         r15_txt, r15_cls = _fmt_pct(row.get("r15"))
         r1h_txt, r1h_cls = _fmt_pct(row.get("r1h"))
-        spread_txt = fmt_spread(row.get("spread_bps"))
+        spread_txt = fmt_spread(row.get("spread_bps")).replace("bps", "").strip()
         return [
             html.Span([html.Span("15m:", className="text-secondary"), html.Span(r15_txt, className=r15_cls)]),
             html.Span([html.Span("1h:", className="text-secondary"), html.Span(r1h_txt, className=f"fw-semibold {r1h_cls}")]),
