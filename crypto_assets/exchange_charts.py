@@ -531,7 +531,7 @@ def build_screener_page(cfg: ScreenerConfig):
                             style=PANEL_STYLE,
                         ),
                     ],
-                    style={"paddingTop": "10px", "borderTop": "1px solid #23272f"},
+                    style={"paddingTop": "15px", "borderTop": "1px solid #23272f"},
                 ),
             ],
             fluid=True,
