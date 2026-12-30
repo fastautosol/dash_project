@@ -232,13 +232,13 @@ def build_screener_page(cfg: ScreenerConfig):
             [
                 dbc.Select(
                     id=pid("lev-select", sym), options=leverage_options, value=default_lev, size="sm",
-                    style={**TRADE_INPUT_STYLE, "width": "45px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"}),
+                    style={**TRADE_INPUT_STYLE, "width": "50px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"}),
                 dbc.Input(
                     id=pid("qty-input", sym), type="text", inputMode="decimal", value=cfg.default_qty, placeholder="Size", size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "50px", "height": "30px", "padding": "0 5px", "flex": "1"}),
+                    style={**TRADE_INPUT_STYLE, "minWidth": "40px", "height": "30px", "padding": "0 5px", "flex": "1"}),
                 dbc.Input(
                     id=pid("sl-pct-input", sym), type="number", value=sl_val, min=cfg.sl_min, max=cfg.sl_max, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "45px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"}),
+                    style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "50px", "height": "25px", "padding": "0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#5c2b2e"}),
                 dbc.Input(
                     id=pid("tp-pct-input", sym), type="number", value=tp_val, min=cfg.tp_min,  max=cfg.tp_max, step=1, debounce=True, placeholder="TP%", className="tpsl-input",
                     style={**TRADE_INPUT_STYLE, "fontSize": "0.70rem", "width": "40px", "height": "25px", "padding": "0 2px 0 5px", "zoom": "1.2", "flexShrink": "0", "borderColor": "#1f4e38"}),
