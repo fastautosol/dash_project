@@ -368,11 +368,11 @@ def _build_setup_scatter_fig(snap: pl.DataFrame, ema_max: float) -> go.Figure:
     fig.add_vline(x=0, line_dash="dash", line_color="rgba(250, 204, 21, 0.65)", line_width=1.2)
     fig.add_hline(y=1.0, line_dash="dot", line_color="rgba(148, 163, 184, 0.45)", line_width=1.0)
 
-    xaxis_cfg: dict[str, Any] = dict(title="EMA50 távolság (ATR) — 0 = EMA50", zeroline=False, gridcolor=BORDER)
+    xaxis_cfg: dict[str, Any] = dict(title="EMA50 ATR multi", zeroline=False, gridcolor=BORDER)
     if ema_max > 0:
         xaxis_cfg["range"] = [-ema_max * 1.15, ema_max * 1.15]
 
-    yaxis_cfg: dict[str, Any] = dict(title="VolR 15m (utolsó 15p / előző 2h átlag)", zeroline=False, gridcolor=BORDER)
+    yaxis_cfg: dict[str, Any] = dict(title="VolR 15m (15m/90m avg)", zeroline=False, gridcolor=BORDER)
     if all_y:
         yaxis_cfg["range"] = [max(0.0, min(all_y) * 0.85), max(all_y) * 1.18]
 
