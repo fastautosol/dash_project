@@ -1,4 +1,4 @@
-# 2026.12.29 19.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
+# 2026.12.31 19.00 — Multi-Strategy Alert Runner (intra-bar, stratégián belüli cooldown)
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
@@ -304,12 +304,17 @@ class AlertEngine:
             return False, f"{self.webhook_env_key} not configured"
         try:
             body = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(self.webhook_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            headers = {"Content-Type": "application/json"}
+            secret = os.getenv("ALERT_WEBHOOK_SECRET", "").strip()
+            if secret:
+                headers["X-Webhook-Secret"] = secret
+            req = urllib.request.Request(self.webhook_url, data=body, headers=headers, method="POST")
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return 200 <= resp.status < 300, f"HTTP {resp.status}"
         except Exception as exc:
             self.log.warning("[N8N WEBHOOK ERROR] %s: %s", payload.get("symbol"), exc)
             return False, str(exc)
+
 
     def get_recent_alerts(self, since_uid: int = 0) -> list[dict]:
         """Return in-memory alerts newer than since_uid for Dash UI Toast notifications."""
