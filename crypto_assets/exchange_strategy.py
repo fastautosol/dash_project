@@ -62,30 +62,13 @@ class StrategySpec:
         return max(int(self.min_ind_bars(self.params)), atr_len, vol_win_1h + 2)
 
 
-
 _BASE_FILTER = FilterConfig()
-_IMPULSE_FILTER = replace(
-    _BASE_FILTER,
-    min_vol_ratio_1h=1.8,
-    require_ema50=True,
-    clean_lookback=4)
 
-
-def _spec(strategy_id: str, label: str, *, params: dict[str, Any], prepare: PrepareFn, rules: RulesFn, meta: MetaFn, format_extra: MetaFmtFn, min_ind_bars: MinIndBarsFn, 
-          base_filter: FilterConfig = _BASE_FILTER, cooldown_sec: int = DEFAULT_COOLDOWN_SEC, opposite_cooldown_sec: int = DEFAULT_OPPOSITE_COOLDOWN_SEC, require_candle_dir: bool = True, **filter_overrides: Any) -> StrategySpec:
-    return StrategySpec(
-        id=strategy_id,
-        label=label,
-        params=params,
-        filters=replace(base_filter, **filter_overrides) if filter_overrides else base_filter,
-        prepare=prepare,
-        rules=rules,
-        meta=meta,
-        min_ind_bars=min_ind_bars,
-        format_extra=format_extra,
-        cooldown_sec=cooldown_sec,
-        opposite_cooldown_sec=opposite_cooldown_sec,
-        require_candle_dir=require_candle_dir)
+def _spec(strategy_id: str, label: str, *, params: dict[str, Any], prepare: PrepareFn, rules: RulesFn, meta: MetaFn, format_extra: MetaFmtFn, min_ind_bars: MinIndBarsFn,
+    cooldown_sec: int = DEFAULT_COOLDOWN_SEC, opposite_cooldown_sec: int = DEFAULT_OPPOSITE_COOLDOWN_SEC, require_candle_dir: bool = True, **filter_overrides: Any) -> StrategySpec:
+    return StrategySpec(id=strategy_id, label=label, params=params, filters=replace(_BASE_FILTER, **filter_overrides) if filter_overrides else _BASE_FILTER,
+        prepare=prepare, rules=rules, meta=meta, min_ind_bars=min_ind_bars, format_extra=format_extra, cooldown_sec=cooldown_sec,
+        opposite_cooldown_sec=opposite_cooldown_sec, require_candle_dir=require_candle_dir)
 
 
 def build_filter_expr(filters: FilterConfig, side: str) -> pl.Expr:
@@ -270,31 +253,22 @@ STRATEGIES: dict[str, StrategySpec] = {
     for s in (
         _spec("sha50_band_flip", "IMPULSE",
             params={"sha_len": SHA_LEN, "atr_len": SHA_ATR_LEN, "atr_mult": SHA_ATR_MULT, "min_buffer_pct": SHA_MIN_BUFFER_PCT, "ema_len": EMA_LEN},
-            prepare=_prepare_sha50,
-            rules=_rules_sha50,
-            meta=_meta_sha50,
-            format_extra=_format_sha50_extra,
+            prepare=_prepare_sha50, rules=_rules_sha50, meta=_meta_sha50, format_extra=_format_sha50_extra,
             min_ind_bars=lambda p: int(p.get("atr_len", SHA_ATR_LEN)) * 2,
-            base_filter=_IMPULSE_FILTER,
-            min_vol_ratio_1h=2.5,
-        ),
+            min_vol_ratio_1h=2.0,
+            require_ema50=True,
+            clean_lookback=4),
         _spec("donchian_breakout", "DONCHIAN",
             params={"dc_len": DC_LEN, "atr_len": SHA_ATR_LEN, "ema_len": EMA_LEN},
-            prepare=_prepare_donchian,
-            rules=_rules_donchian,
-            meta=_meta_donchian,
-            format_extra=_format_donchian_extra,
+            prepare=_prepare_donchian, rules=_rules_donchian, meta=_meta_donchian, format_extra=_format_donchian_extra,
             min_ind_bars=lambda p: max(int(p.get("dc_len", DC_LEN)) + 2, int(p.get("atr_len", SHA_ATR_LEN)) * 2),
-            base_filter=_IMPULSE_FILTER,
-        ),
+            min_vol_ratio_1h=1.5,
+            require_ema50=True,
+            clean_lookback=4),
         _spec("bb_reversion", "BB REV",
             params={"bb_len": BB_LEN, "bb_std": BB_STD, "atr_len": SHA_ATR_LEN, "min_bb_width": 0.01},
-            prepare=_prepare_bb,
-            rules=_rules_bb,
-            meta=_meta_bb,
-            format_extra=_format_bb_extra,
-            min_ind_bars=lambda p: int(p.get("bb_len", BB_LEN)) + 2,
-        ),
+            prepare=_prepare_bb, rules=_rules_bb, meta=_meta_bb, format_extra=_format_bb_extra,
+            min_ind_bars=lambda p: int(p.get("bb_len", BB_LEN)) + 2),
     )
 }
 
