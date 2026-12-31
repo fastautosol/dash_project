@@ -1,4 +1,4 @@
-# 2026.12.23  14.00 — Bybit/Mexc Spot Portfolio Dash Subpage (24h Curve: DB candles + Spot 5m Klines Fallback)
+# 2026.12.31  11.00 — Bybit/Mexc Spot Portfolio Dash Subpage (24h Curve: DB candles + Spot 5m Klines Fallback)
 import os
 import json
 import time
@@ -404,26 +404,11 @@ def _build_empty_figure(message: str) -> go.Figure:
         plot_bgcolor="#161920",
         height=CHART_HEIGHT_PX,
         margin=dict(l=50, r=16, t=36, b=30),
-        annotations=[
-            dict(
-                text=message,
-                x=0.5,
-                y=0.5,
-                xref="paper",
-                yref="paper",
-                showarrow=False,
-                font=dict(size=13, color="#8b949e", family="monospace"),
-            )
-        ],
-    )
+        annotations=[dict(text=message, x=0.5, y=0.5, xref="paper", yref="paper", showarrow=False, font=dict(size=13, color="#8b949e", family="monospace"))])
     return fig
 
 
-def _build_portfolio_line_chart(
-    total_series: pd.Series,
-    chart_start: pd.Timestamp,
-    chart_end: pd.Timestamp,
-) -> go.Figure:
+def _build_portfolio_line_chart(total_series: pd.Series, chart_start: pd.Timestamp, chart_end: pd.Timestamp) -> go.Figure:
     if total_series.empty:
         return _build_empty_figure("Waiting for Bybit/Mexc Spot price data...")
 
@@ -449,8 +434,7 @@ def _build_portfolio_line_chart(
             line=dict(color=line_color, width=2.2),
             fill="tozeroy",
             fillcolor=fill_color,
-            hovertemplate="%{x|%Y-%m-%d %H:%M}<br><b>%{y:,.2f} $</b><extra></extra>",
-        )
+            hovertemplate="%{x|%Y-%m-%d %H:%M}<br><b>%{y:,.2f} $</b><extra></extra>")
     )
     fig.add_hline(
         y=start_val,
@@ -458,8 +442,7 @@ def _build_portfolio_line_chart(
         line_color="#6c757d",
         annotation_text=f"24h Start: {start_val:,.2f} $",
         annotation_position="top left",
-        annotation_font=dict(color="#adb5bd", size=11, family="monospace"),
-    )
+        annotation_font=dict(color="#adb5bd", size=11, family="monospace"))
 
     y_min = float(total_series.min())
     y_max = float(total_series.max())
