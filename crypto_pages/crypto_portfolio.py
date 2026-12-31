@@ -72,8 +72,8 @@ PANEL_STYLE = {
     "border": "1px solid #23272f",
 }
 
-SPLIT_PANEL_HEIGHT = "500px"
-CHART_HEIGHT_PX    = 470
+SPLIT_PANEL_HEIGHT = "530px"
+CHART_HEIGHT_PX    = 500
 
 
 def _to_float(val, default: float = 0.0) -> float:
