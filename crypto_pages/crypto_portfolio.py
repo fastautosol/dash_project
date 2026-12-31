@@ -1,4 +1,4 @@
-# 2026.12.31  11.00 — Bybit/Mexc Spot Portfolio Dash Subpage (24h Curve: DB candles + Spot 5m Klines Fallback)
+# 2026.12.31  19.00 — Bybit/Mexc Spot Portfolio Dash Subpage (24h Curve: DB candles + Spot 5m Klines Fallback)
 import os
 import json
 import time
@@ -64,6 +64,10 @@ BYBIT_SPOT_KLINES_URL     = "https://api.bybit.com/v5/market/kline"
 IGNORED_MEXC_ASSETS = {"VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP", "SAI1", "POGAI1", "MEGAUNI", "MDR", "MCTP", "KBC", "IPEPE", "DASH", "COLT", "CLAW", "BSCBB", "BORING", "AIDOGE"}
 IGNORED_BYBIT_ASSETS = {"AFG", "BDXN", "BLAST", "COA", "CUDIS", "EAT", "EGO", "ELIZAOS", "EPT", "FRAG", "GALAXIS", "GST", "HFT", "KASTA", "LADYS", "MBOX", "MYRIA", "NEIRO", "NRN", "PAAL", "PIRATE", "PIXFI", "POKT", "ROOT", "SOLO", "TAC", "TAI", "TOKEN", "UXLINK"}
 
+MANUAL_HOLDINGS = {
+    "BybitEU": {"BTC": 0.05, "ETH": 0.2},
+    "Binance": {"BONK": 1_000_000},   # írd be a saját darabszámodat
+}
 
 PANEL_STYLE = {
     "backgroundColor": "#111317",
@@ -678,6 +682,18 @@ def _compute_portfolio_view(force_api: bool = False) -> tuple[go.Figure, dict, l
         ("Mexc",  _fetch_mexc_holdings,  MEXC_CANDLES_TABLE,  IGNORED_MEXC_ASSETS, _fetch_mexc_bulk_tickers,  _MEXC_LOCK,  _MEXC_KLINES_CACHE,  _fetch_single_mexc_kline_24h),
     ]
 
+    for label, coins in MANUAL_HOLDINGS.items():
+        exchanges_cfg.append((
+            label,
+            lambda force=False, coins=coins: (dict(coins), None),
+            BYBIT_CANDLES_TABLE,
+            set(),
+            _fetch_bybit_bulk_tickers,
+            _BYBIT_LOCK,
+            _BYBIT_KLINES_CACHE,
+            _fetch_single_bybit_kline_24h,
+        ))
+
 
     total_series = pd.Series(0.0, index=full_idx, dtype=float)
     rows_data: list[dict] = []
@@ -687,7 +703,7 @@ def _compute_portfolio_view(force_api: bool = False) -> tuple[go.Figure, dict, l
     spot_fb_count = 0
     no_data_count = 0
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=len(exchanges_cfg)) as pool:
         futures = [
             pool.submit(
                 _process_exchange,
@@ -858,16 +874,9 @@ def _format_kpi_change(pnl_val: float, current_total: float) -> tuple[str, str]:
 
 
 def _render_exchange_cell(exchange: str) -> html.Td:
-    color = "warning" if exchange == "Bybit" else "info"
+    color = {"Bybit": "warning", "BybitEU": "light", "Binance": "primary"}.get(exchange, "info")
     return html.Td(
-        dbc.Badge(
-            exchange,
-            color=color,
-            text_color="dark",
-            style={"fontSize": "0.62rem", "minWidth": "44px"},
-        ),
-        className="text-center",
-    )
+        dbc.Badge(exchange, color=color, text_color="dark", style={"fontSize": "0.62rem", "minWidth": "44px"}), className="text-center")
 
 
 @callback(
