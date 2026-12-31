@@ -1,4 +1,4 @@
-# 2026.12.30 19.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
+# 2026.12.31 11.00  — Unified Crypto & Stocks Screener Template (based on bybit_crypto)
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -232,10 +232,10 @@ def build_screener_page(cfg: ScreenerConfig):
                     style={**TRADE_INPUT_STYLE, "width": "50px", "height": "30px", "padding": "0 10px 0 5px", "flexShrink": "0"}),
                 dbc.Input(
                     id=pid("qty-input", sym), type="text", inputMode="decimal", value=cfg.default_qty, placeholder="Size", size="sm",
-                    style={**TRADE_INPUT_STYLE, "minWidth": "40px", "height": "30px", "padding": "0 5px", "flex": "1"}),
+                    style={**TRADE_INPUT_STYLE, "minWidth": "35px", "height": "30px", "padding": "0 5px", "flex": "1"}),
                 dbc.Input(
                     id=pid("sl-pct-input", sym), type="number", value=sl_val, min=cfg.sl_min, max=cfg.sl_max, step=0.5, debounce=True, placeholder="SL%", className="tpsl-input",
-                    style={**TRADE_INPUT_STYLE,  "width": "50px", "height": "30px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#5c2b2e"}),
+                    style={**TRADE_INPUT_STYLE,  "width": "55px", "height": "30px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#5c2b2e"}),
                 dbc.Input(
                     id=pid("tp-pct-input", sym), type="number", value=tp_val, min=cfg.tp_min,  max=cfg.tp_max, step=1, debounce=True, placeholder="TP%", className="tpsl-input",
                     style={**TRADE_INPUT_STYLE, "width": "45px", "height": "30px", "padding": "0 2px 0 5px", "flexShrink": "0", "borderColor": "#1f4e38"}
