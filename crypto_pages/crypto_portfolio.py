@@ -66,6 +66,7 @@ IGNORED_BYBIT_ASSETS = {"AFG", "BDXN", "BLAST", "COA", "CUDIS", "EAT", "EGO", "E
 
 MANUAL_HOLDINGS = {
     "BybitEU": {"BTC":0.05, "ETH":0.2, "SOL":1.5, "AVAX":10, "XLM":500, "LINK":7, "CC":500, "AAVE":0.5, "XRP":50, "LIT":15, "HBAR":500},
+    "Kucoin":  {"HYPE": 0.75, "PUMP": 5000},
     "Binance": {"SHIB": 3_000_000, "BONK": 5_000_000, "PEPE": 5_000_000}, 
 }
 
@@ -874,7 +875,7 @@ def _format_kpi_change(pnl_val: float, current_total: float) -> tuple[str, str]:
 
 
 def _render_exchange_cell(exchange: str) -> html.Td:
-    color = {"Bybit": "warning", "BybitEU": "light", "Binance": "primary"}.get(exchange, "info")
+    color = {"Bybit": "warning", "BybitEU": "light", "Binance": "primary", "Kucoin": "success"}.get(exchange, "info")
     return html.Td(
         dbc.Badge(exchange, color=color, text_color="dark", style={"fontSize": "0.62rem", "minWidth": "44px"}), className="text-center")
 
