@@ -65,7 +65,7 @@ IGNORED_MEXC_ASSETS = {"VTHO", "BABYDOGE", "YFII2", "XSHIB", "STFY", "SIMPSONP",
 IGNORED_BYBIT_ASSETS = {"AFG", "BDXN", "BLAST", "COA", "CUDIS", "EAT", "EGO", "ELIZAOS", "EPT", "FRAG", "GALAXIS", "GST", "HFT", "KASTA", "LADYS", "MBOX", "MYRIA", "NEIRO", "NRN", "PAAL", "PIRATE", "PIXFI", "POKT", "ROOT", "SOLO", "TAC", "TAI", "TOKEN", "UXLINK"}
 
 MANUAL_HOLDINGS = {
-    "BybitEU": {"BTC":0.05, "ETH":0.2, "SOL":1.5, "AVAX":10, "XLM":500, "LINK":7, "CC":500, "AAVE":0.5, "XRP":50, "LIT":15, "HBAR":500},
+    "BybitEU": {"BTC":0.005, "ETH":0.2, "SOL":1.5, "AVAX":10, "XLM":500, "LINK":7, "CC":500, "AAVE":0.5, "XRP":50, "LIT":15, "HBAR":500},
     "Kucoin":  {"HYPE": 0.75, "PUMP": 5000},
     "Binance": {"SHIB": 3_000_000, "BONK": 5_000_000, "PEPE": 5_000_000}, 
 }
