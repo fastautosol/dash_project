@@ -173,7 +173,13 @@ def _rules_sha50(_p: dict[str, Any]) -> RuleSet:
 
 
 def _meta_sha50(r: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
-    return {"sha_len": int(p.get("sha_len", SHA_LEN)), "buffer": opt_float(r.get("sha_buffer"))}
+    return {
+        "sha_len": int(p.get("sha_len", SHA_LEN)),
+        "buffer": opt_float(r.get("sha_buffer")),
+        "sha_low": opt_float(r.get("sha_low")),
+        "sha_high": opt_float(r.get("sha_high")),
+        "sha_band_bull": opt_float(r.get("sha_band_bull")),
+        "sha_band_bear": opt_float(r.get("sha_band_bear"))}
 
 
 def _format_sha50_extra(trigger_level: float, meta: dict[str, Any], price_fmt: Callable[[float | None], str]) -> str:
