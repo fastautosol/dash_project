@@ -171,7 +171,7 @@ class AutoTradeConfig:
     enabled: bool = True
 
     target_notional_usdt: float = 75.0
-    notional_max_dev_pct: float = 0.08    
+    notional_max_dev_pct: float = 0.1    
     leverage: int = 50
     
     qty_step: float = 0.00001
