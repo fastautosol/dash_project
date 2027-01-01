@@ -1,4 +1,4 @@
-# 2026.12.30  19.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler)
+# 2027.01.02  00.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
 
 from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT, BYBIT_TRADFI_ALERT, MEXC_CRYPTO_ALERT, MEXC_TRADFI_ALERT
+from crypto_assets.exchange_autotrade import BYBIT_BTC_AUTOTRADE
 
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
@@ -29,6 +30,10 @@ ALERT_MEXC_CRYPTO_INTERVAL_SEC = 30
 ALERT_MEXC_TRADFI_INTERVAL_SEC = 60
 ALERT_BYBIT_CRYPTO_INTERVAL_SEC = 30
 ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
+
+AUTOTRADE_SCHEDULER_ENABLED = 1
+AUTOTRADE_ENABLE_BYBIT_BTC = 1
+AUTOTRADE_BYBIT_BTC_INTERVAL_SEC = int(os.getenv("AUTOTRADE_BYBIT_BTC_INTERVAL_SEC", "15"))
 
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
@@ -162,7 +167,7 @@ def render_bot_stats(_):
     return items
 
 
-# ----- 3. Background Alert Scheduler (B2) -----
+# ----- 3. Background Alert Scheduler (B2) & AutoTrade -----
 async def _alert_loop(name: str, engine, interval_sec: int, initial_delay: float) -> None:
     scheduler_log.info("[SCHEDULER] %s started (every %ds, delay %.0fs)", name, interval_sec, initial_delay)
     await asyncio.sleep(initial_delay)
@@ -182,6 +187,24 @@ async def _alert_loop(name: str, engine, interval_sec: int, initial_delay: float
         await asyncio.sleep(interval_sec)
 
 
+async def _autotrade_loop(name: str, engine, interval_sec: int, initial_delay: float) -> None:
+    scheduler_log.info("[AUTOTRADE] %s started (every %ds, delay %.0fs, mode=%s)", name, interval_sec, initial_delay, engine.cfg.mode)
+    await asyncio.sleep(initial_delay)
+    while True:
+        try:
+            res = await asyncio.to_thread(engine.step)
+            if not res.get("ok"):
+                scheduler_log.warning("[AUTOTRADE] %s failed: %s", name, res)
+            elif res.get("action") == "opened" or res.get("events"):
+                scheduler_log.info("[AUTOTRADE] %s %s", name, res)
+        except asyncio.CancelledError:
+            scheduler_log.info("[AUTOTRADE] %s stopped", name)
+            raise
+        except Exception as exc:
+            scheduler_log.exception("[AUTOTRADE] %s error: %s", name, exc)
+        await asyncio.sleep(interval_sec)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     tasks: list[asyncio.Task] = []
@@ -194,6 +217,8 @@ async def lifespan(_: FastAPI):
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_CRYPTO", BYBIT_CRYPTO_ALERT, ALERT_BYBIT_CRYPTO_INTERVAL_SEC, 15.0)))
         if ALERT_ENABLE_BYBIT_TRADFI:
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_TRADFI", BYBIT_TRADFI_ALERT, ALERT_BYBIT_TRADFI_INTERVAL_SEC, 25.0)))
+    if AUTOTRADE_SCHEDULER_ENABLED and AUTOTRADE_ENABLE_BYBIT_BTC and BYBIT_BTC_AUTOTRADE.cfg.enabled:
+        tasks.append(asyncio.create_task(_autotrade_loop("BYBIT_BTC", BYBIT_BTC_AUTOTRADE, AUTOTRADE_BYBIT_BTC_INTERVAL_SEC, 20.0)))
     try:
         yield
     finally:
@@ -247,3 +272,4 @@ def health():
 # ----- 5. Mount assets & Dash -----
 server.mount("/crypto_assets", StaticFiles(directory="crypto_assets"), name="crypto_assets")
 server.mount("/", WSGIMiddleware(app.server))
+
