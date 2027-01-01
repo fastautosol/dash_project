@@ -77,6 +77,57 @@ def _split_three_legs(qty_total: float, step: float) -> tuple[float, float, floa
     return float(leg1 * d_step), float(leg2 * d_step), float(leg3 * d_step)
 
 
+def _calc_div3_qty(price: float, target_notional: float, qty_step: float, max_dev_pct: float = 0.08) -> tuple[float, float, float, float]:
+    """Visszaadja: (qty_total, qty_tp1, qty_tp2, qty_tp3). Ha belefér a tűrésbe, 3 egyenlő 'szép' láb."""
+    if price <= 0 or target_notional <= 0 or qty_step <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+
+    d_price = Decimal(str(price))
+    d_target = Decimal(str(target_notional))
+    d_step = Decimal(str(qty_step))
+    raw_leg = (d_target / Decimal(3)) / d_price
+
+    # 1) Próbáljuk a legdurvább ("legszebb") nagyságrend-arányos lépésköztől a finomabb felé
+    best_leg: Decimal | None = None
+    best_err: float | None = None
+    chosen_leg: Decimal | None = None
+
+    if raw_leg >= d_step:
+        base = Decimal(10) ** raw_leg.adjusted()
+        for mult in ("1", "0.5", "0.2", "0.1"):
+            unit = base * Decimal(mult)
+            if unit < d_step or (unit % d_step) != 0:
+                continue
+            n = (raw_leg / unit).to_integral_value(rounding=ROUND_HALF_UP)
+            if n <= 0:
+                continue
+            cand_leg = n * unit
+            err = abs(float((cand_leg * 3) * d_price - d_target) / float(d_target))
+
+            if best_err is None or err < best_err:
+                best_err, best_leg = err, cand_leg
+            if err <= max_dev_pct:
+                chosen_leg = cand_leg
+                break
+
+    if chosen_leg is not None:
+        leg_f = float(chosen_leg)
+        return float(chosen_leg * 3), leg_f, leg_f, leg_f
+
+    # 2) Fallback: tőzsdei qty_step-re illesztett 3 egyenlő láb (ha nem száll el a notional)
+    if float((d_step * 3) * d_price) <= target_notional * (1.0 + max_dev_pct):
+        leg_src = best_leg if (best_leg is not None and (best_err or 0.0) <= max_dev_pct * 1.5) else (
+            max(1, int((raw_leg / d_step).to_integral_value(rounding=ROUND_HALF_UP))) * d_step)
+        leg_f = float(leg_src)
+        return float(leg_src * 3), leg_f, leg_f, leg_f
+
+    # 3) Túl nagy a tőzsdei min/step 3 lábhoz -> marad 2 vagy 1 láb (pl. nagy árú coin élesben)
+    qty_total = _round_qty(float(d_target / d_price), qty_step)
+    q1, q2, q3 = _split_three_legs(qty_total, qty_step)
+    return qty_total, q1, q2, q3
+
+
+
 def _fmt_qty(val: float, decimals: int = 5) -> str:
     return f"{val:.{decimals}f}".rstrip("0").rstrip(".") or "0"
 
@@ -118,8 +169,11 @@ class AutoTradeConfig:
     webhook_url: str = "http://n8n:5678/webhook/bybit-alert"
     mode: str = "dry_run"
     enabled: bool = True
-    target_notional_usdt: float = 50.0
+
+    target_notional_usdt: float = 75.0
+    notional_max_dev_pct: float = 0.08    
     leverage: int = 50
+    
     qty_step: float = 0.00001
     price_decimals: int = 2
     tp_pcts: tuple[float, float, float] = (0.005, 0.010, 0.015)
@@ -371,10 +425,9 @@ class AutoTradeEngine:
             self.log.info("[AUTOTRADE SKIP] %s %s invalid SL: %s", self.cfg.symbol, side, sl_info)
             return {"action": "skip", "reason": sl_info}
 
-        qty_total = _round_qty(self.cfg.target_notional_usdt / entry_px, self.cfg.qty_step)
+        qty_total, qty_tp1, qty_tp2, qty_tp3 = _calc_div3_qty(entry_px, self.cfg.target_notional_usdt, self.cfg.qty_step, self.cfg.notional_max_dev_pct)
         if qty_total <= 0:
             return {"action": "skip", "reason": "qty_zero"}
-        qty_tp1, qty_tp2, qty_tp3 = _split_three_legs(qty_total, self.cfg.qty_step)
 
         max_lev = _valid_pos_float(latest.get("max_leverage"))
         leverage = min(self.cfg.leverage, int(max_lev)) if max_lev and max_lev >= 1 else self.cfg.leverage
