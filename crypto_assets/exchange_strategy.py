@@ -1,4 +1,4 @@
-# 2026.12.28  16.00 — Sablonosított stratégia-réteg: FilterConfig, RuleSet, közös kiértékelő és registry (alap: exchange_data.py)
+# 2027.01.01  19.00 — Sablonosított stratégia-réteg: FilterConfig, RuleSet, közös kiértékelő és registry (alap: exchange_data.py)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -255,7 +255,7 @@ STRATEGIES: dict[str, StrategySpec] = {
             params={"sha_len": SHA_LEN, "atr_len": SHA_ATR_LEN, "atr_mult": SHA_ATR_MULT, "min_buffer_pct": SHA_MIN_BUFFER_PCT, "ema_len": EMA_LEN},
             prepare=_prepare_sha50, rules=_rules_sha50, meta=_meta_sha50, format_extra=_format_sha50_extra,
             min_ind_bars=lambda p: int(p.get("atr_len", SHA_ATR_LEN)) * 2,
-            min_vol_ratio_1h=2.0,
+            min_vol_ratio_1h=1.5,
             require_ema50=True,
             clean_lookback=4),
         _spec("donchian_breakout", "DONCHIAN",
