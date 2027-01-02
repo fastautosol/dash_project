@@ -67,7 +67,7 @@ def _split_three_legs(qty_total: float, step: float) -> tuple[float, float, floa
     return float(leg1 * d_step), float(leg2 * d_step), float(leg3 * d_step)
 
 
-def _calc_div3_qty(price: float, target_notional: float, qty_step: float, max_dev_pct: float = 0.08) -> tuple[float, float, float, float]:
+def _calc_div3_qty(price: float, target_notional: float, qty_step: float, max_dev_pct: float = DEFAULT_NOTIONAL_MAX_DEV_PCT) -> tuple[float, float, float, float]:
     """Visszaadja: (qty_total, qty_tp1, qty_tp2, qty_tp3). Ha belefér a tűrésbe, 3 egyenlő 'szép' láb."""
     if price <= 0 or target_notional <= 0 or qty_step <= 0:
         return 0.0, 0.0, 0.0, 0.0
@@ -161,7 +161,7 @@ class AutoTradeConfig:
     enabled: bool = True
 
     target_notional_usdt: float = 75.0
-    notional_max_dev_pct: float = 0.1    
+    notional_max_dev_pct: float = DEFAULT_NOTIONAL_MAX_DEV_PCT   
     leverage: int = 50
     
     qty_step: float = 0.00001
@@ -692,7 +692,7 @@ def _make_bybit_engine(symbol: str, tag: str, qty_step: float,  price_decimals: 
             mode=os.getenv("BYBIT_AUTOTRADE_MODE", "dry_run").strip().lower(),
             enabled=_env_bool(f"{prefix}_ENABLED", _env_bool("BYBIT_AUTOTRADE_ENABLED", True)),
             target_notional_usdt=_env_float(f"{prefix}_NOTIONAL", _env_float("BYBIT_AUTOTRADE_NOTIONAL", default_notional)),
-            notional_max_dev_pct=_env_float(f"{prefix}_MAX_DEV_PCT", _env_float("BYBIT_AUTOTRADE_MAX_DEV_PCT", 0.08)),
+            notional_max_dev_pct=_env_float("BYBIT_AUTOTRADE_MAX_DEV_PCT", DEFAULT_NOTIONAL_MAX_DEV_PCT),         
             leverage=_env_int(f"{prefix}_LEVERAGE", _env_int("BYBIT_AUTOTRADE_LEVERAGE", 50)),
             sl_source=(os.getenv(f"{prefix}_SL_SOURCE", "").strip() or os.getenv("BYBIT_AUTOTRADE_SL_SOURCE", "sha_candle").strip()),
             be_offset_pct=_env_float(f"{prefix}_BE_OFFSET_PCT", _env_float("BYBIT_AUTOTRADE_BE_OFFSET_PCT", 0.0)),
