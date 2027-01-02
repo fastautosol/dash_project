@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
 
 from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT, BYBIT_TRADFI_ALERT, MEXC_CRYPTO_ALERT, MEXC_TRADFI_ALERT
-from crypto_assets.exchange_autotrade import BYBIT_BTC_AUTOTRADE, BYBIT_ETH_AUTOTRADE
+from crypto_assets.exchange_autotrade import BYBIT_AUTOTRADE_ENGINES
 
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
@@ -32,10 +32,9 @@ ALERT_BYBIT_CRYPTO_INTERVAL_SEC = 30
 ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
 
 AUTOTRADE_SCHEDULER_ENABLED = 1
-AUTOTRADE_ENABLE_BYBIT_BTC = 1
-AUTOTRADE_ENABLE_BYBIT_ETH = 1
-AUTOTRADE_BYBIT_BTC_INTERVAL_SEC = 15
-AUTOTRADE_BYBIT_ETH_INTERVAL_SEC = 15
+AUTOTRADE_INTERVAL_SEC = 15
+AUTOTRADE_START_DELAY_SEC = 20.0
+AUTOTRADE_STAGGER_SEC = 4.0
 
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
