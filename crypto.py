@@ -1,4 +1,4 @@
-# 2027.01.02  14.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
+# 2027.01.02  15.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
