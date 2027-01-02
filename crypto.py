@@ -122,10 +122,7 @@ sidebar = html.Div(
 )
 
 app.layout = html.Div(
-    [
-     sidebar,
-     html.Div( dash.page_container, style={"marginLeft": "220px", "padding": "1rem", "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "minHeight": "100vh"}),
-    ]
+    [sidebar, html.Div( dash.page_container, style={"marginLeft": "220px", "padding": "1rem", "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "minHeight": "100vh"})]
 )
 
 
@@ -144,11 +141,9 @@ def render_bot_stats(_):
         items.append(
             html.Div(
                 [
-                    html.Div([html.Span("● ", className=f"text-{color}"), html.Span(label, className="small fw-bold text-light")]),
-                    html.Div(f"CPU {r['cpu']}% · MEM {r['mem_pct']}%", className="small text-muted"),
-                ],
-                className="mb-2",
-            )
+                html.Div([html.Span("● ", className=f"text-{color}"), html.Span(label, className="small fw-bold text-light")]),
+                html.Div(f"CPU {r['cpu']}% · MEM {r['mem_pct']}%", className="small text-muted"),
+                ], className="mb-2")
         )
     return items
 
@@ -161,10 +156,7 @@ async def _alert_loop(name: str, engine, interval_sec: int, initial_delay: float
         try:
             res = await asyncio.to_thread(engine.evaluate_sha_breakout_alerts)
             if res.get("triggered", 0) > 0:
-                scheduler_log.info(
-                    "[SCHEDULER] %s triggered %d (eval=%d, cand=%d)",
-                    name, res["triggered"], res.get("evaluated", 0), res.get("candidates", 0),
-                )
+                scheduler_log.info("[SCHEDULER] %s triggered %d (eval=%d, cand=%d)", name, res["triggered"], res.get("evaluated", 0), res.get("candidates", 0))
         except asyncio.CancelledError:
             scheduler_log.info("[SCHEDULER] %s stopped", name)
             raise
@@ -205,10 +197,11 @@ async def lifespan(_: FastAPI):
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_TRADFI", BYBIT_TRADFI_ALERT, ALERT_BYBIT_TRADFI_INTERVAL_SEC, 25.0)))
 
     if AUTOTRADE_SCHEDULER_ENABLED:
-        if AUTOTRADE_ENABLE_BYBIT_BTC and BYBIT_BTC_AUTOTRADE.cfg.enabled:
-            tasks.append(asyncio.create_task(_autotrade_loop("BYBIT_BTC", BYBIT_BTC_AUTOTRADE, AUTOTRADE_BYBIT_BTC_INTERVAL_SEC, 20.0)))
-        if AUTOTRADE_ENABLE_BYBIT_ETH and BYBIT_ETH_AUTOTRADE.cfg.enabled:
-            tasks.append(asyncio.create_task(_autotrade_loop("BYBIT_ETH", BYBIT_ETH_AUTOTRADE, AUTOTRADE_BYBIT_ETH_INTERVAL_SEC, 28.0)))
+        enabled_engines = [(sym, eng) for sym, eng in BYBIT_AUTOTRADE_ENGINES.items() if eng.cfg.enabled]
+        for idx, (symbol, engine) in enumerate(enabled_engines):
+            tag = f"BYBIT_{symbol.split('/')[0]}"
+            delay = AUTOTRADE_START_DELAY_SEC + idx * AUTOTRADE_STAGGER_SEC
+            tasks.append(asyncio.create_task(_autotrade_loop(tag, engine, AUTOTRADE_INTERVAL_SEC, delay)))
      
     try:
         yield
@@ -259,8 +252,6 @@ async def basic_auth_middleware(request: Request, call_next):
 def health():
     return {"status": "ok"}
 
-
 # ----- 5. Mount assets & Dash -----
 server.mount("/crypto_assets", StaticFiles(directory="crypto_assets"), name="crypto_assets")
 server.mount("/", WSGIMiddleware(app.server))
-
