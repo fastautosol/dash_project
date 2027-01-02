@@ -1,4 +1,4 @@
-# 2027.01.02  12.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
+# 2027.01.02  14.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -18,7 +18,16 @@ from crypto_assets.exchange_strategy import StrategySpec, evaluate_strategies, r
 
 _UID_LOCK = threading.Lock()
 _LAST_UID = 0
-DEFAULT_NOTIONAL_MAX_DEV_PCT = 0.1
+DEFAULT_MODE = "dry_run"
+DEFAULT_ENABLED = True
+DEFAULT_TARGET_NOTIONAL_USDT = 75.0
+DEFAULT_NOTIONAL_MAX_DEV_PCT = 0.1  # ±10%
+DEFAULT_LEVERAGE = 50
+DEFAULT_TP_PCTS: tuple[float, float, float] = (0.005, 0.010, 0.015)
+DEFAULT_SL_SOURCE = "sha_candle"    # "sha_candle" | "sha_band"
+DEFAULT_BE_OFFSET_PCT = 0.0         # 0.0 = pontos entry; ~0.0011 = díjfedezett BE
+DEFAULT_MAX_DAILY_LOSS_USDT = 5.0
+DEFAULT_WEBHOOK_URL = "http://n8n:5678/webhook/bybit-alert"
 
 
 def _next_uid() -> int:
@@ -28,13 +37,11 @@ def _next_uid() -> int:
         _LAST_UID = candidate if candidate > _LAST_UID else _LAST_UID + 1
         return _LAST_UID
 
-
 def _valid_pos_float(val) -> float | None:
     if not is_valid_num(val):
         return None
     f = float(val)
     return f if math.isfinite(f) and f > 0 else None
-
 
 def _sql_val(val) -> str:
     if val is None:
@@ -47,12 +54,10 @@ def _sql_val(val) -> str:
         return repr(val) if math.isfinite(val) else "NULL"
     return _sql_lit(val)
 
-
 def _round_qty(raw_qty: float, step: float, rounding=ROUND_HALF_UP) -> float:
     d_step = Decimal(str(step))
     d_val = Decimal(str(raw_qty))
     return float((d_val / d_step).to_integral_value(rounding=rounding) * d_step)
-
 
 def _split_three_legs(qty_total: float, step: float) -> tuple[float, float, float]:
     d_step = Decimal(str(step))
@@ -68,7 +73,6 @@ def _split_three_legs(qty_total: float, step: float) -> tuple[float, float, floa
 
 
 def _calc_div3_qty(price: float, target_notional: float, qty_step: float, max_dev_pct: float = DEFAULT_NOTIONAL_MAX_DEV_PCT) -> tuple[float, float, float, float]:
-    """Visszaadja: (qty_total, qty_tp1, qty_tp2, qty_tp3). Ha belefér a tűrésbe, 3 egyenlő 'szép' láb."""
     if price <= 0 or target_notional <= 0 or qty_step <= 0:
         return 0.0, 0.0, 0.0, 0.0
 
@@ -117,7 +121,6 @@ def _calc_div3_qty(price: float, target_notional: float, qty_step: float, max_de
     return qty_total, q1, q2, q3
 
 
-
 def _fmt_qty(val: float, decimals: int = 5) -> str:
     return f"{val:.{decimals}f}".rstrip("0").rstrip(".") or "0"
 
@@ -127,23 +130,6 @@ def _fmt_usd(val: float, signed: bool = False, decimals: int = 3) -> str:
         sign = "+" if val > 0 else ""
         return f"{sign}{val:.{decimals}f} $"
     return f"{val:.{decimals}f} $"
-
-
-def _env_float(key: str, default: float) -> float:
-    raw = os.getenv(key)
-    return float(raw.strip()) if raw and raw.strip() else default
-
-
-def _env_int(key: str, default: int) -> int:
-    raw = os.getenv(key)
-    return int(raw.strip()) if raw and raw.strip() else default
-
-
-def _env_bool(key: str, default: bool) -> bool:
-    raw = os.getenv(key)
-    if raw is None or raw.strip() == "":
-        return default
-    return raw.strip().lower() not in {"0", "false", "no"}
 
 
 @dataclass(frozen=True)
@@ -156,25 +142,23 @@ class AutoTradeConfig:
     pg_candles_table: str = "bronze.bybit_candles"
     pg_trades_table: str = "bronze.bybit_trades"
     idx_prefix: str = "idx_bybit_trades"
-    webhook_url: str = "http://n8n:5678/webhook/bybit-alert"
-    mode: str = "dry_run"
-    enabled: bool = True
-
-    target_notional_usdt: float = 75.0
-    notional_max_dev_pct: float = DEFAULT_NOTIONAL_MAX_DEV_PCT   
-    leverage: int = 50
-    
+    webhook_url: str = DEFAULT_WEBHOOK_URL
+    mode: str = DEFAULT_MODE
+    enabled: bool = DEFAULT_ENABLED
+    target_notional_usdt: float = DEFAULT_TARGET_NOTIONAL_USDT
+    notional_max_dev_pct: float = DEFAULT_NOTIONAL_MAX_DEV_PCT
+    leverage: int = DEFAULT_LEVERAGE
     qty_step: float = 0.00001
     price_decimals: int = 2
-    tp_pcts: tuple[float, float, float] = (0.005, 0.010, 0.015)
-    sl_source: str = "sha_candle"  # "sha_candle" (sha_low/sha_high) | "sha_band" (sha_band_bull/bear)
-    be_offset_pct: float = 0.0     # 0.0 = pontos entry; ~0.0011 = díjfedezett BE
+    tp_pcts: tuple[float, float, float] = DEFAULT_TP_PCTS
+    sl_source: str = DEFAULT_SL_SOURCE
+    be_offset_pct: float = DEFAULT_BE_OFFSET_PCT
     min_sl_pct: float = 0.0005
     max_sl_pct: float | None = None
     entry_fee_rate: float = 0.00055
     tp_fee_rate: float = 0.00020   # limit maker
     sl_fee_rate: float = 0.00055   # stop market taker
-    max_daily_loss_usdt: float = 5.0
+    max_daily_loss_usdt: float = DEFAULT_MAX_DAILY_LOSS_USDT
     max_stale_minutes: int = 15
     max_spread_bps: float | None = None  # None -> stratégia alapérték (10 bps)
 
@@ -682,24 +666,12 @@ class AutoTradeEngine:
             self._step_lock.release()
 
 
-def _make_bybit_engine(symbol: str, tag: str, qty_step: float,  price_decimals: int = 2, default_notional: float = 75.0) -> AutoTradeEngine:
-    prefix = f"BYBIT_AUTOTRADE_{tag}"
+def _make_bybit_engine(symbol: str, qty_step: float, price_decimals: int = 2, enabled: bool = DEFAULT_ENABLED, target_notional_usdt: float = DEFAULT_TARGET_NOTIONAL_USDT,
+    leverage: int = DEFAULT_LEVERAGE, tp_pcts: tuple[float, float, float] = DEFAULT_TP_PCTS) -> AutoTradeEngine:
     return AutoTradeEngine(
-        AutoTradeConfig(
-            symbol=symbol,
-            qty_step=qty_step,
-            price_decimals=price_decimals,
-            mode=os.getenv("BYBIT_AUTOTRADE_MODE", "dry_run").strip().lower(),
-            enabled=_env_bool(f"{prefix}_ENABLED", _env_bool("BYBIT_AUTOTRADE_ENABLED", True)),
-            target_notional_usdt=_env_float(f"{prefix}_NOTIONAL", _env_float("BYBIT_AUTOTRADE_NOTIONAL", default_notional)),
-            notional_max_dev_pct=_env_float("BYBIT_AUTOTRADE_MAX_DEV_PCT", DEFAULT_NOTIONAL_MAX_DEV_PCT),         
-            leverage=_env_int(f"{prefix}_LEVERAGE", _env_int("BYBIT_AUTOTRADE_LEVERAGE", 50)),
-            sl_source=(os.getenv(f"{prefix}_SL_SOURCE", "").strip() or os.getenv("BYBIT_AUTOTRADE_SL_SOURCE", "sha_candle").strip()),
-            be_offset_pct=_env_float(f"{prefix}_BE_OFFSET_PCT", _env_float("BYBIT_AUTOTRADE_BE_OFFSET_PCT", 0.0)),
-            max_daily_loss_usdt=_env_float(f"{prefix}_MAX_DAILY_LOSS", _env_float("BYBIT_AUTOTRADE_MAX_DAILY_LOSS", 5.0)),
-            webhook_url=os.getenv("BYBIT_AUTOTRADE_WEBHOOK_URL", os.getenv("BYBIT_CRYPTO_N8N_ALERT_WEBHOOK_URL", "http://n8n:5678/webhook/bybit-alert")),
-        ), BYBIT_DATA,
-    )
+        AutoTradeConfig(symbol=symbol, qty_step=qty_step, price_decimals=price_decimals, enabled=enabled,
+            target_notional_usdt=target_notional_usdt, leverage=leverage, tp_pcts=tp_pcts),
+        BYBIT_DATA)
 
-BYBIT_BTC_AUTOTRADE = _make_bybit_engine("BTC/USDT", "BTC", qty_step=0.00001, price_decimals=2)
-BYBIT_ETH_AUTOTRADE = _make_bybit_engine("ETH/USDT", "ETH", qty_step=0.0001, price_decimals=2)
+BYBIT_BTC_AUTOTRADE = _make_bybit_engine("BTC/USDT", qty_step=0.00001, price_decimals=2)
+BYBIT_ETH_AUTOTRADE = _make_bybit_engine("ETH/USDT", qty_step=0.0001, price_decimals=2)
