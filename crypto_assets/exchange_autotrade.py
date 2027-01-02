@@ -673,5 +673,15 @@ def _make_bybit_engine(symbol: str, qty_step: float, price_decimals: int = 2, en
             target_notional_usdt=target_notional_usdt, leverage=leverage, tp_pcts=tp_pcts),
         BYBIT_DATA)
 
-BYBIT_BTC_AUTOTRADE = _make_bybit_engine("BTC/USDT", qty_step=0.00001, price_decimals=2)
-BYBIT_ETH_AUTOTRADE = _make_bybit_engine("ETH/USDT", qty_step=0.0001, price_decimals=2)
+
+BYBIT_AUTOTRADE_SPECS: dict[str, dict] = {
+    "BTC/USDT": {"qty_step": 0.00001, "price_decimals": 2},
+    "ETH/USDT": {"qty_step": 0.0001, "price_decimals": 2},
+    "ZEC/USDT": {"qty_step": 0.01, "price_decimals": 2},
+    "BNB/USDT": {"qty_step": 0.01, "price_decimals": 2},
+    #"SOL/USDT": {"qty_step": 0.1, "price_decimals": 2, "target_notional_usdt": 100.0, "enabled": False},     # Egyedi felülírás vagy szüneteltetés példája:
+}
+
+BYBIT_AUTOTRADE_ENGINES: dict[str, AutoTradeEngine] = {symbol: AutoTradeEngine(AutoTradeConfig(symbol=symbol, **params), BYBIT_DATA)
+    for symbol, params in BYBIT_AUTOTRADE_SPECS.items()}
+
