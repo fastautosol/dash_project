@@ -1,4 +1,4 @@
-# 2027.01.02  11.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
+# 2027.01.02  14.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -34,8 +34,8 @@ ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
 AUTOTRADE_SCHEDULER_ENABLED = 1
 AUTOTRADE_ENABLE_BYBIT_BTC = 1
 AUTOTRADE_ENABLE_BYBIT_ETH = 1
-AUTOTRADE_BYBIT_BTC_INTERVAL_SEC = int(os.getenv("AUTOTRADE_BYBIT_BTC_INTERVAL_SEC", "15"))
-AUTOTRADE_BYBIT_ETH_INTERVAL_SEC = int(os.getenv("AUTOTRADE_BYBIT_ETH_INTERVAL_SEC", "15"))
+AUTOTRADE_BYBIT_BTC_INTERVAL_SEC = 15
+AUTOTRADE_BYBIT_ETH_INTERVAL_SEC = 15
 
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
