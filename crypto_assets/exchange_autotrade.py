@@ -1,4 +1,4 @@
-# 2027.01.02  11.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
+# 2027.01.02  12.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -11,24 +11,14 @@ import os
 import threading
 import time
 import urllib.request
-
 import polars as pl
 
-from crypto_assets.exchange_data import (
-    BYBIT_DATA,
-    ExchangeDataClient,
-    TZ_BUDAPEST,
-    _get_duck_conn,
-    _pg_pl,
-    _sql_lit,
-    fmt_price,
-    is_valid_num,
-    normalize_ohlcv,
-)
+from crypto_assets.exchange_data import (BYBIT_DATA, ExchangeDataClient, TZ_BUDAPEST, _get_duck_conn, _pg_pl, _sql_lit, fmt_price, is_valid_num, normalize_ohlcv)
 from crypto_assets.exchange_strategy import StrategySpec, evaluate_strategies, resolve_strategies
 
 _UID_LOCK = threading.Lock()
 _LAST_UID = 0
+DEFAULT_NOTIONAL_MAX_DEV_PCT = 0.1
 
 
 def _next_uid() -> int:
