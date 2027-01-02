@@ -1,4 +1,4 @@
-# 2027.01.02  14.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
+# 2027.01.02  15.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
