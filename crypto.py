@@ -1,4 +1,4 @@
-# 2027.01.02  00.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
+# 2027.01.02  11.00 — MEXC/Bybit Crypto Screener & Lightweight Charts Dash App (B2 Alert Scheduler + AutoTrade)
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from a2wsgi import WSGIMiddleware
 
 from crypto_assets.exchange_alerts import BYBIT_CRYPTO_ALERT, BYBIT_TRADFI_ALERT, MEXC_CRYPTO_ALERT, MEXC_TRADFI_ALERT
-from crypto_assets.exchange_autotrade import BYBIT_BTC_AUTOTRADE
+from crypto_assets.exchange_autotrade import BYBIT_BTC_AUTOTRADE, BYBIT_ETH_AUTOTRADE
 
 DEFAULT_PAGE = os.getenv("DEFAULT_PAGE", "/bybit")
 
@@ -33,7 +33,9 @@ ALERT_BYBIT_TRADFI_INTERVAL_SEC = 60
 
 AUTOTRADE_SCHEDULER_ENABLED = 1
 AUTOTRADE_ENABLE_BYBIT_BTC = 1
+AUTOTRADE_ENABLE_BYBIT_ETH = 1
 AUTOTRADE_BYBIT_BTC_INTERVAL_SEC = int(os.getenv("AUTOTRADE_BYBIT_BTC_INTERVAL_SEC", "15"))
+AUTOTRADE_BYBIT_ETH_INTERVAL_SEC = int(os.getenv("AUTOTRADE_BYBIT_ETH_INTERVAL_SEC", "15"))
 
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
@@ -43,15 +45,9 @@ scheduler_log = logging.getLogger("alert_scheduler")
 #logging.getLogger("mexc_trading").setLevel(logging.WARNING)  Mexc Trading mute
 
 # ----- 1. Initialize Dash -----
-app = dash.Dash(
-    __name__,
-    use_pages=True,
-    pages_folder="crypto_pages",
-    assets_folder="crypto_assets",
-    suppress_callback_exceptions=True,
+app = dash.Dash(__name__, use_pages=True, pages_folder="crypto_pages", assets_folder="crypto_assets", suppress_callback_exceptions=True,
     external_stylesheets=[dbc.themes.DARKLY, "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css"],
-    external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"],
-)
+    external_scripts=["https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"])
 
 BOT_CONTAINERS = ["bybit-bot", "mexc-bot", "okx-bot"]
 
@@ -106,19 +102,13 @@ sidebar = html.Div(
             [
                 dbc.NavLink(
                     [
-                        html.Div(
-                            [html.I(className=f"{page.get('icon', 'fa-solid fa-chart-line')} me-2"), html.Span(page["name"])],
-                            className="d-flex align-items-center",
-                        )
-                    ],
-                    href=page["relative_path"],
-                    active="exact",
-                    className="mb-2 py-2 ps-2 rounded-3 text-light",
+                    html.Div(
+                        [html.I(className=f"{page.get('icon', 'fa-solid fa-chart-line')} me-2"), html.Span(page["name"])], className="d-flex align-items-center",
+                    )
+                    ], href=page["relative_path"], active="exact", className="mb-2 py-2 ps-2 rounded-3 text-light",
                 )
                 for page in sorted(dash.page_registry.values(), key=lambda p: p.get("order", 99))
-            ],
-            vertical=True,
-            pills=True,
+            ], vertical=True, pills=True,
         ),
         html.Div(
             [
@@ -134,11 +124,8 @@ sidebar = html.Div(
 
 app.layout = html.Div(
     [
-        sidebar,
-        html.Div(
-            dash.page_container,
-            style={"marginLeft": "220px", "padding": "1rem", "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "minHeight": "100vh"},
-        ),
+     sidebar,
+     html.Div( dash.page_container, style={"marginLeft": "220px", "padding": "1rem", "background": "linear-gradient(135deg, #0f0c29, #302b63, #24243e)", "minHeight": "100vh"}),
     ]
 )
 
@@ -217,8 +204,13 @@ async def lifespan(_: FastAPI):
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_CRYPTO", BYBIT_CRYPTO_ALERT, ALERT_BYBIT_CRYPTO_INTERVAL_SEC, 15.0)))
         if ALERT_ENABLE_BYBIT_TRADFI:
             tasks.append(asyncio.create_task(_alert_loop("BYBIT_TRADFI", BYBIT_TRADFI_ALERT, ALERT_BYBIT_TRADFI_INTERVAL_SEC, 25.0)))
-    if AUTOTRADE_SCHEDULER_ENABLED and AUTOTRADE_ENABLE_BYBIT_BTC and BYBIT_BTC_AUTOTRADE.cfg.enabled:
-        tasks.append(asyncio.create_task(_autotrade_loop("BYBIT_BTC", BYBIT_BTC_AUTOTRADE, AUTOTRADE_BYBIT_BTC_INTERVAL_SEC, 20.0)))
+
+    if AUTOTRADE_SCHEDULER_ENABLED:
+        if AUTOTRADE_ENABLE_BYBIT_BTC and BYBIT_BTC_AUTOTRADE.cfg.enabled:
+            tasks.append(asyncio.create_task(_autotrade_loop("BYBIT_BTC", BYBIT_BTC_AUTOTRADE, AUTOTRADE_BYBIT_BTC_INTERVAL_SEC, 20.0)))
+        if AUTOTRADE_ENABLE_BYBIT_ETH and BYBIT_ETH_AUTOTRADE.cfg.enabled:
+            tasks.append(asyncio.create_task(_autotrade_loop("BYBIT_ETH", BYBIT_ETH_AUTOTRADE, AUTOTRADE_BYBIT_ETH_INTERVAL_SEC, 28.0)))
+     
     try:
         yield
     finally:
