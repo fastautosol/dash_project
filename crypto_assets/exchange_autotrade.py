@@ -1,4 +1,4 @@
-# 2027.01.01 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
+# 2027.01.02  11.00 — Bybit BTC/USDT 3m AutoTrade (dry_run, 3x 1/3 TP + BE, bronze.bybit_trades + n8n Telegram)
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -692,19 +692,24 @@ class AutoTradeEngine:
             self._step_lock.release()
 
 
-BYBIT_BTC_AUTOTRADE = AutoTradeEngine(
-    AutoTradeConfig(
-        mode=os.getenv("BYBIT_AUTOTRADE_MODE", "dry_run").strip().lower(),
-        enabled=_env_bool("BYBIT_AUTOTRADE_ENABLED", True),
-        target_notional_usdt=_env_float("BYBIT_AUTOTRADE_NOTIONAL", 50.0),
-        leverage=_env_int("BYBIT_AUTOTRADE_LEVERAGE", 50),
-        sl_source=os.getenv("BYBIT_AUTOTRADE_SL_SOURCE", "sha_candle").strip(),
-        be_offset_pct=_env_float("BYBIT_AUTOTRADE_BE_OFFSET_PCT", 0.0),
-        max_daily_loss_usdt=_env_float("BYBIT_AUTOTRADE_MAX_DAILY_LOSS", 5.0),
-        webhook_url=os.getenv(
-            "BYBIT_AUTOTRADE_WEBHOOK_URL",
-            os.getenv("BYBIT_CRYPTO_N8N_ALERT_WEBHOOK_URL", "http://n8n:5678/webhook/bybit-alert"),
-        ),
-    ),
-    BYBIT_DATA,
-)
+def _make_bybit_engine(symbol: str, tag: str, qty_step: float,  price_decimals: int = 2, default_notional: float = 75.0) -> AutoTradeEngine:
+    prefix = f"BYBIT_AUTOTRADE_{tag}"
+    return AutoTradeEngine(
+        AutoTradeConfig(
+            symbol=symbol,
+            qty_step=qty_step,
+            price_decimals=price_decimals,
+            mode=os.getenv("BYBIT_AUTOTRADE_MODE", "dry_run").strip().lower(),
+            enabled=_env_bool(f"{prefix}_ENABLED", _env_bool("BYBIT_AUTOTRADE_ENABLED", True)),
+            target_notional_usdt=_env_float(f"{prefix}_NOTIONAL", _env_float("BYBIT_AUTOTRADE_NOTIONAL", default_notional)),
+            notional_max_dev_pct=_env_float(f"{prefix}_MAX_DEV_PCT", _env_float("BYBIT_AUTOTRADE_MAX_DEV_PCT", 0.08)),
+            leverage=_env_int(f"{prefix}_LEVERAGE", _env_int("BYBIT_AUTOTRADE_LEVERAGE", 50)),
+            sl_source=(os.getenv(f"{prefix}_SL_SOURCE", "").strip() or os.getenv("BYBIT_AUTOTRADE_SL_SOURCE", "sha_candle").strip()),
+            be_offset_pct=_env_float(f"{prefix}_BE_OFFSET_PCT", _env_float("BYBIT_AUTOTRADE_BE_OFFSET_PCT", 0.0)),
+            max_daily_loss_usdt=_env_float(f"{prefix}_MAX_DAILY_LOSS", _env_float("BYBIT_AUTOTRADE_MAX_DAILY_LOSS", 5.0)),
+            webhook_url=os.getenv("BYBIT_AUTOTRADE_WEBHOOK_URL", os.getenv("BYBIT_CRYPTO_N8N_ALERT_WEBHOOK_URL", "http://n8n:5678/webhook/bybit-alert")),
+        ), BYBIT_DATA,
+    )
+
+BYBIT_BTC_AUTOTRADE = _make_bybit_engine("BTC/USDT", "BTC", qty_step=0.00001, price_decimals=2)
+BYBIT_ETH_AUTOTRADE = _make_bybit_engine("ETH/USDT", "ETH", qty_step=0.0001, price_decimals=2)
